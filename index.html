@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torn Trading HQ — Prototype</title>
+<style>
+:root{--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#26364d;--text:#eef4fb;--muted:#9aabc0;--green:#39d98a;--yellow:#f4c95d;--red:#ff7272;--blue:#6da9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:20px clamp(16px,4vw,42px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#0e1726}
+.brand{font-size:21px;font-weight:800;letter-spacing:.2px}.brand span{color:var(--green)}.sub{color:var(--muted);font-size:12px}
+.wrap{max-width:1200px;margin:auto;padding:24px clamp(14px,3vw,32px) 50px}
+.notice{background:#1c2b40;border:1px solid #36506f;border-radius:12px;padding:12px 14px;color:#c9d9ed;font-size:13px;margin-bottom:18px}
+nav{display:flex;gap:8px;overflow:auto;margin:0 0 20px}
+nav button,.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:9px;cursor:pointer;font-weight:650;white-space:nowrap}
+nav button.active,.btn.primary{background:#1c553e;border-color:#267d58}.btn:hover,nav button:hover{filter:brightness(1.15)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.card,.section{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:16px}
+.metric-label{color:var(--muted);font-size:12px}.metric{font-size:25px;font-weight:800;margin-top:6px}.green{color:var(--green)}.yellow{color:var(--yellow)}.red{color:var(--red)}
+.section{margin-bottom:16px}.section h2{font-size:17px;margin:0 0 12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}tr:last-child td{border-bottom:0}
+.pill{font-size:11px;padding:4px 8px;border-radius:20px;font-weight:800}.pill.green{background:#123d2d}.pill.yellow{background:#493b17}.pill.red{background:#4b252b}
+.small{font-size:12px;color:var(--muted)}.controls{display:flex;gap:8px;flex-wrap:wrap}input,select{background:#0c1625;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:10px;min-width:0}
+input{width:100%}.field{display:flex;flex-direction:column;gap:5px;min-width:140px;flex:1}.field label{font-size:12px;color:var(--muted)}
+.formgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tab{display:none}.tab.active{display:block}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}
+.empty{padding:24px;text-align:center;color:var(--muted)}
+footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
+@media(max-width:430px){.formgrid{grid-template-columns:1fr}.metric{font-size:21px}}
+</style>
+</head>
+<body>
+<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div></div><div class="pill yellow">PROTOTYPE · DEMO DATA</div></header>
+<main class="wrap">
+<div class="notice"><b>Prototype mode:</b> This version uses sample market data so you can test the screens and calculations safely. It is not connected to Torn yet. Your API key is not requested or stored here.</div>
+<nav>
+<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+</nav>
+<section id="dashboard" class="tab active">
+<div class="grid">
+<div class="card"><div class="metric-label">Tracked trades</div><div class="metric" id="metricTrades">0</div></div>
+<div class="card"><div class="metric-label">Realized profit</div><div class="metric green" id="metricProfit">$0</div></div>
+<div class="card"><div class="metric-label">Potential deals</div><div class="metric" id="metricDeals">0</div></div>
+<div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="metricRoi">0%</div></div>
+</div>
+<div class="section"><div class="row"><h2>Best opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">*Illustrative only. Confirm current prices, fees, and availability in Torn before trading.</div></div>
+<div class="section"><h2>How to use the prototype</h2><ol class="small"><li>Open Deal Scanner to review sample opportunities.</li><li>Use Profit Calculator to test buy/sell prices and fees.</li><li>Add completed purchases and sales in Trade Log.</li><li>Connection Setup shows what we need to safely connect your Torn API.</li></ol></div>
+</section>
+<section id="scanner" class="tab">
+<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Sample items and prices — not live Torn listings.</div></div><div class="controls"><input id="searchItem" placeholder="Search items…" style="width:180px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+</section>
+<section id="trades" class="tab">
+<div class="section"><h2>Record a completed trade</h2><div class="formgrid">
+<div class="field"><label>Item</label><input id="tradeItem" placeholder="e.g. Xanax"></div>
+<div class="field"><label>Quantity</label><input id="tradeQty" type="number" min="1" value="1"></div>
+<div class="field"><label>Buy price per item ($)</label><input id="tradeBuy" type="number" min="0" placeholder="0"></div>
+<div class="field"><label>Sell price per item ($)</label><input id="tradeSell" type="number" min="0" placeholder="0"></div>
+<div class="field"><label>Sell fee (%)</label><input id="tradeFee" type="number" min="0" max="100" value="0"></div>
+<div class="field" style="justify-content:end"><button class="btn primary" onclick="addTrade()">Add trade</button></div>
+</div></div>
+<div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear demo log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
+</section>
+<section id="calculator" class="tab">
+<div class="section"><h2>Fee-aware profit calculator</h2><div class="formgrid">
+<div class="field"><label>Buy price per item ($)</label><input id="calcBuy" type="number" value="1000000" oninput="calculate()"></div>
+<div class="field"><label>Sell price per item ($)</label><input id="calcSell" type="number" value="1200000" oninput="calculate()"></div>
+<div class="field"><label>Quantity</label><input id="calcQty" type="number" value="1" min="1" oninput="calculate()"></div>
+<div class="field"><label>Sell fee (%)</label><input id="calcFee" type="number" value="0" min="0" max="100" step=".1" oninput="calculate()"></div>
+</div><div class="grid" style="margin-top:16px">
+<div class="card"><div class="metric-label">Total cost</div><div class="metric" id="calcCost">$0</div></div>
+<div class="card"><div class="metric-label">Net proceeds</div><div class="metric" id="calcNet">$0</div></div>
+<div class="card"><div class="metric-label">Net profit</div><div class="metric green" id="calcProfit">$0</div></div>
+<div class="card"><div class="metric-label">Return on investment</div><div class="metric" id="calcRoi">0%</div></div>
+</div></div>
+</section>
+<section id="settings" class="tab">
+<div class="section"><h2>Torn API connection — next build step</h2><p class="small">Your limited-permission API key is ready. For security, we will connect it through a small private backend, not paste it into this webpage or a public chat. The backend will keep the key secret and request only the data allowed by your key.</p>
+<div class="notice">Do not enter your API key into this prototype. We will add a secure server-side connection before enabling live account or market data.</div>
+<h2>Planned connection checklist</h2><ol class="small"><li>Set up a private backend to store the API key securely.</li><li>Verify the key against a basic read-only Torn endpoint.</li><li>Load permitted account and item data.</li><li>Connect market/bazaar sources and confirm what the API permits.</li><li>Compare results against Torn manually before trusting deal signals.</li></ol>
+<p class="small">The app will not buy or sell automatically. Purchase links and trade decisions stay under your control.</p></div>
+</section>
+<footer>TORN TRADING HQ · Early prototype · Sample data only · No API key stored</footer>
+</main>
+<script>
+const sampleDeals=[
+ {item:"Xanax",ref:900000,offer:825000,fee:0},
+ {item:"Donator Pack",ref:20000000,offer:19400000,fee:0},
+ {item:"Small First Aid Kit",ref:12000,offer:11800,fee:0},
+ {item:"Bottle of Beer",ref:3500,offer:3600,fee:0},
+ {item:"Drug Pack",ref:1600000,offer:1510000,fee:0},
+ {item:"Erotic DVD",ref:75000,offer:72000,fee:0}
+];
+let trades=[];
+const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
+const pct=n=>(Number(n)||0).toFixed(1)+"%";
+function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
+function potential(d){return d.ref-d.offer}
+function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function dealMarkup(d,scanner=false){let s=signal(d),p=potential(d);return `<tr><td><b>${d.item}</b></td><td>${money(d.ref)}</td><td>${money(d.offer)}</td>${scanner?`<td class="${p>=0?'green':'red'}">${pct(p/d.ref*100)}</td><td>${money(p)}</td>`:`<td>${money(p)}</td>`}<td><span class="pill ${s}">${s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS"}</span></td>${scanner?`<td><button class="btn" onclick="prefillTrade('${d.item}',${d.offer},${d.ref})">Track</button></td>`:""}</tr>`}
+function renderDeals(){let q=(document.getElementById("searchItem")?.value||"").toLowerCase(),f=document.getElementById("signalFilter")?.value||"all";let ds=sampleDeals.filter(d=>d.item.toLowerCase().includes(q)&&(f==="all"||signal(d)===f));document.getElementById("dealRows").innerHTML=ds.map(d=>dealMarkup(d,true)).join("")||'<tr><td colspan="7" class="empty">No matching sample items.</td></tr>';document.getElementById("topDeals").innerHTML=[...sampleDeals].sort((a,b)=>potential(b)-potential(a)).slice(0,4).map(d=>dealMarkup(d)).join("");document.getElementById("metricDeals").textContent=sampleDeals.filter(d=>signal(d)==="green").length}
+document.getElementById("searchItem").addEventListener("input",renderDeals);document.getElementById("signalFilter").addEventListener("change",renderDeals);
+function calculate(){let b=+document.getElementById("calcBuy").value||0,s=+document.getElementById("calcSell").value||0,q=Math.max(0,+document.getElementById("calcQty").value||0),f=Math.min(100,Math.max(0,+document.getElementById("calcFee").value||0))/100,c=b*q,n=s*q*(1-f),p=n-c;document.getElementById("calcCost").textContent=money(c);document.getElementById("calcNet").textContent=money(n);document.getElementById("calcProfit").textContent=money(p);document.getElementById("calcProfit").className="metric "+(p>=0?"green":"red");document.getElementById("calcRoi").textContent=pct(c?p/c*100:0)}
+function addTrade(){let item=document.getElementById("tradeItem").value.trim(),q=+document.getElementById("tradeQty").value,b=+document.getElementById("tradeBuy").value,s=+document.getElementById("tradeSell").value,f=Math.min(100,Math.max(0,+document.getElementById("tradeFee").value||0))/100;if(!item||q<1||b<0||s<0||!Number.isFinite(q)){alert("Enter an item, quantity, and valid prices.");return}trades.unshift({item,q,b,s,f});renderTrades();["tradeItem","tradeBuy","tradeSell"].forEach(id=>document.getElementById(id).value="")}
+function renderTrades(){let body=document.getElementById("tradeRows");body.innerHTML=trades.map(t=>{let cost=t.q*t.b,net=t.q*t.s*(1-t.f),p=net-cost;return `<tr><td>${t.item}</td><td>${t.q}</td><td>${money(cost)}</td><td>${money(net)}</td><td class="${p>=0?'green':'red'}">${money(p)}</td><td>${pct(cost?p/cost*100:0)}</td></tr>`}).join("");document.getElementById("noTrades").style.display=trades.length?"none":"block";let profit=trades.reduce((a,t)=>a+t.q*t.s*(1-t.f)-t.q*t.b,0),cost=trades.reduce((a,t)=>a+t.q*t.b,0);document.getElementById("metricTrades").textContent=trades.length;document.getElementById("metricProfit").textContent=money(profit);document.getElementById("metricRoi").textContent=pct(cost?profit/cost*100:0)}
+function clearTrades(){if(confirm("Clear all trades from this temporary session?")){trades=[];renderTrades()}}
+function prefillTrade(item,buy,sell){showTab("trades");document.getElementById("tradeItem").value=item;document.getElementById("tradeBuy").value=buy;document.getElementById("tradeSell").value=sell;document.getElementById("tradeQty").focus()}
+renderDeals();renderTrades();calculate();
+</script>
+</body></html>
