@@ -1,0 +1,74 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+
+const app = express();
+const PORT = Number(process.env.PORT || 10000);
+const TORN_API_KEY = process.env.TORN_API_KEY;
+const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'https://torn-trading-hq.onrender.com';
+
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(cors({ origin: FRONTEND_ORIGIN.split(',').map(s => s.trim()), methods: ['GET'], allowedHeaders: ['Content-Type'] }));
+app.use(express.json({ limit: '32kb' }));
+app.use('/api', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
+
+const cache = new Map();
+const CACHE_MS = 30_000;
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, service: 'Torn Trading HQ API', tornKeyConfigured: Boolean(TORN_API_KEY), time: new Date().toISOString() });
+});
+
+async function tornGet(path) {
+  if (!TORN_API_KEY) {
+    const error = new Error('Torn API key has not been configured on the backend.');
+    error.status = 503;
+    throw error;
+  }
+  const url = new URL(`https://api.torn.com/v2/${path}`);
+  url.searchParams.set('key', TORN_API_KEY);
+  const response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+  const data = await response.json();
+  if (!response.ok || data.error) {
+    const error = new Error(data.error?.error || `Torn API returned HTTP ${response.status}`);
+    error.status = response.status === 429 ? 429 : 502;
+    throw error;
+  }
+  return data;
+}
+
+app.get('/api/market/:itemId', async (req, res, next) => {
+  try {
+    const itemId = String(req.params.itemId);
+    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    const key = `market:${itemId}`;
+    const cached = cache.get(key);
+    if (cached && Date.now() - cached.at < CACHE_MS) return res.json({ ...cached.data, cached: true });
+    const data = await tornGet(`market/${itemId}/itemmarket`);
+    const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+    cache.set(key, { at: Date.now(), data: result });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/items', async (_req, res, next) => {
+  try {
+    const key = 'items:list';
+    const cached = cache.get(key);
+    if (cached && Date.now() - cached.at < 5 * 60_000) return res.json({ ...cached.data, cached: true });
+    const data = await tornGet('torn/items');
+    const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+    cache.set(key, { at: Date.now(), data: result });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.use((error, _req, res, _next) => {
+  const status = Number(error.status) || 500;
+  console.error(`[api-error] ${status}: ${error.message}`);
+  res.status(status).json({ error: status >= 500 ? 'The market data service is temporarily unavailable.' : error.message });
+});
+
+app.listen(PORT, '0.0.0.0', () => console.log(`Torn Trading HQ API listening on ${PORT}`));
