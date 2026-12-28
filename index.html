@@ -1295,14 +1295,14 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;
       const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
-      const netValue = market ? market * entry.quantity * 0.95 : 0; // Estimated resale value covers all on-hand stock.
-      const knownNetValue = market ? market * costedQty * 0.95 : 0; // Profit estimate is limited to stock with a verified cost basis.
+      const estimatedMarketValue = market ? market * costedQty : 0; // Gross current market value of remaining costed stock.
+      const knownNetValue = market ? estimatedMarketValue * 0.95 : 0; // Potential profit deducts the mandatory 5% sale fee.
       const estimate = market ? knownNetValue - itemCost : 0;
       units += entry.quantity; cost += itemCost; potential += estimate;
       const catalogueMatch = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(entry.item).toLowerCase());
       const itemId = catalogueMatch ? Number(catalogueMatch.id) : 0;
       const image = itemId ? '<img src="https://www.torn.com/images/items/' + itemId + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">' : '';
-      return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + unknownQty.toLocaleString() + '</td><td>' + (costedQty ? fmt(entry.averageCost) : 'Unknown') + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
+      return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + unknownQty.toLocaleString() + '</td><td>' + (costedQty ? fmt(entry.averageCost) : 'Unknown') + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(estimatedMarketValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
     }).join("") + '</tbody></table></div></details>').join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
     const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) ? Number(tx.realizedProfit) : 0), 0);
