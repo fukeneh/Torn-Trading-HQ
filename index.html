@@ -835,94 +835,152 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   async function loadInventoryLivePrices(rows, redraw) {
     loadInventoryLivePrices.latestRows = rows;
     loadInventoryLivePrices.latestRedraw = redraw;
-    if (!loadInventoryLivePrices.retryTimer) {
-      loadInventoryLivePrices.retryTimer = window.setInterval(() => {
-        const latest = loadInventoryLivePrices.latestRows;
-        if (latest?.length && !loadInventoryLivePrices.busy) {
-          loadInventoryLivePrices(latest, loadInventoryLivePrices.latestRedraw);
-        }
-      }, 30_000);
-    }
     if (loadInventoryLivePrices.busy) return;
+
     const now = Date.now();
     const queue = rows.filter(item => {
       if (!item.id) return false;
       const previous = inventoryLivePrices.get(String(item.id));
-      return !previous || ((!previous.marketUrl || !previous.bazaarUrl || previous.marketError || previous.bazaarError) &&
-        now - Number(previous.lastCheckedAt || 0) >= 30_000);
+      const missingMarket = !previous?.marketUrl;
+      const missingBazaar = !previous?.bazaarUrl;
+      return (missingMarket || missingBazaar) &&
+        now - Number(previous?.lastCheckedAt || 0) >= 30_000;
     });
     if (!queue.length) return;
+
     loadInventoryLivePrices.busy = true;
     let cursor = 0;
     let completed = 0;
+
+    // Serialize Bazaar requests across both workers so the shared rate limit
+    // is respected even when two items are being processed at once.
+    const fetchBazaar = itemId => {
+      const request = (loadInventoryLivePrices.bazaarQueue || Promise.resolve()).then(async () => {
+        const wait = Math.max(0, 1050 - (Date.now() - (loadInventoryLivePrices.lastBazaarRequestAt || 0)));
+        if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+        loadInventoryLivePrices.lastBazaarRequestAt = Date.now();
+        return fetch("https://torn-trading-hq-api.onrender.com/api/bazaar/" + encodeURIComponent(itemId));
+      });
+      loadInventoryLivePrices.bazaarQueue = request.then(() => undefined, () => undefined);
+      return request;
+    };
+
     const worker = async () => {
       while (cursor < queue.length) {
         const item = queue[cursor++];
-        const result = { checked: false };
-        try {
-          const response = await fetch("https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(item.id));
-          if (!response.ok) throw new Error("Market lookup failed");
-          const payload = await response.json();
-          const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
-          const listings = Array.isArray(market?.listings) ? market.listings : [];
-          const marketPrices = listings.map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
-          if (marketPrices.length) {
-            result.marketPrice = Math.min(...marketPrices);
-            result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
+        const key = String(item.id);
+        const previous = inventoryLivePrices.get(key) || {};
+        // Start from the previous record so a successful source is never lost
+        // just because the other source is still unavailable.
+        const result = { ...previous, checked: false };
+
+        if (!previous.marketUrl) {
+          delete result.marketError;
+          try {
+            const response = await fetch("https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(item.id));
+            if (!response.ok) {
+              const error = new Error("Market lookup failed");
+              error.status = response.status;
+              throw error;
+            }
+            const payload = await response.json();
+            const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
+            const listings = Array.isArray(market?.listings) ? market.listings : [];
+            const marketPrices = listings.map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
+            if (marketPrices.length) {
+              result.marketPrice = Math.min(...marketPrices);
+              result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
+            } else {
+              result.marketError = "No active listings";
+            }
+          } catch (error) {
+            result.marketError = error?.status === 429
+              ? "Market rate limited — refresh later"
+              : "Market lookup failed — refresh to retry";
           }
-        } catch (error) {
-          result.marketError = error?.status === 429 ? "Market rate limited — refresh later" : "Market lookup failed — refresh to retry";
         }
-        try {
-          // Weav3r allows substantially more requests for small pages (limit <= 10).
-          // Keep requests paced below its anonymous per-minute ceiling.
-          const wait = Math.max(0, 1050 - (Date.now() - (loadInventoryLivePrices.lastBazaarRequestAt || 0)));
-          if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-          loadInventoryLivePrices.lastBazaarRequestAt = Date.now();
-          const response = await fetch("https://torn-trading-hq-api.onrender.com/api/bazaar/" + encodeURIComponent(item.id));
-          if (!response.ok) { const error = new Error("Bazaar lookup failed"); error.status = response.status; throw error; }
-          const payload = await response.json();
-          const listings = Array.isArray(payload?.listings) ? payload.listings : [];
-          const valid = listings.map(x => ({
-            price: Number(x?.price),
-            playerId: Number(x?.player_id ?? x?.playerId ?? x?.user_id),
-            player: String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller"),
-            itemId: Number(x?.item_id ?? x?.itemId ?? item.id),
-            updated: String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? "")
-          })).filter(x =>
-            Number.isFinite(x.price) && x.price > 0 &&
-            Number.isSafeInteger(x.playerId) && x.playerId > 0 &&
-            Number.isSafeInteger(x.itemId) && x.itemId > 0
-          );
-          valid.sort((a,b) => a.price-b.price);
-          if (valid.length) {
-            const listing = valid[0];
-            result.bazaarPrice = listing.price;
-            result.bazaarSeller = listing.player;
-            // Open the seller's Bazaar with this exact item highlighted; this is a view-only link.
-            const params = new URLSearchParams({
-              userId: String(listing.playerId),
-              highlightItem: String(listing.itemId)
-            });
-            if (listing.updated) params.set("v", listing.updated);
-            result.bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
+
+        if (!previous.bazaarUrl) {
+          delete result.bazaarError;
+          try {
+            const response = await fetchBazaar(item.id);
+            if (!response.ok) {
+              const error = new Error("Bazaar lookup failed");
+              error.status = response.status;
+              throw error;
+            }
+            const payload = await response.json();
+            const listings = Array.isArray(payload?.listings) ? payload.listings : [];
+            const valid = listings.map(x => ({
+              price: Number(x?.price),
+              playerId: Number(x?.player_id ?? x?.playerId ?? x?.user_id),
+              player: String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller"),
+              itemId: Number(x?.item_id ?? x?.itemId ?? item.id),
+              updated: String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? "")
+            })).filter(x =>
+              Number.isFinite(x.price) && x.price > 0 &&
+              Number.isSafeInteger(x.playerId) && x.playerId > 0 &&
+              Number.isSafeInteger(x.itemId) && x.itemId > 0
+            );
+            valid.sort((a,b) => a.price-b.price);
+            if (valid.length) {
+              const listing = valid[0];
+              result.bazaarPrice = listing.price;
+              result.bazaarSeller = listing.player;
+              // Open the seller's Bazaar with this exact item highlighted; view-only.
+              const params = new URLSearchParams({
+                userId: String(listing.playerId),
+                highlightItem: String(listing.itemId)
+              });
+              if (listing.updated) params.set("v", listing.updated);
+              result.bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
+            } else {
+              result.bazaarError = "No Bazaar listings";
+            }
+          } catch (error) {
+            result.bazaarError = error?.status === 429
+              ? "Bazaar rate limited — refresh later"
+              : "Bazaar lookup failed — refresh to retry";
           }
-        } catch (error) {
-          result.bazaarError = error?.status === 429 ? "Bazaar rate limited — refresh later" : "Bazaar lookup failed — refresh to retry";
         }
+
         result.checked = true;
         result.lastCheckedAt = Date.now();
-        inventoryLivePrices.set(String(item.id), result);
+        inventoryLivePrices.set(key, result);
         completed++;
         redraw();
-        $("tornInventoryStatus").textContent = "Inventory loaded. Checking Market and Bazaar prices: " + completed + " of " + queue.length + " items…";
+        $("tornInventoryStatus").textContent =
+          "Inventory loaded. Checking missing Market/Bazaar prices: " + completed + " of " + queue.length + " items…";
       }
     };
+
     try {
       await Promise.all([worker(), worker()]);
-      $("tornInventoryStatus").textContent = "Inventory loaded. Missing Market/Bazaar prices will be retried automatically every 30 seconds.";
+      const remaining = rows.some(item => {
+        const live = inventoryLivePrices.get(String(item.id));
+        return item.id && (!live?.marketUrl || !live?.bazaarUrl);
+      });
+      $("tornInventoryStatus").textContent = remaining
+        ? "Inventory loaded. Found prices are saved; only missing Market/Bazaar prices will retry in 30 seconds."
+        : "Inventory loaded. All available Market and Bazaar prices have been found.";
     } finally {
       loadInventoryLivePrices.busy = false;
+      const latest = loadInventoryLivePrices.latestRows;
+      const stillMissing = latest?.some(item => {
+        const live = inventoryLivePrices.get(String(item.id));
+        return item.id && (!live?.marketUrl || !live?.bazaarUrl);
+      });
+      if (stillMissing && !loadInventoryLivePrices.retryTimer) {
+        // Wait 30 seconds after a batch finishes instead of firing on a fixed
+        // interval that can collide with a long-running lookup batch.
+        loadInventoryLivePrices.retryTimer = window.setTimeout(() => {
+          loadInventoryLivePrices.retryTimer = null;
+          const latestRows = loadInventoryLivePrices.latestRows;
+          if (latestRows?.length) {
+            loadInventoryLivePrices(latestRows, loadInventoryLivePrices.latestRedraw);
+          }
+        }, 30_000);
+      }
     }
   }
   async function importTornPurchases() {
