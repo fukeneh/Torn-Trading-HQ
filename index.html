@@ -36,7 +36,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <main class="wrap">
 <div class="notice"><b>Prototype mode:</b> This version uses sample market data so you can test the screens and calculations safely. It is not connected to Torn yet. Your API key is not requested or stored here.</div>
 <nav>
-<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
 <div class="grid">
@@ -114,6 +114,43 @@ async function testBackendConnection() {
 <p class="small">The app will not buy or sell automatically. Purchase links and trade decisions stay under your control.</p></div>
 </section>
 <footer>TORN TRADING HQ · Early prototype · Sample data only · No API key stored</footer>
+
+<section id="inventory" class="tab">
+  <div class="section">
+    <h2>Inventory transactions</h2>
+    <p class="small">Record each purchase or sale. Inventory and transaction history are saved in this browser on this device.</p>
+    <div class="formgrid">
+      <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
+      <div class="field"><label>Item</label><input id="invItem" placeholder="e.g. Xanax"></div>
+      <div class="field"><label>Quantity</label><input id="invQty" type="number" min="1" step="1" placeholder="How many?"></div>
+      <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"></div>
+      <div class="field" id="invAnonymousWrap" style="display:none"><label>Sale fee option</label><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input id="invAnonymous" type="checkbox" style="width:auto"> Apply optional 10% anonymous fee</label></div>
+      <div class="field" style="justify-content:end"><button class="btn primary" id="invSubmit" type="button">Record purchase</button></div>
+    </div>
+    <div class="small" style="margin-top:10px">Every sale includes the mandatory 5% market fee. The optional 10% anonymous fee is saved with that individual sale.</div>
+    <p id="invMessage" class="small" aria-live="polite"></p>
+  </div>
+  <div class="section">
+    <div class="row"><h2>Current inventory</h2><div class="small">Weighted-average cost per item</div></div>
+    <div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Avg. cost/item</th><th>Total inventory cost</th><th>Est. value*</th><th>Potential profit*</th></tr></thead><tbody id="inventoryRows"></tbody></table></div>
+    <div id="inventoryEmpty" class="empty">No inventory yet. Record a purchase to get started.</div>
+    <p class="small">*Estimated value and potential profit use the latest live scanner reference price when available, and are estimates only. Sale fees are deducted from estimated proceeds.</p>
+  </div>
+  <div class="section">
+    <div class="row"><h2>Inventory summary</h2></div>
+    <div class="grid">
+      <div class="card"><div class="metric-label">Items in stock</div><div class="metric" id="invUnits">0</div></div>
+      <div class="card"><div class="metric-label">Inventory cost</div><div class="metric" id="invCost">$0</div></div>
+      <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="invRealized">$0</div></div>
+      <div class="card"><div class="metric-label">Potential profit</div><div class="metric" id="invPotential">$0</div></div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="row"><h2>Purchase and sale history</h2><button class="btn" id="invExport" type="button">Export CSV</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Item</th><th>Qty</th><th>Price/item</th><th>Fees</th><th>Realized profit</th><th>Avg. cost after</th></tr></thead><tbody id="invHistoryRows"></tbody></table></div>
+    <div id="invHistoryEmpty" class="empty">No transactions recorded yet.</div>
+  </div>
+</section>
 </main>
 <script>
 const sampleDeals=[
@@ -560,6 +597,140 @@ function renderDeals() {
 
 document.addEventListener("DOMContentLoaded", fetchLiveDeals);
 fetchLiveDeals();
+</script>
+
+
+<script>
+/* INVENTORY LEDGER: weighted-average cost, per-sale fee snapshot, local persistence */
+(function () {
+  const STORAGE_KEY = "tornTradingHQ.inventory.v1";
+  let ledger = { inventory: {}, transactions: [] };
+  const $ = id => document.getElementById(id);
+  const fmt = n => money(Number(n) || 0);
+  const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
+
+  function loadLedger() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && saved.inventory && Array.isArray(saved.transactions)) ledger = saved;
+    } catch (e) { console.warn("Could not read saved inventory ledger."); }
+  }
+  function saveLedger() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ledger));
+      return true;
+    } catch (e) {
+      $("invMessage").textContent = "Could not save on this device. Check available browser storage.";
+      return false;
+    }
+  }
+  function activeMarketPrice(item) {
+    const found = typeof activeDeals === "function" ? activeDeals().find(d => d.item.toLowerCase() === item.toLowerCase()) : null;
+    return found ? safeNum(found.ref) : 0;
+  }
+  function syncTypeFields() {
+    const isSale = $("invType").value === "sale";
+    $("invPriceLabel").textContent = (isSale ? "Sale price" : "Purchase price") + " per item ($)";
+    $("invAnonymousWrap").style.display = isSale ? "flex" : "none";
+    $("invSubmit").textContent = isSale ? "Record sale" : "Record purchase";
+  }
+  function recordTransaction() {
+    const type = $("invType").value;
+    const item = $("invItem").value.trim();
+    const qty = Number($("invQty").value);
+    const price = Number($("invPrice").value);
+    const anonymous = type === "sale" && $("invAnonymous").checked;
+    if (!item || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0) {
+      $("invMessage").textContent = "Enter an item, a whole-number quantity above zero, and a price above zero.";
+      return;
+    }
+    const key = item.toLowerCase();
+    const current = ledger.inventory[key] || { item, quantity: 0, averageCost: 0 };
+    let fees = 0, profit = 0, averageAfter = current.averageCost;
+    if (type === "sale") {
+      if (qty > current.quantity) {
+        $("invMessage").textContent = "You only have " + current.quantity + " " + current.item + " in inventory. Record a purchase first or reduce the sale quantity.";
+        return;
+      }
+      const gross = qty * price;
+      const marketFee = gross * 0.05;
+      const anonymousFee = anonymous ? gross * 0.10 : 0;
+      fees = marketFee + anonymousFee;
+      profit = gross - fees - qty * current.averageCost;
+      current.quantity -= qty;
+      if (current.quantity === 0) {
+        current.averageCost = 0;
+        averageAfter = 0;
+      } else averageAfter = current.averageCost;
+    } else {
+      const oldQty = current.quantity;
+      const newQty = oldQty + qty;
+      current.averageCost = ((oldQty * current.averageCost) + (qty * price)) / newQty;
+      current.quantity = newQty;
+      averageAfter = current.averageCost;
+    }
+    current.item = current.item || item;
+    if (current.quantity > 0) ledger.inventory[key] = current;
+    else delete ledger.inventory[key];
+    ledger.transactions.unshift({
+      id: (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)),
+      date: new Date().toISOString(), type, item: current.item, quantity: qty,
+      price, fees, marketFee: type === "sale" ? qty * price * 0.05 : 0,
+      anonymousFee: anonymous ? qty * price * 0.10 : 0,
+      anonymous, realizedProfit: profit, averageCostAfter: averageAfter
+    });
+    saveLedger();
+    $("invItem").value = ""; $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
+    $("invMessage").textContent = type === "sale"
+      ? "Sale recorded. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
+      : "Purchase recorded. New weighted-average cost: " + fmt(averageAfter) + " per item.";
+    render();
+  }
+  function render() {
+    const entries = Object.values(ledger.inventory).filter(x => x.quantity > 0).sort((a,b) => a.item.localeCompare(b.item));
+    let units = 0, cost = 0, potential = 0;
+    $("inventoryRows").innerHTML = entries.map(entry => {
+      const itemCost = entry.quantity * entry.averageCost;
+      const market = activeMarketPrice(entry.item);
+      const netValue = market ? market * entry.quantity * 0.95 * (includeAnonymousFee ? 0.90 : 1) : 0;
+      const estimate = market ? netValue - itemCost : 0;
+      units += entry.quantity; cost += itemCost; potential += estimate;
+      return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + fmt(entry.averageCost) + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
+    }).join("");
+    $("inventoryEmpty").style.display = entries.length ? "none" : "block";
+    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? tx.realizedProfit : 0), 0);
+    $("invUnits").textContent = units.toLocaleString();
+    $("invCost").textContent = fmt(cost);
+    $("invRealized").textContent = fmt(realized);
+    $("invRealized").className = "metric " + (realized >= 0 ? "green" : "red");
+    $("invPotential").textContent = fmt(potential);
+    $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
+    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + fmt(tx.price) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (tx.realizedProfit >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? fmt(tx.realizedProfit) : "—") + '</td><td>' + fmt(tx.averageCostAfter) + '</td></tr>').join("");
+    $("invHistoryEmpty").style.display = ledger.transactions.length ? "none" : "block";
+  }
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  }
+  function exportCsv() {
+    const headers = ["Date","Type","Item","Quantity","Price per item","Market fee","Anonymous fee","Total fees","Anonymous selected","Realized profit","Average cost after"];
+    const rows = ledger.transactions.map(tx => [tx.date,tx.type,tx.item,tx.quantity,tx.price,tx.marketFee,tx.anonymousFee,tx.fees,tx.anonymous,tx.realizedProfit,tx.averageCostAfter]);
+    const csv = [headers,...rows].map(row => row.map(value => '"' + String(value ?? "").replace(/"/g,'""') + '"').join(",")).join("\n");
+    const blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = "torn-trading-hq-inventory.csv"; a.click();
+    URL.revokeObjectURL(url);
+  }
+  $("invType").addEventListener("change", syncTypeFields);
+  $("invSubmit").addEventListener("click", recordTransaction);
+  $("invExport").addEventListener("click", exportCsv);
+  loadLedger(); syncTypeFields(); render();
+  window.renderInventoryLedger = render;
+  const originalRenderDeals = window.renderDeals;
+  window.renderDeals = function () {
+    if (typeof originalRenderDeals === "function") originalRenderDeals();
+    render();
+  };
+})();
 </script>
 
 </body></html>
