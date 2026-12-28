@@ -869,9 +869,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
             // Open the seller's Bazaar with this exact item highlighted; this is a view-only link.
             const params = new URLSearchParams({
               userId: String(listing.playerId),
-              itemId: String(listing.itemId),
-              price: String(listing.price),
-              highlight: "1"
+              highlightItem: String(listing.itemId)
             });
             if (listing.updated) params.set("v", listing.updated);
             result.bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
