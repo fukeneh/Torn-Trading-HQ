@@ -939,7 +939,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           realizedProfit:0, averageCostAfter:current.averageCost, source:"Torn activity log"
         });
       }
-      if (purchases.length && !saveLedger()) throw new Error("Imported entries could not be saved on this device.");
+      if (purchases.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
       render();
       status.textContent = purchases.length
         ? "Imported " + purchases.length + " purchase line(s) from Torn logs. Re-importing will not duplicate them."
@@ -1010,7 +1010,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
         });
         imported.push(sale.sourceLogId);
       }
-      if (imported.length && !saveLedger()) throw new Error("Imported entries could not be saved on this device.");
+      if (imported.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
       render();
       status.textContent = imported.length
         ? "Imported " + imported.length + " sale line(s) from Torn logs. " + (insufficient ? insufficient + " sale(s) skipped because the ledger did not contain enough stock. " : "") + "Re-importing will not duplicate imported sales."
@@ -1020,6 +1020,60 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     } finally { if (button) button.disabled = false; }
   }
 
+  function rebuildLedgerFromTransactions() {
+    const rebuilt = {};
+    const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source))
+      .sort((a,b) => new Date(a.date) - new Date(b.date));
+    for (const tx of kept) {
+      const key = String(tx.item || "").toLowerCase();
+      const qty = Number(tx.quantity), price = Number(tx.price);
+      if (!key || !Number.isSafeInteger(qty) || qty < 1) continue;
+      const current = rebuilt[key] || { item:tx.item, quantity:0, costedQuantity:0, unknownCostQuantity:0, averageCost:0 };
+      if (tx.source === "Torn inventory snapshot") {
+        const snapshotQty = Number.isSafeInteger(Number(tx.snapshotQuantity)) ? Number(tx.snapshotQuantity) : qty;
+        const openingQty = Math.max(0, snapshotQty - current.quantity);
+        if (openingQty) {
+          current.quantity += openingQty;
+          current.unknownCostQuantity += openingQty;
+        }
+        tx.type = "opening";
+        tx.price = null;
+        tx.averageCostAfter = current.costedQuantity ? current.averageCost : null;
+        tx.unknownCostAdded = openingQty;
+        rebuilt[key] = current;
+      } else if (tx.type === "purchase" && Number.isFinite(price) && price > 0) {
+        const oldCosted = current.costedQuantity;
+        const nextCosted = oldCosted + qty;
+        current.averageCost = ((oldCosted * current.averageCost) + (qty * price)) / nextCosted;
+        current.costedQuantity = nextCosted;
+        current.quantity += qty;
+        tx.averageCostAfter = current.averageCost;
+        tx.realizedProfit = 0;
+        rebuilt[key] = current;
+      } else if (tx.type === "sale" && Number.isFinite(price) && price > 0) {
+        if (qty > current.quantity) continue;
+        const knownSold = Math.min(qty, current.costedQuantity);
+        const unknownSold = qty - knownSold;
+        const gross = qty * price;
+        const marketFee = gross * 0.05;
+        const anonymousFee = tx.anonymous ? gross * 0.10 : 0;
+        current.costedQuantity -= knownSold;
+        current.unknownCostQuantity -= unknownSold;
+        current.quantity -= qty;
+        tx.marketFee = marketFee;
+        tx.anonymousFee = anonymousFee;
+        tx.fees = marketFee + anonymousFee;
+        tx.knownCostBasis = knownSold * current.averageCost;
+        tx.unknownCostSold = unknownSold;
+        tx.realizedProfit = unknownSold ? null : gross - tx.fees - tx.knownCostBasis;
+        if (!current.costedQuantity) current.averageCost = 0;
+        tx.averageCostAfter = current.costedQuantity ? current.averageCost : null;
+        if (current.quantity) rebuilt[key] = current;
+      }
+    }
+    ledger.inventory = rebuilt;
+    ledger.transactions = kept.sort((a,b) => new Date(b.date) - new Date(a.date));
+  }
   function addZeroCostOpeningInventory(items) {
     let added = 0;
     for (const item of items) {
@@ -1028,24 +1082,36 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (!name || !Number.isSafeInteger(qty) || qty < 1) continue;
       const itemId = inventoryItemId(item);
       const sourceLogId = "torn-inventory-opening:" + (itemId || name.toLowerCase());
-      if (ledger.transactions.some(tx => tx.sourceLogId === sourceLogId)) continue;
+      const existing = ledger.transactions.find(tx => tx.sourceLogId === sourceLogId);
       const key = name.toLowerCase();
-      const current = ledger.inventory[key] || { item:name, quantity:0, averageCost:0 };
-      const missing = Math.max(0, qty - Number(current.quantity || 0));
-      if (!missing) continue;
-      const date = new Date().toISOString();
-      current.quantity += missing;
-      current.averageCost = current.quantity ? (Number(current.averageCost || 0) * (current.quantity - missing)) / current.quantity : 0;
-      ledger.inventory[key] = current;
-      ledger.transactions.push({
-        id:sourceLogId, sourceLogId, date, type:"purchase", item:name,
-        quantity:missing, price:0, fees:0, marketFee:0, anonymousFee:0,
-        anonymous:false, realizedProfit:0, averageCostAfter:current.averageCost,
-        source:"Torn inventory snapshot"
-      });
-      added++;
+      const currentQty = Number(ledger.inventory[key]?.quantity || 0);
+      if (existing) {
+        existing.snapshotQuantity = qty;
+        existing.date = new Date().toISOString();
+      } else if (qty > currentQty) {
+        ledger.transactions.push({
+          id:sourceLogId, sourceLogId, date:new Date().toISOString(), type:"opening",
+          item:name, quantity:qty, snapshotQuantity:qty, price:null, fees:0,
+          marketFee:0, anonymousFee:0, anonymous:false, realizedProfit:null,
+          source:"Torn inventory snapshot"
+        });
+        added++;
+      } else if (qty < currentQty && currentQty > 0) {
+        // Keep the snapshot as an absolute reconciliation point, not a $0 purchase.
+        ledger.transactions.push({
+          id:sourceLogId, sourceLogId, date:new Date().toISOString(), type:"opening",
+          item:name, quantity:qty, snapshotQuantity:qty, price:null, fees:0,
+          marketFee:0, anonymousFee:0, anonymous:false, realizedProfit:null,
+          source:"Torn inventory snapshot"
+        });
+        added++;
+      }
     }
-    if (added) { saveLedger(); render(); }
+    if (added || ledger.transactions.some(tx => tx.source === "Torn inventory snapshot" && !Number.isSafeInteger(Number(tx.snapshotQuantity)))) {
+      rebuildLedgerFromTransactions();
+      saveLedger();
+      render();
+    }
     return added;
   }
 
@@ -1125,48 +1191,13 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   function removeManualLedgerEntries() {
     const imported = ledger.transactions.filter(tx => tx && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source) && tx.sourceLogId);
     const removed = ledger.transactions.length - imported.length;
-    if (!removed && ledger._manualCleanupVersion === 1) return;
-    const rebuilt = {};
-    const chronological = [...imported].sort((a,b) => new Date(a.date) - new Date(b.date));
-    const kept = [];
-    let skippedSales = 0;
-    for (const tx of chronological) {
-      const key = String(tx.item || "").toLowerCase();
-      if (!key || !Number.isSafeInteger(Number(tx.quantity)) || Number(tx.quantity) < 1) continue;
-      const qty = Number(tx.quantity), price = Number(tx.price);
-      if (!Number.isFinite(price) || price < 0) continue;
-      const current = rebuilt[key] || { item:tx.item, quantity:0, averageCost:0 };
-      if (tx.type === "purchase") {
-        const nextQty = current.quantity + qty;
-        current.averageCost = ((current.quantity * current.averageCost) + (qty * price)) / nextQty;
-        current.quantity = nextQty;
-        rebuilt[key] = current;
-        tx.fees = 0; tx.marketFee = 0; tx.anonymousFee = 0; tx.anonymous = false;
-        tx.realizedProfit = 0; tx.averageCostAfter = current.averageCost;
-        kept.push(tx);
-      } else if (tx.type === "sale") {
-        if (qty > current.quantity) { skippedSales++; continue; }
-        const gross = qty * price;
-        const marketFee = gross * 0.05;
-        const anonymousFee = tx.anonymous ? gross * 0.10 : 0;
-        tx.marketFee = marketFee; tx.anonymousFee = anonymousFee;
-        tx.fees = marketFee + anonymousFee;
-        tx.realizedProfit = gross - tx.fees - qty * current.averageCost;
-        current.quantity -= qty;
-        if (current.quantity === 0) { current.averageCost = 0; delete rebuilt[key]; }
-        else rebuilt[key] = current;
-        tx.averageCostAfter = current.quantity > 0 ? current.averageCost : 0;
-        kept.push(tx);
-      }
-    }
-    ledger.inventory = rebuilt;
-    ledger.transactions = kept.sort((a,b) => new Date(b.date) - new Date(a.date));
-    ledger._manualCleanupVersion = 1;
-    if (removed || skippedSales || !ledger._manualCleanupVersion) saveLedger();
-    if (removed || skippedSales) {
+    ledger.transactions = imported;
+    rebuildLedgerFromTransactions();
+    ledger._manualCleanupVersion = 2;
+    saveLedger();
+    if (removed) {
       const status = $("tornInventoryStatus");
-      if (status) status.textContent = "Removed " + removed + " manual transaction(s). Kept " + kept.length + " Torn-imported transaction(s)." +
-        (skippedSales ? " " + skippedSales + " imported sale(s) could not be matched to Torn-imported stock and were excluded." : "");
+      if (status) status.textContent = "Removed " + removed + " manual transaction(s). Preserved " + imported.length + " Torn-imported records and separated unknown-cost opening stock.";
     }
   }
   function saveLedger() {
