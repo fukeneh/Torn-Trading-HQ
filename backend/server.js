@@ -76,7 +76,7 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
     const key = `bazaar:${itemId}`;
     const cached = cache.get(key);
     if (cached && Date.now() - cached.at < 60_000) return res.json({ ...cached.data, cached: true });
-    const response = await fetch(`https://weav3r.dev/api/marketplace/${encodeURIComponent(itemId)}?filler=1`, {
+    const response = await fetch(`https://weav3r.dev/api/marketplace/${encodeURIComponent(itemId)}?limit=10&sortField=price&sortDirection=asc`, {
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(15_000)
     });
