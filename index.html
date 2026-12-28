@@ -1293,8 +1293,9 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;
       const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
-      const netValue = market ? market * costedQty * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
-      const estimate = market ? netValue - itemCost : 0;
+      const netValue = market ? market * entry.quantity * 0.95 : 0; // Estimated resale value covers all on-hand stock.
+      const knownNetValue = market ? market * costedQty * 0.95 : 0; // Profit estimate is limited to stock with a verified cost basis.
+      const estimate = market ? knownNetValue - itemCost : 0;
       units += entry.quantity; cost += itemCost; potential += estimate;
       const catalogueMatch = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(entry.item).toLowerCase());
       const itemId = catalogueMatch ? Number(catalogueMatch.id) : 0;
