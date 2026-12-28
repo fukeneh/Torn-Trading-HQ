@@ -520,7 +520,7 @@ function dealMarkup(d, scanner = false) {
         s === "yellow" ? "WATCH" : "PASS"}
     </span></td>
     ${scanner
-      ? '<td><button class="btn" onclick="startPriceTracking(' + Number(d.itemId) + ',decodeURIComponent(\'' + encodeURIComponent(d.item) + '\'))">Track price</button></td>'
+      ? '<td><button class="btn" type="button" data-track-price-id="' + Number(d.itemId) + '" data-track-price-name="' + encodeURIComponent(d.item) + '">Track price</button></td>'
       : ""}
   </tr>`;
 }
@@ -966,6 +966,20 @@ function startPriceTracking(id, name) {
   if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
   document.getElementById("priceTrackerPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
 }
+window.startPriceTracking = startPriceTracking;
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-track-price-id]");
+  if (!button) return;
+  event.preventDefault();
+  const id = Number(button.dataset.trackPriceId);
+  let name = "";
+  try { name = decodeURIComponent(button.dataset.trackPriceName || ""); } catch (_) {}
+  if (!Number.isFinite(id) || !name) {
+    setPriceTrackerStatus("Could not identify that item. Please refresh the scanner and try again.");
+    return;
+  }
+  startPriceTracking(id, name);
+});
 function selectPriceItem(id) { selectedPriceItemId = Number(id); renderPriceTracker(); }
 function stopPriceTracking(id) {
   trackedPriceItems = trackedPriceItems.filter(item => Number(item.id) !== Number(id));
