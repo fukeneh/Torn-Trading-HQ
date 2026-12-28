@@ -833,7 +833,26 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     return rows.length;
   }
   async function loadInventoryLivePrices(rows, redraw) {
-    const queue = rows.filter(item => item.id && !inventoryLivePrices.has(String(item.id)));
+    loadInventoryLivePrices.latestRows = rows;
+    loadInventoryLivePrices.latestRedraw = redraw;
+    if (!loadInventoryLivePrices.retryTimer) {
+      loadInventoryLivePrices.retryTimer = window.setInterval(() => {
+        const latest = loadInventoryLivePrices.latestRows;
+        if (latest?.length && !loadInventoryLivePrices.busy) {
+          loadInventoryLivePrices(latest, loadInventoryLivePrices.latestRedraw);
+        }
+      }, 30_000);
+    }
+    if (loadInventoryLivePrices.busy) return;
+    const now = Date.now();
+    const queue = rows.filter(item => {
+      if (!item.id) return false;
+      const previous = inventoryLivePrices.get(String(item.id));
+      return !previous || ((!previous.marketUrl || !previous.bazaarUrl || previous.marketError || previous.bazaarError) &&
+        now - Number(previous.lastCheckedAt || 0) >= 30_000);
+    });
+    if (!queue.length) return;
+    loadInventoryLivePrices.busy = true;
     let cursor = 0;
     let completed = 0;
     const worker = async () => {
@@ -892,14 +911,19 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           result.bazaarError = error?.status === 429 ? "Bazaar rate limited — refresh later" : "Bazaar lookup failed — refresh to retry";
         }
         result.checked = true;
+        result.lastCheckedAt = Date.now();
         inventoryLivePrices.set(String(item.id), result);
         completed++;
         redraw();
         $("tornInventoryStatus").textContent = "Inventory loaded. Checking Market and Bazaar prices: " + completed + " of " + queue.length + " items…";
       }
     };
-    await Promise.all([worker(), worker()]);
-    if (queue.length) $("tornInventoryStatus").textContent = "Inventory refreshed. Market and Bazaar prices checked for " + queue.length + " items.";
+    try {
+      await Promise.all([worker(), worker()]);
+      $("tornInventoryStatus").textContent = "Inventory loaded. Missing Market/Bazaar prices will be retried automatically every 30 seconds.";
+    } finally {
+      loadInventoryLivePrices.busy = false;
+    }
   }
   async function importTornPurchases() {
     const button = $("importTornPurchases");
