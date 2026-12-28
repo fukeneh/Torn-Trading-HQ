@@ -787,7 +787,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     return String(item?.name ?? item?.item_name ?? item?.itemName ?? "Unknown item");
   }
   function inventoryItemQuantity(item) {
-    const value = Number(item?.quantity ?? item?.amount ?? item?.qty ?? 1);
+    const value = Number(item?.amount ?? item?.quantity ?? item?.qty ?? 1);
     return Number.isFinite(value) && value > 0 ? value : 1;
   }
   function renderTornInventory(items) {
@@ -827,10 +827,16 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
         const detail = payload?.details || payload?.error || "Torn inventory request failed.";
         throw new Error(detail);
       }
-      const items = Array.isArray(payload?.inventory) ? payload.inventory
+      // Torn v2 wraps the list inside inventory.items (inventory itself is an object).
+      const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
+        : Array.isArray(payload?.inventory) ? payload.inventory
         : Array.isArray(payload?.items) ? payload.items
+        : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
         : Array.isArray(payload?.data?.inventory) ? payload.data.inventory
         : [];
+      if (!items.length && payload?.inventory && !Array.isArray(payload.inventory)) {
+        throw new Error("Torn replied, but its inventory list was empty or in an unexpected format.");
+      }
       const count = renderTornInventory(items);
       tornInventoryLoadedAt = Date.now();
       const fetched = payload?.fetchedAt ? new Date(payload.fetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
