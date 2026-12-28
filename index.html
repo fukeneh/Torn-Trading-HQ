@@ -1101,6 +1101,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (!allItems.size && failed.length) throw new Error("Torn rejected inventory categories: " + failed.slice(0, 3).join("; "));
       const items = [...allItems.values()];
       const count = renderTornInventory(items);
+      const zeroCostAdded = addZeroCostOpeningInventory(items);
       tornInventoryLoadedAt = Date.now();
       const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
       status.textContent = count + " item type(s) loaded from Torn with catalogue base values" + (zeroCostAdded ? " · Added " + zeroCostAdded + " untracked item type(s) at $0 cost" : "") + " · Last refreshed " + fetched + "." +
