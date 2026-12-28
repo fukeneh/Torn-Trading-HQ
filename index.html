@@ -1107,11 +1107,9 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
         added++;
       }
     }
-    if (added || ledger.transactions.some(tx => tx.source === "Torn inventory snapshot" && !Number.isSafeInteger(Number(tx.snapshotQuantity)))) {
-      rebuildLedgerFromTransactions();
-      saveLedger();
-      render();
-    }
+    rebuildLedgerFromTransactions();
+    saveLedger();
+    render();
     return added;
   }
 
@@ -1234,8 +1232,10 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       return;
     }
     const key = item.toLowerCase();
-    const current = ledger.inventory[key] || { item, quantity: 0, averageCost: 0 };
-    let fees = 0, profit = 0, averageAfter = current.averageCost;
+    const current = ledger.inventory[key] || { item, quantity: 0, costedQuantity: 0, unknownCostQuantity: 0, averageCost: 0 };
+    if (!Number.isFinite(Number(current.costedQuantity))) current.costedQuantity = current.quantity;
+    if (!Number.isFinite(Number(current.unknownCostQuantity))) current.unknownCostQuantity = 0;
+    let fees = 0, profit = null, averageAfter = current.costedQuantity ? current.averageCost : null;
     if (type === "sale") {
       if (qty > current.quantity) {
         $("invMessage").textContent = "You only have " + current.quantity + " " + current.item + " in inventory. Record a purchase first or reduce the sale quantity.";
@@ -1245,17 +1245,20 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const marketFee = gross * 0.05;
       const anonymousFee = anonymous ? gross * 0.10 : 0;
       fees = marketFee + anonymousFee;
-      profit = gross - fees - qty * current.averageCost;
+      const knownSold = Math.min(qty, current.costedQuantity);
+      const unknownSold = qty - knownSold;
+      profit = unknownSold ? null : gross - fees - knownSold * current.averageCost;
+      current.costedQuantity -= knownSold;
+      current.unknownCostQuantity -= unknownSold;
       current.quantity -= qty;
-      if (current.quantity === 0) {
-        current.averageCost = 0;
-        averageAfter = 0;
-      } else averageAfter = current.averageCost;
+      if (current.costedQuantity === 0) current.averageCost = 0;
+      averageAfter = current.costedQuantity ? current.averageCost : null;
     } else {
-      const oldQty = current.quantity;
-      const newQty = oldQty + qty;
-      current.averageCost = ((oldQty * current.averageCost) + (qty * price)) / newQty;
-      current.quantity = newQty;
+      const oldCosted = current.costedQuantity;
+      const newCosted = oldCosted + qty;
+      current.averageCost = ((oldCosted * current.averageCost) + (qty * price)) / newCosted;
+      current.costedQuantity = newCosted;
+      current.quantity += qty;
       averageAfter = current.averageCost;
     }
     current.item = current.item || item;
@@ -1285,26 +1288,26 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (!groupedEntries.has(category)) groupedEntries.set(category, []);
       groupedEntries.get(category).push(entry);
     });
-    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Avg. cost/item</th><th>Total inventory cost</th><th>Est. value*</th><th>Potential profit*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
-      const itemCost = entry.quantity * entry.averageCost;
+    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value*</th><th>Potential profit*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
+      const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;\n      const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
-      const netValue = market ? market * entry.quantity * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
+      const netValue = market ? market * costedQty * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
       const estimate = market ? netValue - itemCost : 0;
       units += entry.quantity; cost += itemCost; potential += estimate;
       const catalogueMatch = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(entry.item).toLowerCase());
       const itemId = catalogueMatch ? Number(catalogueMatch.id) : 0;
       const image = itemId ? '<img src="https://www.torn.com/images/items/' + itemId + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">' : '';
-      return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + fmt(entry.averageCost) + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
+      return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + unknownQty.toLocaleString() + '</td><td>' + (costedQty ? fmt(entry.averageCost) : 'Unknown') + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
     }).join("") + '</tbody></table></div></details>').join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
-    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? tx.realizedProfit : 0), 0);
+    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" && Number.isFinite(Number(tx.realizedProfit)) ? Number(tx.realizedProfit) : 0), 0);
     $("invUnits").textContent = units.toLocaleString();
     $("invCost").textContent = fmt(cost);
     $("invRealized").textContent = fmt(realized);
     $("invRealized").className = "metric " + (realized >= 0 ? "green" : "red");
     $("invPotential").textContent = fmt(potential);
     $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
-    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + fmt(tx.price) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (tx.realizedProfit >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? fmt(tx.realizedProfit) : "—") + '</td><td>' + fmt(tx.averageCostAfter) + '</td></tr>').join("");
+    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
     $("invHistoryEmpty").style.display = ledger.transactions.length ? "none" : "block";
   }
   function escapeHtml(value) {
