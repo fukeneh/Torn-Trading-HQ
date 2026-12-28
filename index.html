@@ -34,7 +34,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <body>
 <header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
 <main class="wrap">
-<div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices, items, trades, or inventory will be displayed.</div>
+<div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
@@ -110,7 +110,7 @@ async function testBackendConnection() {
   }
 }
 </script>
-<h2>Live connection status</h2><p class="small">Use the test below to verify the private backend and Torn API connection. If live data cannot be retrieved, the app will show an error instead of substituting sample data.</p>
+<h2>Live connection status</h2><p class="small">Use the test below to verify the private backend and Torn API connection. If live data cannot be retrieved, the app will show an error instead of substituting placeholder data.</p>
 <p class="small">The app will not buy or sell automatically. Purchase links and trade decisions stay under your control.</p></div>
 </section>
 <footer>TORN TRADING HQ · Live Torn data only · API key secured server-side</footer>
@@ -154,7 +154,7 @@ async function testBackendConnection() {
 </section>
 </main>
 <script>
-const sampleDeals=[]; // Sample market data is disabled.
+const emptyDeals=[]; // No placeholder market records.
 let trades=[];
 const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
@@ -163,7 +163,7 @@ function potential(d){return d.ref-d.offer}
 function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 function dealMarkup(d,scanner=false){let s=signal(d),p=potential(d);return `<tr><td><b>${d.item}</b></td><td>${money(d.ref)}</td><td>${money(d.offer)}</td>${scanner?`<td class="${p>=0?'green':'red'}">${pct(p/d.ref*100)}</td><td>${money(p)}</td>`:`<td>${money(p)}</td>`}<td><span class="pill ${s}">${s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS"}</span></td>${scanner?`<td><button class="btn" onclick="prefillTrade('${d.item}',${d.offer},${d.ref})">Track</button></td>`:""}</tr>`}
-function renderDeals(){let q=(document.getElementById("searchItem")?.value||"").toLowerCase(),f=document.getElementById("signalFilter")?.value||"all";let ds=sampleDeals.filter(d=>d.item.toLowerCase().includes(q)&&(f==="all"||signal(d)===f));document.getElementById("dealRows").innerHTML=ds.map(d=>dealMarkup(d,true)).join("")||'<tr><td colspan="7" class="empty">No matching sample items.</td></tr>';document.getElementById("topDeals").innerHTML=[...sampleDeals].sort((a,b)=>potential(b)-potential(a)).slice(0,4).map(d=>dealMarkup(d)).join("");document.getElementById("metricDeals").textContent=sampleDeals.filter(d=>signal(d)==="green").length}
+function renderDeals(){let q=(document.getElementById("searchItem")?.value||"").toLowerCase(),f=document.getElementById("signalFilter")?.value||"all";let ds=emptyDeals.filter(d=>d.item.toLowerCase().includes(q)&&(f==="all"||signal(d)===f));document.getElementById("dealRows").innerHTML=ds.map(d=>dealMarkup(d,true)).join("")||'<tr><td colspan="7" class="empty">No live opportunities match this search.</td></tr>';document.getElementById("topDeals").innerHTML=[...emptyDeals].sort((a,b)=>potential(b)-potential(a)).slice(0,4).map(d=>dealMarkup(d)).join("");document.getElementById("metricDeals").textContent=emptyDeals.filter(d=>signal(d)==="green").length}
 document.getElementById("searchItem").addEventListener("input",renderDeals);document.getElementById("signalFilter").addEventListener("change",renderDeals);
 function calculate(){let b=+document.getElementById("calcBuy").value||0,s=+document.getElementById("calcSell").value||0,q=Math.max(0,+document.getElementById("calcQty").value||0),f=Math.min(100,Math.max(0,+document.getElementById("calcFee").value||0))/100,c=b*q,n=s*q*(1-f),p=n-c;document.getElementById("calcCost").textContent=money(c);document.getElementById("calcNet").textContent=money(n);document.getElementById("calcProfit").textContent=money(p);document.getElementById("calcProfit").className="metric "+(p>=0?"green":"red");document.getElementById("calcRoi").textContent=pct(c?p/c*100:0)}
 function addTrade(){let item=document.getElementById("tradeItem").value.trim(),q=+document.getElementById("tradeQty").value,b=+document.getElementById("tradeBuy").value,s=+document.getElementById("tradeSell").value,f=Math.min(100,Math.max(0,+document.getElementById("tradeFee").value||0))/100;if(!item||q<1||b<0||s<0||!Number.isFinite(q)){alert("Enter an item, quantity, and valid prices.");return}trades.unshift({item,q,b,s,f});renderTrades();["tradeItem","tradeBuy","tradeSell"].forEach(id=>document.getElementById(id).value="")}
@@ -562,14 +562,14 @@ async function fetchLiveDeals() {
     scannerMode = "live";
     liveDeals = [];
     renderDeals();
-    setScannerNotice("Live market data could not be loaded: " + error.message + " No sample data is shown.");
+    setScannerNotice("Live market data could not be loaded: " + error.message + " No placeholder data is shown.");
     const badge = document.querySelector("header .pill");
     if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
 
 function activeDeals() {
-  return scannerMode === "live" ? liveDeals : sampleDeals;
+  return liveDeals;
 }
 
 function renderDeals() {
