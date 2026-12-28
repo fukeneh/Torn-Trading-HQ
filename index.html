@@ -692,7 +692,7 @@ fetchLiveDeals();
     $("inventoryRows").innerHTML = entries.map(entry => {
       const itemCost = entry.quantity * entry.averageCost;
       const market = activeMarketPrice(entry.item);
-      const netValue = market ? market * entry.quantity * 0.95 * (includeAnonymousFee ? 0.90 : 1) : 0;
+      const netValue = market ? market * entry.quantity * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
       const estimate = market ? netValue - itemCost : 0;
       units += entry.quantity; cost += itemCost; potential += estimate;
       return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + fmt(entry.averageCost) + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
