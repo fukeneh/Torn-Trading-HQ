@@ -156,7 +156,7 @@ app.get('/api/logs', async (req, res, next) => {
     }
     if (req.query.nanostamp !== undefined) {
       const nanostamp = String(req.query.nanostamp);
-      if (!/^\\d{1,30}$/.test(nanostamp)) return res.status(400).json({ error: 'Invalid log pagination cursor.' });
+      if (!/^\d{1,30}$/.test(nanostamp)) return res.status(400).json({ error: 'Invalid log pagination cursor.' });
       query.set('nanostamp', nanostamp);
     }
     if (req.query.cat !== undefined) {
@@ -166,7 +166,7 @@ app.get('/api/logs', async (req, res, next) => {
     }
     if (req.query.log !== undefined) {
       const ids = String(req.query.log).split(',').map(x => x.trim());
-      if (!ids.length || ids.length > 20 || ids.some(x => !/^\\d{1,8}$/.test(x))) return res.status(400).json({ error: 'Invalid log type selection.' });
+      if (!ids.length || ids.length > 20 || ids.some(x => !/^\d{1,8}$/.test(x))) return res.status(400).json({ error: 'Invalid log type selection.' });
       query.set('log', ids.join(','));
     }
     const data = await tornGet(`user/log?${query.toString()}`);
