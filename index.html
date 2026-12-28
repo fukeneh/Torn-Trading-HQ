@@ -819,10 +819,10 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           : '';
         const marketCell = live?.marketUrl
           ? '<a class="inventory-price-link market" href="' + live.marketUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.marketPrice) + '</a>'
-          : (live?.checked ? "Unavailable" : "Checking…");
+          : (live?.checked ? (live.marketError || "No active listings") : "Checking…");
         const bazaarCell = live?.bazaarUrl
           ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a>'
-          : (live?.checked ? "Unavailable" : "Checking…");
+          : (live?.checked ? (live.bazaarError || "No Bazaar listings") : "Checking…");
         return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
       }).join("") + '</tbody></table></div></details>').join("");
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
@@ -851,10 +851,17 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
             result.marketPrice = Math.min(...marketPrices);
             result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
           }
-        } catch {}
+        } catch (error) {
+          result.marketError = error?.status === 429 ? "Market rate limited — refresh later" : "Market lookup failed — refresh to retry";
+        }
         try {
+          // Weav3r allows substantially more requests for small pages (limit <= 10).
+          // Keep requests paced below its anonymous per-minute ceiling.
+          const wait = Math.max(0, 1050 - (Date.now() - (loadInventoryLivePrices.lastBazaarRequestAt || 0)));
+          if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+          loadInventoryLivePrices.lastBazaarRequestAt = Date.now();
           const response = await fetch("https://torn-trading-hq-api.onrender.com/api/bazaar/" + encodeURIComponent(item.id));
-          if (!response.ok) throw new Error("Bazaar lookup failed");
+          if (!response.ok) { const error = new Error("Bazaar lookup failed"); error.status = response.status; throw error; }
           const payload = await response.json();
           const listings = Array.isArray(payload?.listings) ? payload.listings : [];
           const valid = listings.map(x => ({
@@ -881,7 +888,9 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
             if (listing.updated) params.set("v", listing.updated);
             result.bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
           }
-        } catch {}
+        } catch (error) {
+          result.bazaarError = error?.status === 429 ? "Bazaar rate limited — refresh later" : "Bazaar lookup failed — refresh to retry";
+        }
         result.checked = true;
         inventoryLivePrices.set(String(item.id), result);
         completed++;
@@ -1084,6 +1093,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     if (tornInventoryBusy) return;
     if (!force && tornInventoryLoadedAt && Date.now() - tornInventoryLoadedAt < 60_000) return;
     tornInventoryBusy = true;
+    if (force) inventoryLivePrices.clear();
     const status = $("tornInventoryStatus");
     const button = $("refreshTornInventory");
     if (button) button.disabled = true;
