@@ -796,7 +796,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const id = inventoryItemId(item);
       const name = inventoryItemName(item);
       const key = id ? String(id) : name.toLowerCase();
-      const existing = grouped.get(key) || { id, name, category: String(item?.type ?? item?.category ?? "Other"), quantity: 0, quantityKnown: true };
+      const existing = grouped.get(key) || { id, name, category: String(item?.type ?? item?.category ?? ""), quantity: 0, quantityKnown: true };
       const quantity = inventoryItemQuantity(item);
       if (quantity === null) existing.quantityKnown = false;
       else existing.quantity += quantity;
@@ -807,6 +807,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     const catalogueById = new Map(inventoryCatalogue.map(item => [String(item.id), item]));
     $("tornInventoryRows").innerHTML = rows.map(item => {
       const catalogueItem = item.id ? catalogueById.get(String(item.id)) : null;
+      const category = item.category || (catalogueItem ? categoryOf(catalogueItem) : "Other");
       const marketValue = Number(catalogueItem?.market_value ?? catalogueItem?.marketvalue ?? catalogueItem?.marketPrice ?? 0);
       const hasMarketValue = Number.isFinite(marketValue) && marketValue > 0;
       const quantityText = item.quantityKnown ? Number(item.quantity).toLocaleString() : "Not provided by Torn";
