@@ -46,10 +46,24 @@ async function tornGet(path) {
   const url = new URL(`https://api.torn.com/v2/${path}`);
   url.searchParams.set('key', TORN_API_KEY);
   const response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-  const data = await response.json();
+  const body = await response.text();
+  let data;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    const rateLimited = response.status === 429 || /too many requests/i.test(body);
+    const error = new Error(rateLimited
+      ? 'Torn API rate limit reached. Please wait a minute before refreshing inventory.'
+      : `Torn API returned a non-JSON response (HTTP ${response.status}).`);
+    error.status = rateLimited ? 429 : 502;
+    throw error;
+  }
   if (!response.ok || data.error) {
-    const error = new Error(data.error?.error || `Torn API returned HTTP ${response.status}`);
-    error.status = response.status === 429 ? 429 : 502;
+    const rateLimited = response.status === 429 || /too many requests/i.test(data.error?.error || '');
+    const error = new Error(rateLimited
+      ? 'Torn API rate limit reached. Please wait a minute before refreshing inventory.'
+      : (data.error?.error || `Torn API returned HTTP ${response.status}`));
+    error.status = rateLimited ? 429 : 502;
     throw error;
   }
   return data;
