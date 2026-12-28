@@ -81,11 +81,15 @@ app.get('/api/items', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.use((error, _req, res, _next) => {
+app.use((error, req, res, _next) => {
   const status = Number(error.status) || 500;
-  console.error(`[api-error] ${status}`);
+  // Log the upstream message (never the request URL or API key) so Torn failures can be diagnosed.
+  console.error(`[api-error] ${status} ${req.method} ${req.path}: ${String(error.message || 'Unknown error').slice(0, 240)}`);
 
-  res.status(status).json({ error: status >= 500 ? 'The market data service is temporarily unavailable.' : error.message });
+  res.status(status).json({
+    error: status >= 500 ? 'The market data service could not complete the request.' : error.message,
+    details: String(error.message || 'Unknown error').slice(0, 240)
+  });
 });
 
 app.listen(PORT, '0.0.0.0', () => console.log(`Torn Trading HQ API listening on ${PORT}`));
