@@ -1291,7 +1291,8 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     });
     $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value (costed stock)*</th><th>Potential profit (costed stock)*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
       const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;
-      const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
+      const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;
+      const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
       const netValue = market ? market * entry.quantity * 0.95 : 0; // Estimated resale value covers all on-hand stock.
       const knownNetValue = market ? market * costedQty * 0.95 : 0; // Profit estimate is limited to stock with a verified cost basis.
