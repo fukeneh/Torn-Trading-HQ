@@ -122,7 +122,7 @@ async function testBackendConnection() {
     <div class="formgrid">
       <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
       <div class="field"><label>Category</label><select id="invCategory"><option value="">Loading Torn categories…</option></select></div>
-      <div class="field"><label>Item</label><select id="invItemSelect" disabled><option value="">Choose a category first</option></select><input id="invItem" placeholder="Type item name manually" style="display:none"></div>
+      <div class="field"><label>Item</label><select id="invItemSelect" disabled><option value="">Choose a category first</option></select><input id="invItem" list="invItemSuggestions" placeholder="Start typing an item name…" autocomplete="off" style="display:none"><datalist id="invItemSuggestions"></datalist></div>
       <div class="field"><label>Quantity</label><input id="invQty" type="number" min="1" step="1" placeholder="How many?"></div>
       <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"><button class="btn" id="invUseMarketValue" type="button">Fill Torn market value</button><span class="small" id="invMarketStatus">Use this for opening inventory at Torn market value.</span></div>
       <div class="field" id="invAnonymousWrap" style="display:none"><label>Sale fee option</label><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input id="invAnonymous" type="checkbox" style="width:auto"> Apply optional 10% anonymous fee</label></div>
@@ -626,6 +626,18 @@ fetchLiveDeals();
     $("invItemSelect").style.display = "";
     $("invItem").style.display = "none";
   }
+  function updateManualItemSuggestions() {
+    const prefix = $("invItem").value.trim().toLowerCase();
+    const suggestions = prefix
+      ? inventoryCatalogue.filter(item => String(item.name).toLowerCase().startsWith(prefix))
+          .sort((a,b) => String(a.name).localeCompare(String(b.name))).slice(0,30)
+      : [];
+    $("invItemSuggestions").innerHTML = suggestions
+      .map(item => '<option value="' + escapeHtml(item.name) + '"></option>').join("");
+    $("invMarketStatus").textContent = prefix
+      ? (suggestions.length ? suggestions.length + " matching item name(s) start with “" + $("invItem").value.trim() + "”. Choose one from the suggestions." : "No catalogue items start with those letters. You can still enter the name manually.")
+      : "Start typing the first letters of an item to see matching Torn products.";
+  }
   function updateInventoryItemOptions() {
     const category = $("invCategory").value;
     const manual = category === "__manual__";
@@ -811,6 +823,7 @@ fetchLiveDeals();
   }
   $("invType").addEventListener("change", syncTypeFields);
   $("invCategory").addEventListener("change", updateInventoryItemOptions);
+  $("invItem").addEventListener("input", updateManualItemSuggestions);
   $("invItemSelect").addEventListener("change", () => {
     if ($("invItemSelect").value) $("invMarketStatus").textContent = "Item selected. Use Fill Torn market value to load its current price.";
   });
