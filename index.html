@@ -196,7 +196,7 @@ function dealMarkup(d,scanner=false){
   let itemCell='<b>'+scannerEscapeHtml(d.item)+'</b>';
   if(scanner&&d.itemId){
     itemCell='<span style="display:inline-flex;align-items:center;gap:9px">'+
-      '<img src="https://www.torn.com/images/items/'+encodeURIComponent(d.itemId)+'/small.png" alt="'+scannerEscapeHtml(d.item)+'" loading="lazy" style="width:42px;height:42px;object-fit:contain;border-radius:7px;background:#0c1625" onerror="this.style.display=\'none\'">'+
+      '<img src="https://www.torn.com/images/items/'+encodeURIComponent(d.itemId)+'/large.png" alt="'+scannerEscapeHtml(d.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(d.itemId)+'.png\'}else{this.style.display=\'none\'}">'+
       '<b>'+scannerEscapeHtml(d.item)+'</b></span>';
   }
   return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+
