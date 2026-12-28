@@ -830,6 +830,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     };
     draw();
     loadInventoryLivePrices(rows, draw);
+    scheduleInventoryMarketRefresh();
     return rows.length;
   }
   async function loadInventoryLivePrices(rows, redraw) {
@@ -983,6 +984,98 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       }
     }
   }
+  // Refresh already-found Market prices every five minutes while the app is open.
+  // This never changes Torn inventory quantities or financial ledger records.
+  function scheduleInventoryMarketRefresh(delay = 5 * 60_000) {
+    if (scheduleInventoryMarketRefresh.timer) return;
+    scheduleInventoryMarketRefresh.timer = window.setTimeout(async () => {
+      scheduleInventoryMarketRefresh.timer = null;
+      await refreshKnownInventoryMarketPrices();
+      scheduleInventoryMarketRefresh();
+    }, delay);
+  }
+
+  async function refreshKnownInventoryMarketPrices() {
+    const rows = loadInventoryLivePrices.latestRows || [];
+    if (!rows.length) return;
+    if (loadInventoryLivePrices.busy || refreshKnownInventoryMarketPrices.busy) {
+      scheduleInventoryMarketRefresh(30_000);
+      return;
+    }
+    const queue = rows.filter(item => {
+      const live = item.id ? inventoryLivePrices.get(String(item.id)) : null;
+      return item.id && live?.marketUrl;
+    });
+    if (!queue.length) return;
+
+    refreshKnownInventoryMarketPrices.busy = true;
+    let cursor = 0;
+    let refreshed = 0;
+    let failed = 0;
+    const worker = async () => {
+      while (cursor < queue.length) {
+        const item = queue[cursor++];
+        const key = String(item.id);
+        const previous = inventoryLivePrices.get(key) || {};
+        try {
+          const response = await fetch(
+            "https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(item.id),
+            { cache: "no-store" }
+          );
+          if (!response.ok) {
+            const error = new Error("Market refresh failed");
+            error.status = response.status;
+            throw error;
+          }
+          const payload = await response.json();
+          const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
+          const listings = Array.isArray(market?.listings) ? market.listings : [];
+          const prices = listings.map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
+          if (prices.length) {
+            inventoryLivePrices.set(key, {
+              ...previous,
+              marketPrice: Math.min(...prices),
+              marketCheckedAt: Date.now(),
+              marketError: ""
+            });
+            refreshed++;
+          } else {
+            // Keep the last known price visible if Torn temporarily returns no listings.
+            inventoryLivePrices.set(key, {
+              ...previous,
+              marketCheckedAt: Date.now(),
+              marketError: "No active listings on latest refresh"
+            });
+            failed++;
+          }
+        } catch (error) {
+          // Retain the last successful price; a temporary API error must not erase it.
+          inventoryLivePrices.set(key, {
+            ...previous,
+            marketError: error?.status === 429
+              ? "Market refresh rate limited — keeping last known price"
+              : "Market refresh unavailable — keeping last known price"
+          });
+          failed++;
+        }
+        const redraw = loadInventoryLivePrices.latestRedraw;
+        if (typeof redraw === "function") redraw();
+      }
+    };
+
+    try {
+      await Promise.all([worker(), worker()]);
+      const status = $("tornInventoryStatus");
+      if (status) {
+        status.textContent = "Inventory loaded. Market prices refreshed: " + refreshed +
+          (failed ? " · " + failed + " kept their last known price." : ".") +
+          " Next Market refresh in 5 minutes.";
+      }
+    } finally {
+      refreshKnownInventoryMarketPrices.busy = false;
+    }
+  }
+
   async function importTornPurchases() {
     const button = $("importTornPurchases");
     const status = $("tornInventoryStatus");
