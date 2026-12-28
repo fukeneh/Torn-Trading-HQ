@@ -487,14 +487,7 @@ renderDeals();
 <script>
 /* LIVE TORN MARKET SCANNER */
 const TORN_API_BASE = "https://torn-trading-hq-api.onrender.com";
-const WATCHLIST_NAMES = [
-  "Xanax",
-  "Donator Pack",
-  "Small First Aid Kit",
-  "Bottle of Beer",
-  "Drug Pack",
-  "Erotic DVD"
-];
+const WATCHLIST_NAMES = []; // No preloaded/demo watchlist. Scanner results require live selections.
 let liveDeals = [];
 let scannerMode = "live";
 
@@ -526,9 +519,10 @@ async function fetchLiveDeals() {
     const itemsResponse = await fetch(TORN_API_BASE + "/api/items");
     if (!itemsResponse.ok) throw new Error("Could not load Torn item catalogue (HTTP " + itemsResponse.status + ").");
     const catalogue = catalogueItems(await itemsResponse.json());
+    if (!WATCHLIST_NAMES.length) throw new Error("No scanner watchlist is preloaded. Choose items from the live Torn catalogue in Inventory; no demo items are used.");
     const byName = new Map(catalogue.map(item => [String(item.name || "").toLowerCase(), item]));
     const matches = WATCHLIST_NAMES.map(name => byName.get(name.toLowerCase())).filter(item => item && Number.isFinite(Number(item.id)));
-    if (!matches.length) throw new Error("The Torn item catalogue did not contain the scanner watchlist items.");
+    if (!matches.length) throw new Error("The live Torn catalogue did not contain the selected scanner items.");
 
     const results = await Promise.all(matches.map(async item => {
       const response = await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id));
