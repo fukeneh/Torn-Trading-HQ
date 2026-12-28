@@ -100,6 +100,43 @@ app.get('/api/inventory', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/logs', async (req, res, next) => {
+  try {
+    const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ error: 'Log limit must be between 1 and 100.' });
+    }
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (req.query.from !== undefined) {
+      const from = Number(req.query.from);
+      if (!Number.isSafeInteger(from) || from < 0) return res.status(400).json({ error: 'Invalid log start timestamp.' });
+      query.set('from', String(from));
+    }
+    if (req.query.to !== undefined) {
+      const to = Number(req.query.to);
+      if (!Number.isSafeInteger(to) || to < 0) return res.status(400).json({ error: 'Invalid log end timestamp.' });
+      query.set('to', String(to));
+    }
+    if (req.query.nanostamp !== undefined) {
+      const nanostamp = String(req.query.nanostamp);
+      if (!/^\\d{1,30}$/.test(nanostamp)) return res.status(400).json({ error: 'Invalid log pagination cursor.' });
+      query.set('nanostamp', nanostamp);
+    }
+    if (req.query.cat !== undefined) {
+      const cat = Number(req.query.cat);
+      if (!Number.isSafeInteger(cat) || cat < 0) return res.status(400).json({ error: 'Invalid log category.' });
+      query.set('cat', String(cat));
+    }
+    if (req.query.log !== undefined) {
+      const ids = String(req.query.log).split(',').map(x => x.trim());
+      if (!ids.length || ids.length > 20 || ids.some(x => !/^\\d{1,8}$/.test(x))) return res.status(400).json({ error: 'Invalid log type selection.' });
+      query.set('log', ids.join(','));
+    }
+    const data = await tornGet(`user/log?${query.toString()}`);
+    res.json({ ...data, fetchedAt: new Date().toISOString() });
+  } catch (error) { next(error); }
+});
+
 app.get('/api/items', async (_req, res, next) => {
   try {
     const key = 'items:list';
