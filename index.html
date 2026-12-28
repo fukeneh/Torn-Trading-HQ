@@ -148,7 +148,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 
 <section id="inventory" class="tab">
   <div class="section" id="liveTornInventory">
-    <div class="row"><div><h2>Current Torn inventory</h2><div class="small">Read directly from your connected Torn account. Refreshing does not change accounting records. Purchase-log imports below add verified purchases automatically.</div></div><div class="row"><button class="btn" id="importTornPurchases" type="button">Import Torn purchases</button><button class="btn" id="importTornSales" type="button">Import Torn sales</button><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div></div>
+    <div class="row"><div><h2>Current Torn inventory</h2><div class="small">The only source of your current item quantities. Read directly from your connected Torn account. Purchase and sale records below are used for financial calculations only.</div></div><div class="row"><button class="btn" id="importTornPurchases" type="button">Import Torn purchases</button><button class="btn" id="importTornSales" type="button">Import Torn sales</button><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div></div>
     <p class="small" id="tornInventoryStatus" aria-live="polite">Loading your Torn inventory…</p>
     <div id="tornInventoryRows" class="inventory-category-list"></div>
     <div id="tornInventoryEmpty" class="empty" style="display:none">No items were returned for your current inventory.</div>
@@ -156,7 +156,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 
   <div class="section">
     <h2>Inventory transactions</h2>
-    <p class="small">Record each purchase or sale. Inventory and transaction history are saved in this browser on this device.</p>
+    <p class="small">Record each purchase or sale. These records are for financial calculations only. Torn live inventory above is the source of your actual quantities.</p>
     <div class="formgrid">
       <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
       <div class="field"><label>Category</label><select id="invCategory"><option value="">Loading Torn categories…</option></select></div>
@@ -170,15 +170,15 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     <p id="invMessage" class="small" aria-live="polite"></p>
   </div>
   <div class="section">
-    <div class="row"><h2>Current inventory</h2><div class="small">Weighted-average cost per item</div></div>
+    <div class="row"><h2>Financial cost basis</h2><div class="small">Calculated only from purchase and sale records; not a live ownership count.</div></div>
     <div id="inventoryRows" class="inventory-category-list"></div>
-    <div id="inventoryEmpty" class="empty">No inventory yet. Record a purchase to get started.</div>
+    <div id="inventoryEmpty" class="empty">No financial purchase history yet. Import or record a purchase to establish cost basis.</div>
     <p class="small">*Estimated value and potential profit use the latest live scanner reference price when available, and are estimates only. Sale fees are deducted from estimated proceeds.</p>
   </div>
   <div class="section">
     <div class="row"><h2>Inventory summary</h2></div>
     <div class="grid">
-      <div class="card"><div class="metric-label">Items in stock</div><div class="metric" id="invUnits">0</div></div>
+      <div class="card"><div class="metric-label">Financial units remaining</div><div class="metric" id="invUnits">0</div></div>
       <div class="card"><div class="metric-label">Known inventory cost</div><div class="metric" id="invCost">$0</div></div>
       <div class="card"><div class="metric-label">Known realized profit</div><div class="metric" id="invRealized">$0</div></div>
       <div class="card"><div class="metric-label">Potential profit (costed stock)</div><div class="metric" id="invPotential">$0</div></div>
@@ -1022,7 +1022,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
 
   function rebuildLedgerFromTransactions() {
     const rebuilt = {};
-    const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source))
+    const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && tx.source === "Torn activity log")
       .sort((a,b) => new Date(a.date) - new Date(b.date));
     for (const tx of kept) {
       const key = String(tx.item || "").toLowerCase();
@@ -1074,43 +1074,10 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     ledger.inventory = rebuilt;
     ledger.transactions = kept.sort((a,b) => new Date(b.date) - new Date(a.date));
   }
+  // Live Torn inventory is the sole source of owned quantities.
+  // Inventory refresh must never create or modify financial ledger transactions.
   function addZeroCostOpeningInventory(items) {
-    let added = 0;
-    for (const item of items) {
-      const name = String(item?.name || "").trim();
-      const qty = Number(item?.amount ?? item?.quantity ?? 0);
-      if (!name || !Number.isSafeInteger(qty) || qty < 1) continue;
-      const itemId = inventoryItemId(item);
-      const sourceLogId = "torn-inventory-opening:" + (itemId || name.toLowerCase());
-      const existing = ledger.transactions.find(tx => tx.sourceLogId === sourceLogId);
-      const key = name.toLowerCase();
-      const currentQty = Number(ledger.inventory[key]?.quantity || 0);
-      if (existing) {
-        existing.snapshotQuantity = qty;
-        existing.date = new Date().toISOString();
-      } else if (qty > currentQty) {
-        ledger.transactions.push({
-          id:sourceLogId, sourceLogId, date:new Date().toISOString(), type:"opening",
-          item:name, quantity:qty, snapshotQuantity:qty, price:null, fees:0,
-          marketFee:0, anonymousFee:0, anonymous:false, realizedProfit:null,
-          source:"Torn inventory snapshot"
-        });
-        added++;
-      } else if (qty < currentQty && currentQty > 0) {
-        // Keep the snapshot as an absolute reconciliation point, not a $0 purchase.
-        ledger.transactions.push({
-          id:sourceLogId, sourceLogId, date:new Date().toISOString(), type:"opening",
-          item:name, quantity:qty, snapshotQuantity:qty, price:null, fees:0,
-          marketFee:0, anonymousFee:0, anonymous:false, realizedProfit:null,
-          source:"Torn inventory snapshot"
-        });
-        added++;
-      }
-    }
-    rebuildLedgerFromTransactions();
-    saveLedger();
-    render();
-    return added;
+    return 0;
   }
 
   async function refreshTornInventory(force = false) {
@@ -1289,7 +1256,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (!groupedEntries.has(category)) groupedEntries.set(category, []);
       groupedEntries.get(category).push(entry);
     });
-    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value (costed stock)*</th><th>Potential profit (costed stock)*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
+    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Unknown cost basis units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value (costed stock)*</th><th>Potential profit (costed stock)*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
       const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;
       const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;
       const itemCost = costedQty * entry.averageCost;
