@@ -452,4 +452,114 @@ renderTrades();
 renderDeals();
 
 </script>
+
+<script>
+/* LIVE TORN MARKET SCANNER */
+const TORN_API_BASE = "https://torn-trading-hq-api.onrender.com";
+const WATCHLIST_NAMES = [
+  "Xanax",
+  "Donator Pack",
+  "Small First Aid Kit",
+  "Bottle of Beer",
+  "Drug Pack",
+  "Erotic DVD"
+];
+let liveDeals = [];
+let scannerMode = "sample";
+
+function setScannerNotice(message, isLive = false) {
+  const heading = document.querySelector("#scanner .section .small");
+  if (heading) heading.textContent = message;
+  const banner = document.querySelector("main .notice");
+  if (banner) banner.textContent = isLive
+    ? "Live Torn market data loaded. Prices can change; always verify listings in Torn before trading."
+    : message;
+}
+
+function catalogueItems(payload) {
+  const raw = payload?.items ?? payload?.torn?.items ?? [];
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw).map(([id, item]) => ({
+      id: item?.id ?? Number(id),
+      ...(item || {})
+    }));
+  }
+  return [];
+}
+
+async function fetchLiveDeals() {
+  const body = document.getElementById("dealRows");
+  if (body) body.innerHTML = '<tr><td colspan="7" class="empty">Loading live Torn market data…</td></tr>';
+  try {
+    const itemsResponse = await fetch(TORN_API_BASE + "/api/items");
+    if (!itemsResponse.ok) throw new Error("Could not load Torn item catalogue (HTTP " + itemsResponse.status + ").");
+    const catalogue = catalogueItems(await itemsResponse.json());
+    const byName = new Map(catalogue.map(item => [String(item.name || "").toLowerCase(), item]));
+    const matches = WATCHLIST_NAMES.map(name => byName.get(name.toLowerCase())).filter(item => item && Number.isFinite(Number(item.id)));
+    if (!matches.length) throw new Error("The Torn item catalogue did not contain the scanner watchlist items.");
+
+    const results = await Promise.all(matches.map(async item => {
+      const response = await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id));
+      if (!response.ok) throw new Error("Market data request failed for " + item.name + " (HTTP " + response.status + ").");
+      const payload = await response.json();
+      const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
+      const details = market?.item ?? {};
+      const listings = Array.isArray(market?.listings) ? market.listings : [];
+      const validPrices = listings.map(listing => Number(listing?.price))
+        .filter(price => Number.isFinite(price) && price > 0);
+      const offer = validPrices.length ? Math.min(...validPrices) : 0;
+      const reference = Number(details.average_price);
+      if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
+      return {
+        item: details.name || item.name,
+        itemId: Number(item.id),
+        ref: reference,
+        offer,
+        fee: 0,
+        fetchedAt: payload.fetchedAt || new Date().toISOString()
+      };
+    }));
+    liveDeals = results.filter(Boolean);
+    if (!liveDeals.length) throw new Error("Torn returned no usable average prices and active listings for the watchlist. The API may be withholding market data for this key.");
+    scannerMode = "live";
+    renderDeals();
+    setScannerNotice("Live data: lowest visible item-market listing compared with Torn's average price. Market prices are not guaranteed sale prices.", true);
+    const badge = document.querySelector("header .pill");
+    if (badge) badge.textContent = "LIVE TORN DATA";
+  } catch (error) {
+    scannerMode = "sample";
+    liveDeals = [];
+    renderDeals();
+    setScannerNotice("Live market data could not be loaded: " + error.message + " Showing sample data instead.");
+    const badge = document.querySelector("header .pill");
+    if (badge) badge.textContent = "SAMPLE DATA";
+  }
+}
+
+function activeDeals() {
+  return scannerMode === "live" ? liveDeals : sampleDeals;
+}
+
+function renderDeals() {
+  const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
+  const f = document.getElementById("signalFilter")?.value || "all";
+  const deals = activeDeals();
+  const filtered = deals.filter(d =>
+    d.item.toLowerCase().includes(q) && (f === "all" || signal(d) === f)
+  );
+  document.getElementById("dealRows").innerHTML =
+    filtered.map(d => dealMarkup(d, true)).join("") ||
+    '<tr><td colspan="7" class="empty">No matching items with usable live listings.</td></tr>';
+  document.getElementById("topDeals").innerHTML = [...deals]
+    .sort((a, b) => potential(b) - potential(a))
+    .slice(0, 4).map(d => dealMarkup(d)).join("");
+  document.getElementById("metricDeals").textContent =
+    deals.filter(d => signal(d) === "green").length;
+}
+
+document.addEventListener("DOMContentLoaded", fetchLiveDeals);
+fetchLiveDeals();
+</script>
+
 </body></html>
