@@ -1304,13 +1304,30 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           : Array.isArray(payload?.items) ? payload.items
           : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
           : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
+        // First total duplicate stacks within this category response.
+        // Then merge category responses using the larger total, not addition:
+        // Torn may return the same item in more than one category response,
+        // and adding those repeated snapshots inflates owned quantities.
+        const categoryItems = new Map();
         for (const item of items) {
           const id = inventoryItemId(item);
           const key = id ? String(id) : String(item?.name || "").toLowerCase();
           if (!key) continue;
+          const amount = Number(item?.amount ?? item?.quantity ?? 0);
+          const current = categoryItems.get(key);
+          if (current) current.amount = Number(current.amount || 0) + amount;
+          else categoryItems.set(key, { ...item, amount });
+        }
+        for (const [key, item] of categoryItems) {
           const current = allItems.get(key);
-          if (current) current.amount = Number(current.amount || current.quantity || 0) + Number(item?.amount ?? item?.quantity ?? 0);
-          else allItems.set(key, { ...item });
+          if (!current) allItems.set(key, { ...item });
+          else {
+            const currentAmount = Number(current.amount ?? current.quantity ?? 0);
+            const categoryAmount = Number(item.amount ?? item.quantity ?? 0);
+            if (categoryAmount > currentAmount) {
+              allItems.set(key, { ...current, ...item, amount: categoryAmount });
+            }
+          }
         }
         lastFetchedAt = payload?.fetchedAt || lastFetchedAt;
       }
