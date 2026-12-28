@@ -692,7 +692,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       categories.map(category => '<option value="' + escapeHtml(category) + '">' + escapeHtml(category) + '</option>').join("") +
       '<option value="__manual__">Enter item manually…</option>';
     $("invItem").style.display = "";
-    $("invItemSelect").style.display = "none";
+    render();
   }
   function updateManualItemSuggestions() {
     const prefix = $("invItem").value.trim().toLowerCase();
@@ -732,7 +732,6 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     } catch (error) {
       $("invCategory").innerHTML = '<option value="__manual__">Catalogue unavailable — enter manually</option>';
       $("invItem").style.display = "";
-      $("invItemSelect").style.display = "none";
       $("invMarketStatus").textContent = "Could not load categories. You can still type the item name manually.";
     }
   }
@@ -844,7 +843,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       anonymous, realizedProfit: profit, averageCostAfter: averageAfter
     });
     if (!saveLedger()) { render(); return; }
-    $("invItem").value = ""; $("invItemSelect").value = ""; $("invCategory").value = ""; updateInventoryItemOptions(); $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
+    $("invItem").value = ""; selectedInventoryItemId = null; $("invItemSelected").textContent = ""; $("invCategory").value = ""; updateInventoryItemOptions(); $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
     $("invMessage").textContent = type === "sale"
       ? "Sale recorded and saved on this device. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
