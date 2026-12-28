@@ -824,7 +824,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a>'
           : (live?.checked ? "Unavailable" : "Checking…");
         return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
-      }).join("") + '</tbody></table></div></details>').join("") + '</div>').join("");
+      }).join("") + '</tbody></table></div></details>').join("");
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
       $("tornInventoryRows").style.display = rows.length ? "" : "none";
     };
