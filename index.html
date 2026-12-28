@@ -27,6 +27,7 @@ input{width:100%}.field{display:flex;flex-direction:column;gap:5px;min-width:140
 .actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}
 .empty{padding:24px;text-align:center;color:var(--muted)}
 footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
+.price-chart{width:100%;height:230px;background:#0c1625;border:1px solid var(--line);border-radius:10px;display:block}.price-chart text{fill:var(--muted);font-size:11px}.price-range.active{background:#1c553e;border-color:#267d58}.price-history-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
 @media(max-width:430px){.formgrid{grid-template-columns:1fr}.metric{font-size:21px}}
 </style>
@@ -50,7 +51,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Tap Track price on an item to begin collecting live observations.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Collection runs while the app is open and pauses when it is closed.</div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section"><h2>Record a completed trade</h2><div class="formgrid">
@@ -519,10 +520,7 @@ function dealMarkup(d, scanner = false) {
         s === "yellow" ? "WATCH" : "PASS"}
     </span></td>
     ${scanner
-      ? `<td><button class="btn"
-          onclick="prefillTrade('${safeItem}',${d.offer},${d.ref})">
-          Track
-        </button></td>`
+      ? '<td><button class="btn" onclick="startPriceTracking(' + Number(d.itemId) + ',decodeURIComponent(\'' + encodeURIComponent(d.item) + '\'))">Track price</button></td>'
       : ""}
   </tr>`;
 }
@@ -923,6 +921,137 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     render();
   };
 })();
+
+<script>
+/* Browser-only live price history. Observations begin only when the user taps Track. */
+const PRICE_HISTORY_KEY = "tornTradingHQ.priceHistory.v1";
+const PRICE_TRACKED_KEY = "tornTradingHQ.priceTracked.v1";
+const PRICE_SAMPLE_INTERVAL = 60000;
+let trackedPriceItems = [], priceHistory = {}, selectedPriceItemId = null, priceRangeMinutes = 60, priceSampleTimer = null, priceSampleBusy = false;
+try {
+  const savedItems = JSON.parse(localStorage.getItem(PRICE_TRACKED_KEY) || "[]");
+  if (Array.isArray(savedItems)) trackedPriceItems = savedItems.filter(x => x && Number.isFinite(Number(x.id)) && x.name).slice(0,8);
+  const savedPoints = JSON.parse(localStorage.getItem(PRICE_HISTORY_KEY) || "{}");
+  if (savedPoints && typeof savedPoints === "object" && !Array.isArray(savedPoints)) priceHistory = savedPoints;
+} catch (_) {}
+function setPriceTrackerStatus(message) {
+  const el = document.getElementById("priceTrackerStatus");
+  if (el) el.textContent = message;
+}
+function savePriceHistory() {
+  try {
+    localStorage.setItem(PRICE_TRACKED_KEY, JSON.stringify(trackedPriceItems));
+    localStorage.setItem(PRICE_HISTORY_KEY, JSON.stringify(priceHistory));
+    return true;
+  } catch (_) {
+    setPriceTrackerStatus("Browser storage is full; new observations could not be saved. Existing data has been left untouched.");
+    return false;
+  }
+}
+function startPriceTracking(id, name) {
+  id = Number(id);
+  if (!Number.isFinite(id) || !name) return;
+  if (!trackedPriceItems.some(item => Number(item.id) === id)) {
+    if (trackedPriceItems.length >= 8) {
+      setPriceTrackerStatus("Up to 8 items can be tracked at once. Stop tracking an item before adding another.");
+      return;
+    }
+    trackedPriceItems.push({id:id,name:String(name)});
+  }
+  selectedPriceItemId = id;
+  if (!Array.isArray(priceHistory[id])) priceHistory[id] = [];
+  savePriceHistory();
+  renderPriceTracker();
+  collectTrackedPrices();
+  if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
+  document.getElementById("priceTrackerPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
+}
+function selectPriceItem(id) { selectedPriceItemId = Number(id); renderPriceTracker(); }
+function stopPriceTracking(id) {
+  trackedPriceItems = trackedPriceItems.filter(item => Number(item.id) !== Number(id));
+  if (Number(selectedPriceItemId) === Number(id)) selectedPriceItemId = trackedPriceItems.length ? Number(trackedPriceItems[0].id) : null;
+  if (!trackedPriceItems.length && priceSampleTimer) { clearInterval(priceSampleTimer); priceSampleTimer = null; }
+  savePriceHistory();
+  renderPriceTracker();
+}
+function setPriceRange(minutes) {
+  priceRangeMinutes = Number(minutes) || 60;
+  document.querySelectorAll(".price-range").forEach(button => button.classList.toggle("active", Number(button.dataset.range) === priceRangeMinutes));
+  renderPriceTracker();
+}
+function renderPriceTracker() {
+  const host = document.getElementById("trackedPriceItems"), graph = document.getElementById("priceTrackerGraph");
+  if (!host || !graph) return;
+  host.innerHTML = trackedPriceItems.map(item =>
+    '<span class="pill green" style="display:inline-flex;align-items:center;gap:6px"><button type="button" onclick="selectPriceItem(' + Number(item.id) + ')" style="border:0;background:transparent;color:inherit;font:inherit;cursor:pointer">' + scannerEscapeHtml(item.name) + '</button><button type="button" aria-label="Stop tracking ' + scannerEscapeHtml(item.name) + '" onclick="stopPriceTracking(' + Number(item.id) + ')" style="border:0;background:transparent;color:inherit;cursor:pointer">×</button></span>'
+  ).join("");
+  const item = trackedPriceItems.find(x => Number(x.id) === Number(selectedPriceItemId));
+  if (!item) {
+    graph.className = "empty";
+    graph.textContent = "No item selected. Tap Track price on a scanner result to begin.";
+    setPriceTrackerStatus("Tap Track price on an item to begin collecting live observations.");
+    return;
+  }
+  const all = Array.isArray(priceHistory[item.id]) ? priceHistory[item.id] : [];
+  const cutoff = Date.now() - priceRangeMinutes * 60000;
+  const points = all.filter(point => Number(point.time) >= cutoff && Number(point.price) > 0).sort((a,b) => a.time-b.time);
+  const started = all.length ? new Date(all[0].time).toLocaleString() : "just now";
+  setPriceTrackerStatus(item.name + " · tracking since " + started + " · " + points.length + " real observation(s) in this view.");
+  if (!points.length) {
+    graph.className = "empty";
+    graph.textContent = "Waiting for the first live market observation. No earlier history is available.";
+    return;
+  }
+  const values = points.map(point => Number(point.price)), min = Math.min(...values), max = Math.max(...values);
+  const low = min === max ? min * 0.995 : min, high = min === max ? max * 1.005 : max;
+  const w = 760, h = 230, left = 78, right = 18, top = 18, bottom = 38;
+  const x = i => left + (points.length < 2 ? (w-left-right)/2 : i*(w-left-right)/(points.length-1));
+  const y = value => top + (high-value)*(h-top-bottom)/(high-low);
+  const polyline = points.map((point,i) => x(i).toFixed(1)+","+y(Number(point.price)).toFixed(1)).join(" ");
+  const yLabels = [max,(max+min)/2,min].map((value,i) => '<text x="5" y="'+(top+5+i*(h-top-bottom)/2)+'">'+money(value)+'</text>').join("");
+  const firstTime = new Date(points[0].time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  const lastTime = new Date(points[points.length-1].time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  graph.className = "";
+  graph.innerHTML = '<svg class="price-chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Observed lowest listing prices for '+scannerEscapeHtml(item.name)+'"><line x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+(h-bottom)+'" stroke="#40536c"/><line x1="'+left+'" y1="'+(h-bottom)+'" x2="'+(w-right)+'" y2="'+(h-bottom)+'" stroke="#40536c"/>'+yLabels+'<polyline points="'+polyline+'" fill="none" stroke="#39d98a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="'+left+'" y="'+(h-10)+'">'+firstTime+'</text><text x="'+(w-right-55)+'" y="'+(h-10)+'">'+lastTime+'</text></svg><div class="row" style="margin-top:10px"><span>Latest: <b>'+money(values[values.length-1])+'</b></span><span>Low: <b>'+money(min)+'</b></span><span>High: <b>'+money(max)+'</b></span></div>';
+}
+async function collectTrackedPrices() {
+  if (priceSampleBusy || !trackedPriceItems.length || document.hidden) return;
+  priceSampleBusy = true;
+  try {
+    for (const item of trackedPriceItems.slice()) {
+      try {
+        const response = await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id), {cache:"no-store"});
+        if (!response.ok) throw new Error("Market request returned HTTP " + response.status);
+        const payload = await response.json();
+        const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
+        const listings = Array.isArray(market?.listings) ? market.listings : [];
+        const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
+        if (!prices.length) continue;
+        const observation = {time:Date.now(),price:Math.min(...prices)};
+        if (!Array.isArray(priceHistory[item.id])) priceHistory[item.id] = [];
+        const history = priceHistory[item.id];
+        if (!history.length || observation.time-history[history.length-1].time >= 45000) {
+          history.push(observation);
+          if (history.length > 1500) history.splice(0,history.length-1500);
+        }
+      } catch (error) {
+        setPriceTrackerStatus("Could not collect " + item.name + " right now: " + error.message + ". Will retry automatically.");
+      }
+    }
+    savePriceHistory();
+    renderPriceTracker();
+  } finally { priceSampleBusy = false; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && trackedPriceItems.length) collectTrackedPrices(); });
+document.addEventListener("DOMContentLoaded", () => {
+  if (trackedPriceItems.length) {
+    selectedPriceItemId = Number(trackedPriceItems[0].id);
+    renderPriceTracker();
+    collectTrackedPrices();
+    priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
+  } else renderPriceTracker();
+});
+</script>
 </script>
 
 </body></html>
