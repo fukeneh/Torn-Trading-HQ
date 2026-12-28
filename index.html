@@ -49,8 +49,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 
 </section>
 <section id="scanner" class="tab">
-<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="searchItem" placeholder="Search items…" style="width:180px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section"><h2>Record a completed trade</h2><div class="formgrid">
@@ -516,10 +516,20 @@ renderDeals();
 <script>
 /* LIVE TORN MARKET SCANNER */
 const TORN_API_BASE = "https://torn-trading-hq-api.onrender.com";
-const WATCHLIST_NAMES = []; // No preloaded/demo watchlist. Scanner results require live selections.
+const SCANNER_STORAGE_KEY = "tornTradingHQ.scannerWatchlist.v1";
+let scannerWatchlist = [];
+let scannerCatalogue = [];
 let liveDeals = [];
 let scannerMode = "live";
 
+try {
+  const savedWatchlist = JSON.parse(localStorage.getItem(SCANNER_STORAGE_KEY) || "[]");
+  if (Array.isArray(savedWatchlist)) scannerWatchlist = savedWatchlist.filter(item => item && Number.isFinite(Number(item.id)) && item.name);
+} catch (_) {}
+
+function saveScannerWatchlist() {
+  localStorage.setItem(SCANNER_STORAGE_KEY, JSON.stringify(scannerWatchlist));
+}
 function setScannerNotice(message, isLive = false) {
   const heading = document.querySelector("#scanner .section .small");
   if (heading) heading.textContent = message;
@@ -528,59 +538,93 @@ function setScannerNotice(message, isLive = false) {
     ? "Live Torn market data loaded. Prices can change; always verify listings in Torn before trading."
     : message;
 }
-
 function catalogueItems(payload) {
   const raw = payload?.items ?? payload?.torn?.items ?? [];
   if (Array.isArray(raw)) return raw;
-  if (raw && typeof raw === "object") {
-    return Object.entries(raw).map(([id, item]) => ({
-      id: item?.id ?? Number(id),
-      ...(item || {})
-    }));
-  }
+  if (raw && typeof raw === "object") return Object.entries(raw).map(([id, item]) => ({ id: item?.id ?? Number(id), ...(item || {}) }));
   return [];
 }
-
+function renderScannerWatchlist() {
+  const input = document.getElementById("scannerItemInput");
+  const list = document.getElementById("scannerItemOptions");
+  if (list) list.innerHTML = scannerCatalogue.map(item => '<option value="' + escapeHtml(item.name) + '"></option>').join("");
+  const host = document.getElementById("scannerWatchlist");
+  if (host) host.innerHTML = scannerWatchlist.map(item =>
+    '<span class="pill green" style="display:inline-flex;align-items:center;gap:6px;margin:3px">' +
+    escapeHtml(item.name) + ' <button type="button" aria-label="Remove ' + escapeHtml(item.name) + '" onclick="removeScannerItem(' + Number(item.id) + ')" style="border:0;background:transparent;color:inherit;font-weight:800;cursor:pointer">×</button></span>'
+  ).join("") || '<span class="small">No items selected yet. Add an item above to load its live market.</span>';
+  if (input && !scannerCatalogue.length) input.placeholder = "Loading Torn catalogue…";
+}
+async function loadScannerCatalogue() {
+  const response = await fetch(TORN_API_BASE + "/api/items");
+  if (!response.ok) throw new Error("Could not load Torn item catalogue (HTTP " + response.status + ").");
+  scannerCatalogue = catalogueItems(await response.json()).filter(item => item && item.name && Number.isFinite(Number(item.id)));
+  if (!scannerCatalogue.length) throw new Error("Torn returned an empty item catalogue.");
+  renderScannerWatchlist();
+}
+async function addScannerItem() {
+  const input = document.getElementById("scannerItemInput");
+  const name = (input?.value || "").trim();
+  if (!name) { setScannerNotice("Type an item name and choose a matching Torn catalogue entry."); return; }
+  if (!scannerCatalogue.length) {
+    try { await loadScannerCatalogue(); } catch (error) { setScannerNotice("Live catalogue unavailable: " + error.message); return; }
+  }
+  const match = scannerCatalogue.find(item => String(item.name).toLowerCase() === name.toLowerCase());
+  if (!match) { setScannerNotice("That exact item name was not found in Torn's live catalogue. Choose a suggestion from the list."); return; }
+  if (scannerWatchlist.some(item => Number(item.id) === Number(match.id))) { setScannerNotice(match.name + " is already in your scanner."); return; }
+  if (scannerWatchlist.length >= 8) { setScannerNotice("You can track up to 8 items at once to keep live market requests manageable."); return; }
+  scannerWatchlist.push({id:Number(match.id),name:match.name});
+  saveScannerWatchlist();
+  input.value = "";
+  renderScannerWatchlist();
+  await fetchLiveDeals();
+}
+function removeScannerItem(id) {
+  scannerWatchlist = scannerWatchlist.filter(item => Number(item.id) !== Number(id));
+  saveScannerWatchlist();
+  renderScannerWatchlist();
+  fetchLiveDeals();
+}
 async function fetchLiveDeals() {
   const body = document.getElementById("dealRows");
   if (body) body.innerHTML = '<tr><td colspan="7" class="empty">Loading live Torn market data…</td></tr>';
   try {
-    const itemsResponse = await fetch(TORN_API_BASE + "/api/items");
-    if (!itemsResponse.ok) throw new Error("Could not load Torn item catalogue (HTTP " + itemsResponse.status + ").");
-    const catalogue = catalogueItems(await itemsResponse.json());
-    if (!WATCHLIST_NAMES.length) throw new Error("No scanner watchlist is preloaded. Choose items from the live Torn catalogue in Inventory; no demo items are used.");
-    const byName = new Map(catalogue.map(item => [String(item.name || "").toLowerCase(), item]));
-    const matches = WATCHLIST_NAMES.map(name => byName.get(name.toLowerCase())).filter(item => item && Number.isFinite(Number(item.id)));
-    if (!matches.length) throw new Error("The live Torn catalogue did not contain the selected scanner items.");
-
-    const results = await Promise.all(matches.map(async item => {
+    if (!scannerCatalogue.length) await loadScannerCatalogue();
+    renderScannerWatchlist();
+    if (!scannerWatchlist.length) {
+      liveDeals = [];
+      renderDeals();
+      setScannerNotice("Live Torn catalogue loaded (" + scannerCatalogue.length + " items). Add items above to fetch their current market listings.");
+      const badge = document.querySelector("header .pill");
+      if (badge) badge.textContent = "TORN CATALOGUE LIVE";
+      return;
+    }
+    const selected = scannerWatchlist.map(saved => scannerCatalogue.find(item => Number(item.id) === Number(saved.id))).filter(Boolean);
+    const results = await Promise.all(selected.map(async item => {
       const response = await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id));
       if (!response.ok) throw new Error("Market data request failed for " + item.name + " (HTTP " + response.status + ").");
       const payload = await response.json();
       const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
       const details = market?.item ?? {};
       const listings = Array.isArray(market?.listings) ? market.listings : [];
-      const validPrices = listings.map(listing => Number(listing?.price))
-        .filter(price => Number.isFinite(price) && price > 0);
-      const offer = validPrices.length ? Math.min(...validPrices) : 0;
+      const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
+      const offer = prices.length ? Math.min(...prices) : 0;
       const reference = Number(details.average_price);
       if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
-      return {
-        item: details.name || item.name,
-        itemId: Number(item.id),
-        ref: reference,
-        offer,
-        fee: 0,
-        fetchedAt: payload.fetchedAt || new Date().toISOString()
-      };
+      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
     }));
     liveDeals = results.filter(Boolean);
-    if (!liveDeals.length) throw new Error("Torn returned no usable average prices and active listings for the watchlist. The API may be withholding market data for this key.");
     scannerMode = "live";
     renderDeals();
-    setScannerNotice("Live data: lowest visible item-market listing compared with Torn's average price. Market prices are not guaranteed sale prices.", true);
+    if (!liveDeals.length) {
+      setScannerNotice("Torn catalogue is live, but no selected item currently returned both an average price and an active listing. Try another item.");
+      const badge = document.querySelector("header .pill");
+      if (badge) badge.textContent = "TORN CATALOGUE LIVE";
+      return;
+    }
+    setScannerNotice("Live prices: lowest visible item-market listing compared with Torn's average price. Prices can change; verify listings before trading.", true);
     const badge = document.querySelector("header .pill");
-    if (badge) badge.textContent = "LIVE TORN DATA";
+    if (badge) badge.textContent = "LIVE TORN MARKET";
   } catch (error) {
     scannerMode = "live";
     liveDeals = [];
@@ -590,30 +634,19 @@ async function fetchLiveDeals() {
     if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
-
-function activeDeals() {
-  return liveDeals;
-}
-
+function activeDeals() { return liveDeals; }
 function renderDeals() {
   const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
   const f = document.getElementById("signalFilter")?.value || "all";
   const deals = activeDeals();
-  const filtered = deals.filter(d =>
-    d.item.toLowerCase().includes(q) && (f === "all" || signal(d) === f)
-  );
-  document.getElementById("dealRows").innerHTML =
-    filtered.map(d => dealMarkup(d, true)).join("") ||
+  const filtered = deals.filter(d => d.item.toLowerCase().includes(q) && (f === "all" || signal(d) === f));
+  document.getElementById("dealRows").innerHTML = filtered.map(d => dealMarkup(d, true)).join("") ||
     '<tr><td colspan="7" class="empty">No matching items with usable live listings.</td></tr>';
-  document.getElementById("topDeals").innerHTML = [...deals]
-    .sort((a, b) => potential(b) - potential(a))
-    .slice(0, 4).map(d => dealMarkup(d)).join("");
-  document.getElementById("metricDeals").textContent =
-    deals.filter(d => signal(d) === "green").length;
+  document.getElementById("topDeals").innerHTML = [...deals].sort((a,b) => potential(b)-potential(a)).slice(0,4).map(d => dealMarkup(d)).join("");
+  document.getElementById("metricDeals").textContent = deals.filter(d => signal(d) === "green").length;
 }
-
 document.addEventListener("DOMContentLoaded", fetchLiveDeals);
-fetchLiveDeals();
+
 </script>
 
 
