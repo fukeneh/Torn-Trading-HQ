@@ -853,13 +853,28 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
           const valid = listings.map(x => ({
             price: Number(x?.price),
             playerId: Number(x?.player_id ?? x?.playerId ?? x?.user_id),
-            player: String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller")
-          })).filter(x => Number.isFinite(x.price) && x.price > 0 && Number.isSafeInteger(x.playerId) && x.playerId > 0);
+            player: String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller"),
+            itemId: Number(x?.item_id ?? x?.itemId ?? item.id),
+            updated: String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? "")
+          })).filter(x =>
+            Number.isFinite(x.price) && x.price > 0 &&
+            Number.isSafeInteger(x.playerId) && x.playerId > 0 &&
+            Number.isSafeInteger(x.itemId) && x.itemId > 0
+          );
           valid.sort((a,b) => a.price-b.price);
           if (valid.length) {
-            result.bazaarPrice = valid[0].price;
-            result.bazaarSeller = valid[0].player;
-            result.bazaarUrl = "https://www.torn.com/bazaar.php?userId=" + encodeURIComponent(valid[0].playerId);
+            const listing = valid[0];
+            result.bazaarPrice = listing.price;
+            result.bazaarSeller = listing.player;
+            // Open the seller's Bazaar with this exact item highlighted; this is a view-only link.
+            const params = new URLSearchParams({
+              userId: String(listing.playerId),
+              itemId: String(listing.itemId),
+              price: String(listing.price),
+              highlight: "1"
+            });
+            if (listing.updated) params.set("v", listing.updated);
+            result.bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
           }
         } catch {}
         result.checked = true;
