@@ -145,7 +145,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 </section>
 <footer>TORN TRADING HQ · Live Torn data only · API key secured server-side</footer>
 
-<section id="inventory" class="tab">\n
+<section id="inventory" class="tab">
   <div class="section" id="liveTornInventory">
     <div class="row"><div><h2>Current Torn inventory</h2><div class="small">Read directly from your connected Torn account. This does not change your accounting records.</div></div><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div>
     <p class="small" id="tornInventoryStatus" aria-live="polite">Loading your Torn inventory…</p>
@@ -986,7 +986,8 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   $("invUseMarketValue").addEventListener("click", fillTornMarketValue);
   $("invSubmit").addEventListener("click", recordTransaction);
   $("invExport").addEventListener("click", exportCsv);
-  loadLedger();\n  refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue();
+  loadLedger();
+  refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue();
   window.renderInventoryLedger = render;
   const originalRenderDeals = window.renderDeals;
   window.renderDeals = function () {
