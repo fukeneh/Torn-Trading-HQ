@@ -72,7 +72,7 @@ app.get('/api/market/:itemId', async (req, res, next) => {
 app.get('/api/bazaar/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
-    if (!/^\\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `bazaar:${itemId}`;
     const cached = cache.get(key);
     if (cached && Date.now() - cached.at < 60_000) return res.json({ ...cached.data, cached: true });
