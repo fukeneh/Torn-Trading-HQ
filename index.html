@@ -495,9 +495,19 @@ function dealMarkup(d, scanner = false) {
   const s = signal(d);
   const p = potential(d);
   const spread = (d.ref - d.offer) / d.ref * 100;
+  const safeItem = scannerEscapeHtml(d.item);
+  const itemCell = scanner && d.itemId
+    ? `<span style="display:inline-flex;align-items:center;gap:9px">
+        <img src="https://www.torn.com/images/items/${encodeURIComponent(d.itemId)}/large.png"
+          alt="${safeItem}" loading="lazy" referrerpolicy="no-referrer"
+          style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625"
+          onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://api.lazerpent.com/item/${encodeURIComponent(d.itemId)}.png'}else{this.style.display='none'}">
+        <b>${safeItem}</b>
+      </span>`
+    : `<b>${safeItem}</b>`;
 
   return `<tr>
-    <td><b>${d.item}</b></td>
+    <td>${itemCell}</td>
     <td>${money(d.ref)}</td>
     <td>${money(d.offer)}</td>
     ${scanner
@@ -510,7 +520,7 @@ function dealMarkup(d, scanner = false) {
     </span></td>
     ${scanner
       ? `<td><button class="btn"
-          onclick="prefillTrade('${d.item}',${d.offer},${d.ref})">
+          onclick="prefillTrade('${safeItem}',${d.offer},${d.ref})">
           Track
         </button></td>`
       : ""}
