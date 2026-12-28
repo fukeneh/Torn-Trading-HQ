@@ -148,7 +148,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 
 <section id="inventory" class="tab">
   <div class="section" id="liveTornInventory">
-    <div class="row"><div><h2>Current Torn inventory</h2><div class="small">Read directly from your connected Torn account. Refreshing does not change accounting records. Purchase-log imports below add verified purchases automatically.</div></div><div class="row"><button class="btn" id="importTornPurchases" type="button">Import Torn purchases</button><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div></div>
+    <div class="row"><div><h2>Current Torn inventory</h2><div class="small">Read directly from your connected Torn account. Refreshing does not change accounting records. Purchase-log imports below add verified purchases automatically.</div></div><div class="row"><button class="btn" id="importTornPurchases" type="button">Import Torn purchases</button><button class="btn" id="importTornSales" type="button">Import Torn sales</button><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div></div>
     <p class="small" id="tornInventoryStatus" aria-live="polite">Loading your Torn inventory…</p>
     <div id="tornInventoryRows" class="inventory-category-list"></div>
     <div id="tornInventoryEmpty" class="empty" style="display:none">No items were returned for your current inventory.</div>
@@ -949,6 +949,77 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     } finally { if (button) button.disabled = false; }
   }
 
+  async function importTornSales() {
+    const button = $("importTornSales");
+    const status = $("tornInventoryStatus");
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1113,1226&limit=100", { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn sale logs could not be loaded.");
+      const entries = Array.isArray(payload?.log) ? payload.log : [];
+      const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
+      const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
+      const sales = [];
+      let skipped = 0, insufficient = 0;
+      for (const entry of entries) {
+        const typeId = Number(entry?.details?.id ?? entry?.log);
+        if (![1113, 1226].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
+        const lines = Array.isArray(entry.data.items) ? entry.data.items : [];
+        if (!lines.length) { skipped++; continue; }
+        const each = Number(entry.data.cost_each);
+        const total = Number(entry.data.cost_total);
+        const anonymous = Boolean(entry.data.anonymous || entry.data.is_anonymous || Number(entry.data.anonymous_fee) > 0);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i], itemId = Number(line?.id), qty = Number(line?.qty ?? 1);
+          const sourceLogId = String(entry.id) + ":" + i;
+          if (known.has(sourceLogId)) continue;
+          const price = Number.isFinite(each) && each > 0 ? each :
+            (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
+          const name = itemNames.get(String(itemId));
+          if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(Number(entry.timestamp)) || Number(entry.timestamp) <= 0) { skipped++; continue; }
+          sales.push({ sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price, anonymous });
+          known.add(sourceLogId);
+        }
+      }
+      sales.sort((a,b) => new Date(a.date) - new Date(b.date));
+      const imported = [];
+      for (const sale of sales) {
+        const key = sale.item.toLowerCase();
+        const current = ledger.inventory[key];
+        if (!current || current.quantity < sale.quantity) { insufficient++; continue; }
+        const gross = sale.quantity * sale.price;
+        const marketFee = gross * 0.05;
+        const anonymousFee = sale.anonymous ? gross * 0.10 : 0;
+        const fees = marketFee + anonymousFee;
+        const costBasis = sale.quantity * current.averageCost;
+        const realizedProfit = gross - fees - costBasis;
+        current.quantity -= sale.quantity;
+        if (current.quantity === 0) {
+          current.averageCost = 0;
+          delete ledger.inventory[key];
+        } else {
+          ledger.inventory[key] = current;
+        }
+        ledger.transactions.push({
+          id:"torn-sale-" + sale.sourceLogId, sourceLogId:sale.sourceLogId, date:sale.date,
+          type:"sale", item:sale.item, quantity:sale.quantity, price:sale.price,
+          fees, marketFee, anonymousFee, anonymous:sale.anonymous,
+          realizedProfit, averageCostAfter:current.quantity > 0 ? current.averageCost : 0,
+          source:"Torn activity log"
+        });
+        imported.push(sale.sourceLogId);
+      }
+      if (imported.length && !saveLedger()) throw new Error("Imported entries could not be saved on this device.");
+      render();
+      status.textContent = imported.length
+        ? "Imported " + imported.length + " sale line(s) from Torn logs. " + (insufficient ? insufficient + " sale(s) skipped because the ledger did not contain enough stock. " : "") + "Re-importing will not duplicate imported sales."
+        : "Torn sale logs checked. No new sales could be imported." + (insufficient ? " " + insufficient + " sale(s) skipped because the ledger did not contain enough stock." : "") + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
+    } catch (error) {
+      status.textContent = "Could not import Torn sales: " + (error.message || "Unknown error") + ". Your saved ledger was not changed.";
+    } finally { if (button) button.disabled = false; }
+  }
+
   async function refreshTornInventory(force = false) {
     if (tornInventoryBusy) return;
     if (!force && tornInventoryLoadedAt && Date.now() - tornInventoryLoadedAt < 60_000) return;
@@ -1142,6 +1213,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   }
   $("refreshTornInventory").addEventListener("click", () => refreshTornInventory(true));
   $("importTornPurchases").addEventListener("click", importTornPurchases);
+  $("importTornSales").addEventListener("click", importTornSales);
   $("invType").addEventListener("change", syncTypeFields);
   $("invCategory").addEventListener("change", updateInventoryItemOptions);
   $("invItem").addEventListener("input", updateManualItemSuggestions);
