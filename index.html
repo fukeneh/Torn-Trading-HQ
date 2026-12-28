@@ -812,7 +812,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     $("tornInventoryRows").parentElement.parentElement.style.display = rows.length ? "" : "none";
     return rows.length;
   }
-  async function refreshTornInventory(force = false) {
+  async async function refreshTornInventory(force = false) {
     if (tornInventoryBusy) return;
     if (!force && tornInventoryLoadedAt && Date.now() - tornInventoryLoadedAt < 60_000) return;
     tornInventoryBusy = true;
