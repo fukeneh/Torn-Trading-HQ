@@ -1168,7 +1168,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const zeroCostAdded = addZeroCostOpeningInventory(items);
       tornInventoryLoadedAt = Date.now();
       const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-      status.textContent = count + " item type(s) loaded from Torn with catalogue base values" + (zeroCostAdded ? " · Added " + zeroCostAdded + " untracked item type(s) at $0 cost" : "") + " · Last refreshed " + fetched + "." +
+      status.textContent = count + " item type(s) loaded from Torn with catalogue base values" + (zeroCostAdded ? " · Added " + zeroCostAdded + " untracked item type(s) with unknown acquisition cost" : "") + " · Last refreshed " + fetched + "." +
         (failed.length ? " " + failed.length + " categories could not be read." : "");
     } catch (error) {
       status.textContent = "Could not load Torn inventory: " + (error.message || "Unknown error") + ". Your saved purchase/sale records have not been changed.";
@@ -1235,7 +1235,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     const current = ledger.inventory[key] || { item, quantity: 0, costedQuantity: 0, unknownCostQuantity: 0, averageCost: 0 };
     if (!Number.isFinite(Number(current.costedQuantity))) current.costedQuantity = current.quantity;
     if (!Number.isFinite(Number(current.unknownCostQuantity))) current.unknownCostQuantity = 0;
-    let fees = 0, profit = null, averageAfter = current.costedQuantity ? current.averageCost : null;
+    let fees = 0, profit = null, unknownSoldForTx = 0, averageAfter = current.costedQuantity ? current.averageCost : null;
     if (type === "sale") {
       if (qty > current.quantity) {
         $("invMessage").textContent = "You only have " + current.quantity + " " + current.item + " in inventory. Record a purchase first or reduce the sale quantity.";
@@ -1247,6 +1247,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       fees = marketFee + anonymousFee;
       const knownSold = Math.min(qty, current.costedQuantity);
       const unknownSold = qty - knownSold;
+      unknownSoldForTx = unknownSold;
       profit = unknownSold ? null : gross - fees - knownSold * current.averageCost;
       current.costedQuantity -= knownSold;
       current.unknownCostQuantity -= unknownSold;
@@ -1269,12 +1270,12 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       date: new Date().toISOString(), type, item: current.item, quantity: qty,
       price, fees, marketFee: type === "sale" ? qty * price * 0.05 : 0,
       anonymousFee: anonymous ? qty * price * 0.10 : 0,
-      anonymous, realizedProfit: profit, averageCostAfter: averageAfter
+      anonymous, realizedProfit: profit, unknownCostSold: unknownSoldForTx, averageCostAfter: averageAfter
     });
     if (!saveLedger()) { render(); return; }
     $("invItem").value = ""; selectedInventoryItemId = null; $("invItemSelected").textContent = ""; $("invCategory").value = ""; updateInventoryItemOptions(); $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
     $("invMessage").textContent = type === "sale"
-      ? "Sale recorded and saved on this device. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
+      ? (profit == null ? "Sale recorded and saved. Cost basis is unknown for " + unknownSoldForTx + " item(s), so realized profit cannot yet be calculated." : "Sale recorded and saved on this device. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees).")
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
     render();
   }
@@ -1289,7 +1290,8 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       groupedEntries.get(category).push(entry);
     });
     $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value*</th><th>Potential profit*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
-      const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;\n      const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
+      const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;
+      const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
       const netValue = market ? market * costedQty * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
       const estimate = market ? netValue - itemCost : 0;
@@ -1300,14 +1302,14 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + unknownQty.toLocaleString() + '</td><td>' + (costedQty ? fmt(entry.averageCost) : 'Unknown') + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
     }).join("") + '</tbody></table></div></details>').join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
-    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" && Number.isFinite(Number(tx.realizedProfit)) ? Number(tx.realizedProfit) : 0), 0);
+    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) ? Number(tx.realizedProfit) : 0), 0);
     $("invUnits").textContent = units.toLocaleString();
     $("invCost").textContent = fmt(cost);
     $("invRealized").textContent = fmt(realized);
     $("invRealized").className = "metric " + (realized >= 0 ? "green" : "red");
     $("invPotential").textContent = fmt(potential);
     $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
-    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
+    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
     $("invHistoryEmpty").style.display = ledger.transactions.length ? "none" : "block";
   }
   function escapeHtml(value) {
