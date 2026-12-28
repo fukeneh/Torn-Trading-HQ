@@ -229,9 +229,9 @@ renderDeals();renderTrades();calculate();
 let includeAnonymousFee = false;
 
 // All fees apply to sales only.
-function saleFees(grossSale) {
+function saleFees(grossSale, applyAnonymous = includeAnonymousFee) {
   const marketFee = grossSale * 0.05;
-  const anonymousFee = includeAnonymousFee ? grossSale * 0.10 : 0;
+  const anonymousFee = applyAnonymous && grossSale > 1000000 ? grossSale * 0.10 : 0;
 
   return {
     marketFee,
@@ -352,10 +352,10 @@ function addFeeSettings() {
       <label style="display:block;margin-top:8px">
         <input type="checkbox" class="anonymousToggle"
           style="width:auto">
-        Enable optional 10% anonymous fee on sales.
+        Enable optional 10% anonymous fee when a sale exceeds $1,000,000.
       </label>
       <div class="small">
-        The optional fee can be applied to any sale amount.
+        The 10% fee is only charged when the individual sale total is over $1,000,000 and the option is enabled.
       </div>
     </div>
   `;
@@ -437,7 +437,7 @@ function addTrade() {
     return;
   }
 
-  trades.unshift({ item, q, b, s });
+  trades.unshift({ item, q, b, s, anonymous: includeAnonymousFee && q * s > 1000000 });
   renderTrades();
 
   ["tradeItem", "tradeBuy", "tradeSell"].forEach(id => {
@@ -452,7 +452,7 @@ function renderTrades() {
   body.innerHTML = trades.map(t => {
     const itemCost = t.q * t.b;
     const grossSale = t.q * t.s;
-    const fees = saleFees(grossSale);
+    const fees = saleFees(grossSale, Boolean(t.anonymous));
     const totalCost = itemCost + fees.total;
     const profit = grossSale - totalCost;
     const roi = totalCost ? profit / totalCost * 100 : 0;
@@ -985,7 +985,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     const item = selectedInventoryItem();
     const qty = Number($("invQty").value);
     const price = Number($("invPrice").value);
-    const anonymous = type === "sale" && $("invAnonymous").checked;
+    const anonymous = type === "sale" && $("invAnonymous").checked && qty * price > 1000000;
     if (!item || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0) {
       $("invMessage").textContent = "Enter an item, a whole-number quantity above zero, and a price above zero.";
       return;
@@ -1000,7 +1000,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       }
       const gross = qty * price;
       const marketFee = gross * 0.05;
-      const anonymousFee = anonymous ? gross * 0.10 : 0;
+      const anonymousFee = anonymous && gross > 1000000 ? gross * 0.10 : 0;
       fees = marketFee + anonymousFee;
       profit = gross - fees - qty * current.averageCost;
       current.quantity -= qty;
