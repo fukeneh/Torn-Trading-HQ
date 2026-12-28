@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Torn Trading HQ — Prototype</title>
+<title>Torn Trading HQ — Live Data</title>
 <style>
 :root{--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#26364d;--text:#eef4fb;--muted:#9aabc0;--green:#39d98a;--yellow:#f4c95d;--red:#ff7272;--blue:#6da9ff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -32,9 +32,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </style>
 </head>
 <body>
-<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div></div><div class="pill yellow">PROTOTYPE · DEMO DATA</div></header>
+<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
 <main class="wrap">
-<div class="notice"><b>Prototype mode:</b> This version uses sample market data so you can test the screens and calculations safely. It is not connected to Torn yet. Your API key is not requested or stored here.</div>
+<div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices, items, trades, or inventory will be displayed.</div>
 <nav>
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
@@ -45,11 +45,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Potential deals</div><div class="metric" id="metricDeals">0</div></div>
 <div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="metricRoi">0%</div></div>
 </div>
-<div class="section"><div class="row"><h2>Best opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">*Illustrative only. Confirm current prices, fees, and availability in Torn before trading.</div></div>
-<div class="section"><h2>How to use the prototype</h2><ol class="small"><li>Open Deal Scanner to review sample opportunities.</li><li>Use Profit Calculator to test buy/sell prices and fees.</li><li>Add completed purchases and sales in Trade Log.</li><li>Connection Setup shows what we need to safely connect your Torn API.</li></ol></div>
+<div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
+
 </section>
 <section id="scanner" class="tab">
-<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Sample items and prices — not live Torn listings.</div></div><div class="controls"><input id="searchItem" placeholder="Search items…" style="width:180px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
+<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="searchItem" placeholder="Search items…" style="width:180px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
 <div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
@@ -61,13 +61,13 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="field"><label>Sell fee (%)</label><input id="tradeFee" type="number" min="0" max="100" value="0"></div>
 <div class="field" style="justify-content:end"><button class="btn primary" onclick="addTrade()">Add trade</button></div>
 </div></div>
-<div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear demo log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
+<div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
 </section>
 <section id="calculator" class="tab">
 <div class="section"><h2>Fee-aware profit calculator</h2><div class="formgrid">
-<div class="field"><label>Buy price per item ($)</label><input id="calcBuy" type="number" value="1000000" oninput="calculate()"></div>
-<div class="field"><label>Sell price per item ($)</label><input id="calcSell" type="number" value="1200000" oninput="calculate()"></div>
-<div class="field"><label>Quantity</label><input id="calcQty" type="number" value="1" min="1" oninput="calculate()"></div>
+<div class="field"><label>Buy price per item ($)</label><input id="calcBuy" type="number" placeholder="Enter buy price" oninput="calculate()"></div>
+<div class="field"><label>Sell price per item ($)</label><input id="calcSell" type="number" placeholder="Enter sell price" oninput="calculate()"></div>
+<div class="field"><label>Quantity</label><input id="calcQty" type="number" placeholder="Enter quantity" min="1" oninput="calculate()"></div>
 <div class="field"><label>Sell fee (%)</label><input id="calcFee" type="number" value="0" min="0" max="100" step=".1" oninput="calculate()"></div>
 </div><div class="grid" style="margin-top:16px">
 <div class="card"><div class="metric-label">Total cost</div><div class="metric" id="calcCost">$0</div></div>
@@ -77,8 +77,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div></div>
 </section>
 <section id="settings" class="tab">
-<div class="section"><h2>Torn API connection — next build step</h2><p class="small">Your limited-permission API key is ready. For security, we will connect it through a small private backend, not paste it into this webpage or a public chat. The backend will keep the key secret and request only the data allowed by your key.</p>
-<div class="notice">Do not enter your API key into this prototype. We will add a secure server-side connection before enabling live account or market data.</div>
+<div class="section"><h2>Torn API connection</h2><p class="small">The app retrieves permitted Torn data through the private backend. Your API key stays in Render and is never exposed in this webpage.</p>
+<div class="notice">Your API key is kept server-side. Only data permitted by the key can be loaded.</div>
 <div style="margin-top:16px">
   <button class="btn" onclick="testBackendConnection()">
     Test Backend Connection
@@ -110,10 +110,10 @@ async function testBackendConnection() {
   }
 }
 </script>
-<h2>Planned connection checklist</h2><ol class="small"><li>Set up a private backend to store the API key securely.</li><li>Verify the key against a basic read-only Torn endpoint.</li><li>Load permitted account and item data.</li><li>Connect market/bazaar sources and confirm what the API permits.</li><li>Compare results against Torn manually before trusting deal signals.</li></ol>
+<h2>Live connection status</h2><p class="small">Use the test below to verify the private backend and Torn API connection. If live data cannot be retrieved, the app will show an error instead of substituting sample data.</p>
 <p class="small">The app will not buy or sell automatically. Purchase links and trade decisions stay under your control.</p></div>
 </section>
-<footer>TORN TRADING HQ · Early prototype · Sample data only · No API key stored</footer>
+<footer>TORN TRADING HQ · Live Torn data only · API key secured server-side</footer>
 
 <section id="inventory" class="tab">
   <div class="section">
@@ -154,14 +154,7 @@ async function testBackendConnection() {
 </section>
 </main>
 <script>
-const sampleDeals=[
- {item:"Xanax",ref:900000,offer:825000,fee:0},
- {item:"Donator Pack",ref:20000000,offer:19400000,fee:0},
- {item:"Small First Aid Kit",ref:12000,offer:11800,fee:0},
- {item:"Bottle of Beer",ref:3500,offer:3600,fee:0},
- {item:"Drug Pack",ref:1600000,offer:1510000,fee:0},
- {item:"Erotic DVD",ref:75000,offer:72000,fee:0}
-];
+const sampleDeals=[]; // Sample market data is disabled.
 let trades=[];
 const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
@@ -503,7 +496,7 @@ const WATCHLIST_NAMES = [
   "Erotic DVD"
 ];
 let liveDeals = [];
-let scannerMode = "sample";
+let scannerMode = "live";
 
 function setScannerNotice(message, isLive = false) {
   const heading = document.querySelector("#scanner .section .small");
@@ -566,12 +559,12 @@ async function fetchLiveDeals() {
     const badge = document.querySelector("header .pill");
     if (badge) badge.textContent = "LIVE TORN DATA";
   } catch (error) {
-    scannerMode = "sample";
+    scannerMode = "live";
     liveDeals = [];
     renderDeals();
-    setScannerNotice("Live market data could not be loaded: " + error.message + " Showing sample data instead.");
+    setScannerNotice("Live market data could not be loaded: " + error.message + " No sample data is shown.");
     const badge = document.querySelector("header .pill");
-    if (badge) badge.textContent = "SAMPLE DATA";
+    if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
 
