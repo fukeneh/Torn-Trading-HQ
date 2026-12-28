@@ -1020,6 +1020,35 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     } finally { if (button) button.disabled = false; }
   }
 
+  function addZeroCostOpeningInventory(items) {
+    let added = 0;
+    for (const item of items) {
+      const name = String(item?.name || "").trim();
+      const qty = Number(item?.amount ?? item?.quantity ?? 0);
+      if (!name || !Number.isSafeInteger(qty) || qty < 1) continue;
+      const itemId = inventoryItemId(item);
+      const sourceLogId = "torn-inventory-opening:" + (itemId || name.toLowerCase());
+      if (ledger.transactions.some(tx => tx.sourceLogId === sourceLogId)) continue;
+      const key = name.toLowerCase();
+      const current = ledger.inventory[key] || { item:name, quantity:0, averageCost:0 };
+      const missing = Math.max(0, qty - Number(current.quantity || 0));
+      if (!missing) continue;
+      const date = new Date().toISOString();
+      current.quantity += missing;
+      current.averageCost = current.quantity ? (Number(current.averageCost || 0) * (current.quantity - missing)) / current.quantity : 0;
+      ledger.inventory[key] = current;
+      ledger.transactions.push({
+        id:sourceLogId, sourceLogId, date, type:"purchase", item:name,
+        quantity:missing, price:0, fees:0, marketFee:0, anonymousFee:0,
+        anonymous:false, realizedProfit:0, averageCostAfter:current.averageCost,
+        source:"Torn inventory snapshot"
+      });
+      added++;
+    }
+    if (added) { saveLedger(); render(); }
+    return added;
+  }
+
   async function refreshTornInventory(force = false) {
     if (tornInventoryBusy) return;
     if (!force && tornInventoryLoadedAt && Date.now() - tornInventoryLoadedAt < 60_000) return;
@@ -1074,7 +1103,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const count = renderTornInventory(items);
       tornInventoryLoadedAt = Date.now();
       const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-      status.textContent = count + " item type(s) loaded from Torn with catalogue base values · Last refreshed " + fetched + "." +
+      status.textContent = count + " item type(s) loaded from Torn with catalogue base values" + (zeroCostAdded ? " · Added " + zeroCostAdded + " untracked item type(s) at $0 cost" : "") + " · Last refreshed " + fetched + "." +
         (failed.length ? " " + failed.length + " categories could not be read." : "");
     } catch (error) {
       status.textContent = "Could not load Torn inventory: " + (error.message || "Unknown error") + ". Your saved purchase/sale records have not been changed.";
@@ -1093,7 +1122,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     } catch (e) { console.warn("Could not read saved inventory ledger."); }
   }
   function removeManualLedgerEntries() {
-    const imported = ledger.transactions.filter(tx => tx && tx.source === "Torn activity log" && tx.sourceLogId);
+    const imported = ledger.transactions.filter(tx => tx && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source) && tx.sourceLogId);
     const removed = ledger.transactions.length - imported.length;
     if (!removed && ledger._manualCleanupVersion === 1) return;
     const rebuilt = {};
@@ -1104,7 +1133,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const key = String(tx.item || "").toLowerCase();
       if (!key || !Number.isSafeInteger(Number(tx.quantity)) || Number(tx.quantity) < 1) continue;
       const qty = Number(tx.quantity), price = Number(tx.price);
-      if (!Number.isFinite(price) || price <= 0) continue;
+      if (!Number.isFinite(price) || price < 0) continue;
       const current = rebuilt[key] || { item:tx.item, quantity:0, averageCost:0 };
       if (tx.type === "purchase") {
         const nextQty = current.quantity + qty;
