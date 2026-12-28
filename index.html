@@ -110,4 +110,197 @@ function clearTrades(){if(confirm("Clear all trades from this temporary session?
 function prefillTrade(item,buy,sell){showTab("trades");document.getElementById("tradeItem").value=item;document.getElementById("tradeBuy").value=buy;document.getElementById("tradeSell").value=sell;document.getElementById("tradeQty").focus()}
 renderDeals();renderTrades();calculate();
 </script>
+ 
+<script>
+/* TORN TRADING HQ - SALE FEE UPDATE */
+
+let includeAnonymousFee = false;
+
+// Calculate fees on sales only
+function saleFees(grossSale) {
+  const marketFee = grossSale * 0.05;
+  const anonymousFee =
+    includeAnonymousFee && grossSale > 1000000
+      ? grossSale * 0.10
+      : 0;
+
+  return {
+    marketFee,
+    anonymousFee,
+    net: grossSale - marketFee - anonymousFee
+  };
+}
+
+// Add fee settings to the existing calculator and trade log
+function addFeeSettings() {
+  const notice = `
+    <div class="notice">
+      <b>Mandatory market fee: 5%</b> (sales only).
+      <br>
+      <label style="display:block;margin-top:8px">
+        <input type="checkbox" class="anonymousToggle"
+          style="width:auto">
+        Enable optional 10% anonymous fee on sales over $1,000,000
+      </label>
+    </div>`;
+
+  document.querySelector("#calculator .section")
+    .insertAdjacentHTML("beforeend", notice);
+
+  document.querySelector("#trades .section")
+    .insertAdjacentHTML("beforeend", notice);
+
+  document.querySelectorAll(".anonymousToggle").forEach(box => {
+    box.checked = includeAnonymousFee;
+
+    box.addEventListener("change", () => {
+      includeAnonymousFee = box.checked;
+
+      document.querySelectorAll(".anonymousToggle")
+        .forEach(other => other.checked = includeAnonymousFee);
+
+      calculate();
+      renderTrades();
+      renderDeals();
+    });
+  });
+
+  document.getElementById("calcFee").parentElement.remove();
+  document.getElementById("tradeFee").parentElement.remove();
+
+  document.querySelector("#calculator .section")
+    .insertAdjacentHTML(
+      "beforeend",
+      '<p id="feeBreakdown" class="small"></p>'
+    );
+}
+
+// Updated profit calculator
+function calculate() {
+  const buy = +document.getElementById("calcBuy").value || 0;
+  const sell = +document.getElementById("calcSell").value || 0;
+  const qty = Math.max(0, +document.getElementById("calcQty").value || 0);
+
+  const cost = buy * qty;
+  const grossSale = sell * qty;
+  const fees = saleFees(grossSale);
+  const profit = fees.net - cost;
+
+  document.getElementById("calcCost").textContent = money(cost);
+  document.getElementById("calcNet").textContent = money(fees.net);
+  document.getElementById("calcProfit").textContent = money(profit);
+
+  document.getElementById("calcProfit").className =
+    "metric " + (profit >= 0 ? "green" : "red");
+
+  document.getElementById("calcRoi").textContent =
+    pct(cost ? profit / cost * 100 : 0);
+
+  document.getElementById("feeBreakdown").textContent =
+    "Gross sale: " + money(grossSale) +
+    " | Market fee (5%): " + money(fees.marketFee) +
+    " | Anonymous fee: " + money(fees.anonymousFee);
+}
+
+// Updated trade entry
+function addTrade() {
+  const item = document.getElementById("tradeItem").value.trim();
+  const q = +document.getElementById("tradeQty").value;
+  const b = +document.getElementById("tradeBuy").value;
+  const s = +document.getElementById("tradeSell").value;
+
+  if (!item || q < 1 || b < 0 || s < 0 || !Number.isFinite(q)) {
+    alert("Enter an item, quantity, and valid prices.");
+    return;
+  }
+
+  trades.unshift({ item, q, b, s });
+  renderTrades();
+
+  ["tradeItem", "tradeBuy", "tradeSell"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+}
+
+// Updated trade history and dashboard totals
+function renderTrades() {
+  const body = document.getElementById("tradeRows");
+
+  body.innerHTML = trades.map(t => {
+    const cost = t.q * t.b;
+    const fees = saleFees(t.q * t.s);
+    const profit = fees.net - cost;
+
+    return `<tr>
+      <td>${t.item}</td>
+      <td>${t.q}</td>
+      <td>${money(cost)}</td>
+      <td>${money(fees.net)}</td>
+      <td class="${profit >= 0 ? "green" : "red"}">${money(profit)}</td>
+      <td>${pct(cost ? profit / cost * 100 : 0)}</td>
+    </tr>`;
+  }).join("");
+
+  document.getElementById("noTrades").style.display =
+    trades.length ? "none" : "block";
+
+  const profit = trades.reduce((total, t) =>
+    total + saleFees(t.q * t.s).net - t.q * t.b, 0);
+
+  const cost = trades.reduce((total, t) =>
+    total + t.q * t.b, 0);
+
+  document.getElementById("metricTrades").textContent = trades.length;
+  document.getElementById("metricProfit").textContent = money(profit);
+  document.getElementById("metricRoi").textContent =
+    pct(cost ? profit / cost * 100 : 0);
+}
+
+// Scanner profit after fees
+function potential(d) {
+  return saleFees(d.ref).net - d.offer;
+}
+
+function signal(d) {
+  const profit = potential(d);
+  return profit / d.offer * 100 >= 5
+    ? "green"
+    : profit > 0 ? "yellow" : "red";
+}
+
+// Refresh scanner display using net profit
+function dealMarkup(d, scanner = false) {
+  const s = signal(d);
+  const p = potential(d);
+  const spread = (d.ref - d.offer) / d.ref * 100;
+
+  return `<tr>
+    <td><b>${d.item}</b></td>
+    <td>${money(d.ref)}</td>
+    <td>${money(d.offer)}</td>
+    ${scanner
+      ? `<td>${pct(spread)}</td>
+         <td class="${p >= 0 ? "green" : "red"}">${money(p)}</td>`
+      : `<td>${money(p)}</td>`}
+    <td><span class="pill ${s}">
+      ${s === "green" ? "STRONG DEAL" :
+        s === "yellow" ? "WATCH" : "PASS"}
+    </span></td>
+    ${scanner
+      ? `<td><button class="btn"
+          onclick="prefillTrade('${d.item}',${d.offer},${d.ref})">
+          Track
+        </button></td>`
+      : ""}
+  </tr>`;
+}
+
+// Apply the new rules
+addFeeSettings();
+calculate();
+renderTrades();
+renderDeals();
+
+</script>
+
 </body></html>
