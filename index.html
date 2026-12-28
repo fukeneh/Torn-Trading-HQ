@@ -1092,6 +1092,53 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (saved && saved.inventory && Array.isArray(saved.transactions)) ledger = saved;
     } catch (e) { console.warn("Could not read saved inventory ledger."); }
   }
+  function removeManualLedgerEntries() {
+    const imported = ledger.transactions.filter(tx => tx && tx.source === "Torn activity log" && tx.sourceLogId);
+    const removed = ledger.transactions.length - imported.length;
+    if (!removed && ledger._manualCleanupVersion === 1) return;
+    const rebuilt = {};
+    const chronological = [...imported].sort((a,b) => new Date(a.date) - new Date(b.date));
+    const kept = [];
+    let skippedSales = 0;
+    for (const tx of chronological) {
+      const key = String(tx.item || "").toLowerCase();
+      if (!key || !Number.isSafeInteger(Number(tx.quantity)) || Number(tx.quantity) < 1) continue;
+      const qty = Number(tx.quantity), price = Number(tx.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const current = rebuilt[key] || { item:tx.item, quantity:0, averageCost:0 };
+      if (tx.type === "purchase") {
+        const nextQty = current.quantity + qty;
+        current.averageCost = ((current.quantity * current.averageCost) + (qty * price)) / nextQty;
+        current.quantity = nextQty;
+        rebuilt[key] = current;
+        tx.fees = 0; tx.marketFee = 0; tx.anonymousFee = 0; tx.anonymous = false;
+        tx.realizedProfit = 0; tx.averageCostAfter = current.averageCost;
+        kept.push(tx);
+      } else if (tx.type === "sale") {
+        if (qty > current.quantity) { skippedSales++; continue; }
+        const gross = qty * price;
+        const marketFee = gross * 0.05;
+        const anonymousFee = tx.anonymous ? gross * 0.10 : 0;
+        tx.marketFee = marketFee; tx.anonymousFee = anonymousFee;
+        tx.fees = marketFee + anonymousFee;
+        tx.realizedProfit = gross - tx.fees - qty * current.averageCost;
+        current.quantity -= qty;
+        if (current.quantity === 0) { current.averageCost = 0; delete rebuilt[key]; }
+        else rebuilt[key] = current;
+        tx.averageCostAfter = current.quantity > 0 ? current.averageCost : 0;
+        kept.push(tx);
+      }
+    }
+    ledger.inventory = rebuilt;
+    ledger.transactions = kept.sort((a,b) => new Date(b.date) - new Date(a.date));
+    ledger._manualCleanupVersion = 1;
+    if (removed || skippedSales || !ledger._manualCleanupVersion) saveLedger();
+    if (removed || skippedSales) {
+      const status = $("tornInventoryStatus");
+      if (status) status.textContent = "Removed " + removed + " manual transaction(s). Kept " + kept.length + " Torn-imported transaction(s)." +
+        (skippedSales ? " " + skippedSales + " imported sale(s) could not be matched to Torn-imported stock and were excluded." : "");
+    }
+  }
   function saveLedger() {
     try {
       const serialized = JSON.stringify(ledger);
@@ -1237,6 +1284,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   $("invSubmit").addEventListener("click", recordTransaction);
   $("invExport").addEventListener("click", exportCsv);
   loadLedger();
+  removeManualLedgerEntries();
   refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
   window.renderInventoryLedger = render;
   const originalRenderDeals = window.renderDeals;
