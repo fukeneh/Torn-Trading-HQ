@@ -613,31 +613,35 @@ fetchLiveDeals();
     const itemName = $("invItem").value.trim();
     const status = $("invMarketStatus");
     if (!itemName) { status.textContent = "Enter an item name first."; return; }
-    status.textContent = "Loading Torn market value…";
+    status.textContent = "Finding item and checking live Torn market data…";
     try {
       if (!itemCataloguePromise) {
         itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items")
-          .then(response => { if (!response.ok) throw new Error("Torn item catalogue unavailable."); return response.json(); });
+          .then(response => { if (!response.ok) throw new Error("Torn item catalogue unavailable (HTTP " + response.status + ")."); return response.json(); })
+          .catch(error => { itemCataloguePromise = null; throw error; });
       }
       const payload = await itemCataloguePromise;
       const raw = payload?.items ?? payload?.torn?.items ?? [];
       const items = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([id, item]) => ({ id: item?.id ?? Number(id), ...(item || {}) }));
       const match = items.find(item => String(item?.name || "").trim().toLowerCase() === itemName.toLowerCase());
-      if (!match) throw new Error("Item not found in Torn's catalogue. Check the spelling.");
-      const candidates = [
-        match.market_value, match.marketValue, match.market_price,
-        match.value?.market_value, match.value?.marketValue, match.value?.market_price,
-        match.stats?.market_value
-      ];
-      const marketValue = candidates.map(Number).find(value => Number.isFinite(value) && value > 0);
-      if (!marketValue) throw new Error("Torn did not provide a market value for this item.");
-      $("invPrice").value = String(Math.round(marketValue));
-      status.textContent = "Torn market value loaded: " + fmt(marketValue) + ". You can adjust it before recording.";
+      if (!match || !Number.isFinite(Number(match.id))) throw new Error("Item not found in Torn's catalogue. Check the spelling.");
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(match.id));
+      if (!response.ok) throw new Error("Could not load live market data for " + itemName + " (HTTP " + response.status + ").");
+      const marketPayload = await response.json();
+      const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
+      const details = market?.item ?? {};
+      const average = Number(details.average_price);
+      const listings = Array.isArray(market?.listings) ? market.listings : [];
+      const listingPrices = listings.map(listing => Number(listing?.price)).filter(value => Number.isFinite(value) && value > 0);
+      const lowestListing = listingPrices.length ? Math.min(...listingPrices) : 0;
+      const price = Number.isFinite(average) && average > 0 ? average : lowestListing;
+      if (!price) throw new Error("Torn returned no usable average price or active listing for " + itemName + ".");
+      $("invPrice").value = String(Math.round(price));
+      status.textContent = (average > 0 ? "Torn average market price: " : "Lowest current listing (no average available): ") + fmt(price) + ". Check it, then record your opening inventory.";
     } catch (error) {
       status.textContent = error.message || "Could not load Torn market value. Try again.";
     }
   }
-
   function loadLedger() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -646,10 +650,14 @@ fetchLiveDeals();
   }
   function saveLedger() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(ledger));
+      const serialized = JSON.stringify(ledger);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      const check = localStorage.getItem(STORAGE_KEY);
+      if (check !== serialized) throw new Error("Storage verification failed.");
       return true;
     } catch (e) {
-      $("invMessage").textContent = "Could not save on this device. Check available browser storage.";
+      console.warn("Could not save inventory ledger:", e);
+      $("invMessage").textContent = "SAVE FAILED on this browser/device. Your entry is still on screen but is NOT safely saved. Do not refresh yet.";
       return false;
     }
   }
@@ -708,11 +716,11 @@ fetchLiveDeals();
       anonymousFee: anonymous ? qty * price * 0.10 : 0,
       anonymous, realizedProfit: profit, averageCostAfter: averageAfter
     });
-    saveLedger();
+    if (!saveLedger()) { render(); return; }
     $("invItem").value = ""; $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
     $("invMessage").textContent = type === "sale"
-      ? "Sale recorded. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
-      : "Purchase recorded. New weighted-average cost: " + fmt(averageAfter) + " per item.";
+      ? "Sale recorded and saved on this device. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
+      : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
     render();
   }
   function render() {
