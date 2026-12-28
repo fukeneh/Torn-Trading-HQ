@@ -179,9 +179,9 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     <div class="row"><h2>Inventory summary</h2></div>
     <div class="grid">
       <div class="card"><div class="metric-label">Items in stock</div><div class="metric" id="invUnits">0</div></div>
-      <div class="card"><div class="metric-label">Inventory cost</div><div class="metric" id="invCost">$0</div></div>
-      <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="invRealized">$0</div></div>
-      <div class="card"><div class="metric-label">Potential profit</div><div class="metric" id="invPotential">$0</div></div>
+      <div class="card"><div class="metric-label">Known inventory cost</div><div class="metric" id="invCost">$0</div></div>
+      <div class="card"><div class="metric-label">Known realized profit</div><div class="metric" id="invRealized">$0</div></div>
+      <div class="card"><div class="metric-label">Potential profit (costed stock)</div><div class="metric" id="invPotential">$0</div></div>
     </div>
   </div>
   <div class="section">
@@ -1289,7 +1289,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       if (!groupedEntries.has(category)) groupedEntries.set(category, []);
       groupedEntries.get(category).push(entry);
     });
-    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value*</th><th>Potential profit*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
+    $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryEntries.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>On hand</th><th>Unknown cost</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value (costed stock)*</th><th>Potential profit (costed stock)*</th></tr></thead><tbody>' + categoryEntries.map(entry => {
       const costedQty = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : entry.quantity;
       const unknownQty = Number.isFinite(Number(entry.unknownCostQuantity)) ? Number(entry.unknownCostQuantity) : 0;\n      const itemCost = costedQty * entry.averageCost;
       const market = activeMarketPrice(entry.item);
