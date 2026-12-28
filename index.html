@@ -123,7 +123,7 @@ async function testBackendConnection() {
       <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
       <div class="field"><label>Item</label><input id="invItem" placeholder="e.g. Xanax"></div>
       <div class="field"><label>Quantity</label><input id="invQty" type="number" min="1" step="1" placeholder="How many?"></div>
-      <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"></div>
+      <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"><button class="btn" id="invUseMarketValue" type="button">Fill Torn market value</button><span class="small" id="invMarketStatus">Use this for opening inventory at Torn market value.</span></div>
       <div class="field" id="invAnonymousWrap" style="display:none"><label>Sale fee option</label><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input id="invAnonymous" type="checkbox" style="width:auto"> Apply optional 10% anonymous fee</label></div>
       <div class="field" style="justify-content:end"><button class="btn primary" id="invSubmit" type="button">Record purchase</button></div>
     </div>
@@ -608,6 +608,35 @@ fetchLiveDeals();
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
+  let itemCataloguePromise = null;
+  async function fillTornMarketValue() {
+    const itemName = $("invItem").value.trim();
+    const status = $("invMarketStatus");
+    if (!itemName) { status.textContent = "Enter an item name first."; return; }
+    status.textContent = "Loading Torn market value…";
+    try {
+      if (!itemCataloguePromise) {
+        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items")
+          .then(response => { if (!response.ok) throw new Error("Torn item catalogue unavailable."); return response.json(); });
+      }
+      const payload = await itemCataloguePromise;
+      const raw = payload?.items ?? payload?.torn?.items ?? [];
+      const items = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([id, item]) => ({ id: item?.id ?? Number(id), ...(item || {}) }));
+      const match = items.find(item => String(item?.name || "").trim().toLowerCase() === itemName.toLowerCase());
+      if (!match) throw new Error("Item not found in Torn's catalogue. Check the spelling.");
+      const candidates = [
+        match.market_value, match.marketValue, match.market_price,
+        match.value?.market_value, match.value?.marketValue, match.value?.market_price,
+        match.stats?.market_value
+      ];
+      const marketValue = candidates.map(Number).find(value => Number.isFinite(value) && value > 0);
+      if (!marketValue) throw new Error("Torn did not provide a market value for this item.");
+      $("invPrice").value = String(Math.round(marketValue));
+      status.textContent = "Torn market value loaded: " + fmt(marketValue) + ". You can adjust it before recording.";
+    } catch (error) {
+      status.textContent = error.message || "Could not load Torn market value. Try again.";
+    }
+  }
 
   function loadLedger() {
     try {
@@ -721,6 +750,7 @@ fetchLiveDeals();
     URL.revokeObjectURL(url);
   }
   $("invType").addEventListener("change", syncTypeFields);
+  $("invUseMarketValue").addEventListener("click", fillTornMarketValue);
   $("invSubmit").addEventListener("click", recordTransaction);
   $("invExport").addEventListener("click", exportCsv);
   loadLedger(); syncTypeFields(); render();
