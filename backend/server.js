@@ -20,7 +20,22 @@ const CACHE_MS = 30_000;
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'Torn Trading HQ API', tornKeyConfigured: Boolean(TORN_API_KEY), time: new Date().toISOString() });
 });
+app.get('/api/connection-test', async (_req, res, next) => {
+  try {
+    const data = await tornGet('user/basic');
+    const profile = data.profile || {};
 
+    res.json({
+      connected: true,
+      player: {
+        id: profile.id ?? null,
+        name: profile.name ?? null
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 async function tornGet(path) {
   if (!TORN_API_KEY) {
     const error = new Error('Torn API key has not been configured on the backend.');
