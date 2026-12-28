@@ -1,4 +1,4 @@
-import express from 'express';
+8import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -67,7 +67,8 @@ app.get('/api/items', async (_req, res, next) => {
 
 app.use((error, _req, res, _next) => {
   const status = Number(error.status) || 500;
-  console.error(`[api-error] ${status}: ${error.message}`);
+  console.error(`[api-error] ${status}`);
+
   res.status(status).json({ error: status >= 500 ? 'The market data service is temporarily unavailable.' : error.message });
 });
 
