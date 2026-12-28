@@ -121,7 +121,8 @@ async function testBackendConnection() {
     <p class="small">Record each purchase or sale. Inventory and transaction history are saved in this browser on this device.</p>
     <div class="formgrid">
       <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
-      <div class="field"><label>Item</label><input id="invItem" placeholder="e.g. Xanax"></div>
+      <div class="field"><label>Category</label><select id="invCategory"><option value="">Loading Torn categories…</option></select></div>
+      <div class="field"><label>Item</label><select id="invItemSelect" disabled><option value="">Choose a category first</option></select><input id="invItem" placeholder="Type item name manually" style="display:none"></div>
       <div class="field"><label>Quantity</label><input id="invQty" type="number" min="1" step="1" placeholder="How many?"></div>
       <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"><button class="btn" id="invUseMarketValue" type="button">Fill Torn market value</button><span class="small" id="invMarketStatus">Use this for opening inventory at Torn market value.</span></div>
       <div class="field" id="invAnonymousWrap" style="display:none"><label>Sale fee option</label><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input id="invAnonymous" type="checkbox" style="width:auto"> Apply optional 10% anonymous fee</label></div>
@@ -609,8 +610,59 @@ fetchLiveDeals();
   const fmt = n => money(Number(n) || 0);
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
   let itemCataloguePromise = null;
+  let inventoryCatalogue = [];
+  const categoryOf = item => String(item?.type ?? item?.category ?? item?.type_name ?? item?.category_name ?? item?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
+  function selectedInventoryItem() {
+    return $("invCategory").value === "__manual__" ? $("invItem").value.trim() : $("invItemSelect").value.trim();
+  }
+  function populateInventoryCategories(items) {
+    inventoryCatalogue = items.filter(item => item && item.name && Number.isFinite(Number(item.id)));
+    const categories = [...new Set(inventoryCatalogue.map(categoryOf))].sort((a,b) => a.localeCompare(b));
+    $("invCategory").innerHTML = '<option value="">Choose a category…</option>' +
+      categories.map(category => '<option value="' + escapeHtml(category) + '">' + escapeHtml(category) + '</option>').join("") +
+      '<option value="__manual__">Enter item manually…</option>';
+    $("invItemSelect").innerHTML = '<option value="">Choose a category first</option>';
+    $("invItemSelect").disabled = true;
+    $("invItemSelect").style.display = "";
+    $("invItem").style.display = "none";
+  }
+  function updateInventoryItemOptions() {
+    const category = $("invCategory").value;
+    const manual = category === "__manual__";
+    $("invItem").style.display = manual ? "" : "none";
+    $("invItemSelect").style.display = manual ? "none" : "";
+    if (manual) {
+      $("invItemSelect").disabled = true;
+      $("invItem").focus();
+      return;
+    }
+    const matches = inventoryCatalogue.filter(item => category && categoryOf(item) === category)
+      .sort((a,b) => String(a.name).localeCompare(String(b.name)));
+    $("invItemSelect").innerHTML = '<option value="">Choose an item…</option>' +
+      matches.map(item => '<option value="' + escapeHtml(item.name) + '">' + escapeHtml(item.name) + '</option>').join("");
+    $("invItemSelect").disabled = !matches.length;
+  }
+  async function loadInventoryCatalogue() {
+    try {
+      if (!itemCataloguePromise) {
+        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items")
+          .then(response => { if (!response.ok) throw new Error("Catalogue request failed."); return response.json(); })
+          .catch(error => { itemCataloguePromise = null; throw error; });
+      }
+      const payload = await itemCataloguePromise;
+      const raw = payload?.items ?? payload?.torn?.items ?? [];
+      const items = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([id, item]) => ({ id: item?.id ?? Number(id), ...(item || {}) }));
+      if (!items.length) throw new Error("No catalogue items returned.");
+      populateInventoryCategories(items);
+    } catch (error) {
+      $("invCategory").innerHTML = '<option value="__manual__">Catalogue unavailable — enter manually</option>';
+      $("invItem").style.display = "";
+      $("invItemSelect").style.display = "none";
+      $("invMarketStatus").textContent = "Could not load categories. You can still type the item name manually.";
+    }
+  }
   async function fillTornMarketValue() {
-    const itemName = $("invItem").value.trim();
+    const itemName = selectedInventoryItem();
     const status = $("invMarketStatus");
     if (!itemName) { status.textContent = "Enter an item name first."; return; }
     status.textContent = "Finding item and checking live Torn market data…";
@@ -673,7 +725,7 @@ fetchLiveDeals();
   }
   function recordTransaction() {
     const type = $("invType").value;
-    const item = $("invItem").value.trim();
+    const item = selectedInventoryItem();
     const qty = Number($("invQty").value);
     const price = Number($("invPrice").value);
     const anonymous = type === "sale" && $("invAnonymous").checked;
@@ -717,7 +769,7 @@ fetchLiveDeals();
       anonymous, realizedProfit: profit, averageCostAfter: averageAfter
     });
     if (!saveLedger()) { render(); return; }
-    $("invItem").value = ""; $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
+    $("invItem").value = ""; $("invItemSelect").value = ""; $("invCategory").value = ""; updateInventoryItemOptions(); $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
     $("invMessage").textContent = type === "sale"
       ? "Sale recorded and saved on this device. Realized profit: " + fmt(profit) + " (including " + fmt(fees) + " in sale fees)."
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
@@ -758,10 +810,14 @@ fetchLiveDeals();
     URL.revokeObjectURL(url);
   }
   $("invType").addEventListener("change", syncTypeFields);
+  $("invCategory").addEventListener("change", updateInventoryItemOptions);
+  $("invItemSelect").addEventListener("change", () => {
+    if ($("invItemSelect").value) $("invMarketStatus").textContent = "Item selected. Use Fill Torn market value to load its current price.";
+  });
   $("invUseMarketValue").addEventListener("click", fillTornMarketValue);
   $("invSubmit").addEventListener("click", recordTransaction);
   $("invExport").addEventListener("click", exportCsv);
-  loadLedger(); syncTypeFields(); render();
+  loadLedger(); syncTypeFields(); render(); loadInventoryCatalogue();
   window.renderInventoryLedger = render;
   const originalRenderDeals = window.renderDeals;
   window.renderDeals = function () {
