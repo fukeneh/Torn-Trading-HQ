@@ -819,28 +819,50 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     const status = $("tornInventoryStatus");
     const button = $("refreshTornInventory");
     if (button) button.disabled = true;
-    status.textContent = "Loading your current Torn inventory…";
+    status.textContent = "Loading your current Torn inventory by category…";
     try {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/inventory?cat=All&offset=0&limit=250", { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok) {
-        const detail = payload?.details || payload?.error || "Torn inventory request failed.";
-        throw new Error(detail);
+      // Torn API v2 requires one valid category per /user/inventory request;
+      // "All" is not a valid category. Build the category list from Torn's item catalogue.
+      await loadInventoryCatalogue();
+      const categories = [...new Set(inventoryCatalogue.map(categoryOf))]
+        .filter(category => category && category !== "Other / Uncategorised")
+        .sort((a, b) => a.localeCompare(b));
+      if (!categories.length) throw new Error("Torn item categories could not be loaded.");
+      const allItems = new Map();
+      const failed = [];
+      let lastFetchedAt = null;
+      for (const category of categories) {
+        const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
+          encodeURIComponent(category) + "&offset=0&limit=250";
+        const response = await fetch(url, { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) {
+          failed.push(category + ": " + (payload?.details || payload?.error || "request failed"));
+          continue;
+        }
+        const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
+          : Array.isArray(payload?.inventory) ? payload.inventory
+          : Array.isArray(payload?.items) ? payload.items
+          : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
+          : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
+        for (const item of items) {
+          const id = inventoryItemId(item);
+          const key = id ? String(id) : String(item?.name || "").toLowerCase();
+          if (!key) continue;
+          const current = allItems.get(key);
+          if (current) current.amount = Number(current.amount || current.quantity || 0) + Number(item?.amount ?? item?.quantity ?? 0);
+          else allItems.set(key, { ...item });
+        }
+        lastFetchedAt = payload?.fetchedAt || lastFetchedAt;
       }
-      // Torn v2 wraps the list inside inventory.items (inventory itself is an object).
-      const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
-        : Array.isArray(payload?.inventory) ? payload.inventory
-        : Array.isArray(payload?.items) ? payload.items
-        : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
-        : Array.isArray(payload?.data?.inventory) ? payload.data.inventory
-        : [];
-      if (!items.length && payload?.inventory && !Array.isArray(payload.inventory)) {
-        throw new Error("Torn replied, but its inventory list was empty or in an unexpected format.");
-      }
+      if (!allItems.size && failed.length) throw new Error("Torn rejected inventory categories: " + failed.slice(0, 3).join("; "));
+      const items = [...allItems.values()];
       const count = renderTornInventory(items);
       tornInventoryLoadedAt = Date.now();
-      const fetched = payload?.fetchedAt ? new Date(payload.fetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-      status.textContent = count + " item type(s) loaded from Torn · Last refreshed " + fetched + ". Torn may cache inventory data for up to 15 minutes.";
+      const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
+      status.textContent = count + " item type(s) loaded from Torn across " + categories.length +
+        " categories · Last refreshed " + fetched + "." +
+        (failed.length ? " " + failed.length + " categories could not be read." : "");
     } catch (error) {
       status.textContent = "Could not load Torn inventory: " + (error.message || "Unknown error") + ". Your saved purchase/sale records have not been changed.";
       $("tornInventoryRows").innerHTML = "";
