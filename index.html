@@ -149,7 +149,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
   <div class="section" id="liveTornInventory">
     <div class="row"><div><h2>Current Torn inventory</h2><div class="small">Read directly from your connected Torn account. This does not change your accounting records.</div></div><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div>
     <p class="small" id="tornInventoryStatus" aria-live="polite">Loading your Torn inventory…</p>
-    <div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Quantity</th></tr></thead><tbody id="tornInventoryRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Torn market value each</th><th>Estimated total</th></tr></thead><tbody id="tornInventoryRows"></tbody></table></div>
     <div id="tornInventoryEmpty" class="empty" style="display:none">No items were returned for your current inventory.</div>
   </div>
 
@@ -787,8 +787,8 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     return String(item?.name ?? item?.item_name ?? item?.itemName ?? "Unknown item");
   }
   function inventoryItemQuantity(item) {
-    const value = Number(item?.amount ?? item?.quantity ?? item?.qty ?? 1);
-    return Number.isFinite(value) && value > 0 ? value : 1;
+    const value = Number(item?.amount ?? item?.quantity ?? item?.qty ?? item?.count);
+    return Number.isFinite(value) && value >= 0 ? value : null;
   }
   function renderTornInventory(items) {
     const grouped = new Map();
@@ -796,17 +796,25 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const id = inventoryItemId(item);
       const name = inventoryItemName(item);
       const key = id ? String(id) : name.toLowerCase();
-      const existing = grouped.get(key) || { id, name, category: String(item?.type ?? item?.category ?? "Other"), quantity: 0 };
-      existing.quantity += inventoryItemQuantity(item);
+      const existing = grouped.get(key) || { id, name, category: String(item?.type ?? item?.category ?? "Other"), quantity: 0, quantityKnown: true };
+      const quantity = inventoryItemQuantity(item);
+      if (quantity === null) existing.quantityKnown = false;
+      else existing.quantity += quantity;
       if (!existing.id && id) existing.id = id;
       grouped.set(key, existing);
     }
     const rows = [...grouped.values()].sort((a,b) => a.name.localeCompare(b.name));
+    const catalogueById = new Map(inventoryCatalogue.map(item => [String(item.id), item]));
     $("tornInventoryRows").innerHTML = rows.map(item => {
+      const catalogueItem = item.id ? catalogueById.get(String(item.id)) : null;
+      const marketValue = Number(catalogueItem?.market_value ?? catalogueItem?.marketvalue ?? catalogueItem?.marketPrice ?? 0);
+      const hasMarketValue = Number.isFinite(marketValue) && marketValue > 0;
+      const quantityText = item.quantityKnown ? Number(item.quantity).toLocaleString() : "Not provided by Torn";
+      const totalValue = item.quantityKnown && hasMarketValue ? item.quantity * marketValue : null;
       const image = item.id
         ? '<img src="https://www.torn.com/images/items/' + item.id + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${item.id}.png`}else{this.style.display=\'none\'}">'
         : '';
-      return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + escapeHtml(item.category) + '</td><td>' + Number(item.quantity).toLocaleString() + '</td></tr>';
+      return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + escapeHtml(item.category) + '</td><td>' + quantityText + '</td><td>' + (hasMarketValue ? fmt(marketValue) : "Unavailable") + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
     }).join("");
     $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
     $("tornInventoryRows").parentElement.parentElement.style.display = rows.length ? "" : "none";
@@ -824,9 +832,15 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       // Torn API v2 requires one valid category per /user/inventory request;
       // "All" is not a valid category. Build the category list from Torn's item catalogue.
       await loadInventoryCatalogue();
-      const categories = [...new Set(inventoryCatalogue.map(categoryOf))]
-        .filter(category => category && category !== "Other / Uncategorised")
-        .sort((a, b) => a.localeCompare(b));
+      // Torn's inventory endpoint accepts its own fixed category enum, not every
+      // descriptive type label in the torn/items catalogue.
+      const categories = [
+        "Alcohol", "Artifact", "Booster", "Candy", "Car", "Clothing",
+        "Collectible", "Defensive", "Drug", "Energy Drink", "Enhancer",
+        "Flower", "Jewelry", "Material", "Medical", "Melee", "Other",
+        "Plushie", "Primary", "Secondary", "Special", "Supply Pack",
+        "Temporary"
+      ];
       if (!categories.length) throw new Error("Torn item categories could not be loaded.");
       const allItems = new Map();
       const failed = [];
