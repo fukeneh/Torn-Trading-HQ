@@ -6,7 +6,7 @@ import rateLimit from 'express-rate-limit';
 const app = express();
 const PORT = Number(process.env.PORT || 10000);
 const TORN_API_KEY = process.env.TORN_API_KEY;
-const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'https://torn-trading-hq.onrender.com';
+const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'https://torn-trading-hq-app.onrender.com';
 
 app.disable('x-powered-by');
 app.use(helmet());
