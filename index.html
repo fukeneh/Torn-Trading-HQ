@@ -152,7 +152,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     <div class="formgrid">
       <div class="field"><label>Transaction type</label><select id="invType"><option value="purchase">Purchase</option><option value="sale">Sale</option></select></div>
       <div class="field"><label>Category</label><select id="invCategory"><option value="">Loading Torn categories…</option></select></div>
-      <div class="field"><label>Item</label><select id="invItemSelect" disabled><option value="">Choose a category first</option></select><input id="invItem" placeholder="Start typing an item name…" autocomplete="off" style="display:none"><div id="invItemSuggestions" style="display:none;background:#0c1625;border:1px solid var(--line);border-radius:8px;max-height:220px;overflow-y:auto"></div></div>
+      <div class="field"><label>Item</label><input id="invItem" placeholder="Search Torn items by name…" autocomplete="off"><div id="invItemSuggestions" style="display:none;background:#0c1625;border:1px solid var(--line);border-radius:8px;max-height:260px;overflow-y:auto"></div><span class="small" id="invItemSelected"></span></div>
       <div class="field"><label>Quantity</label><input id="invQty" type="number" min="1" step="1" placeholder="How many?"></div>
       <div class="field"><label id="invPriceLabel">Purchase price per item ($)</label><input id="invPrice" type="number" min="0" step="1" placeholder="Price per item"><button class="btn" id="invUseMarketValue" type="button">Fill Torn market value</button><span class="small" id="invMarketStatus">Use this for opening inventory at Torn market value.</span></div>
       <div class="field" id="invAnonymousWrap" style="display:none"><label>Sale fee option</label><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input id="invAnonymous" type="checkbox" style="width:auto"> Apply optional 10% anonymous fee</label></div>
@@ -682,51 +682,40 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
   let itemCataloguePromise = null;
   let inventoryCatalogue = [];
+  let selectedInventoryItemId = null;
   const categoryOf = item => String(item?.type ?? item?.category ?? item?.type_name ?? item?.category_name ?? item?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
-  function selectedInventoryItem() {
-    return $("invCategory").value === "__manual__" ? $("invItem").value.trim() : $("invItemSelect").value.trim();
-  }
+  function selectedInventoryItem() { return $("invItem").value.trim(); }
   function populateInventoryCategories(items) {
     inventoryCatalogue = items.filter(item => item && item.name && Number.isFinite(Number(item.id)));
     const categories = [...new Set(inventoryCatalogue.map(categoryOf))].sort((a,b) => a.localeCompare(b));
     $("invCategory").innerHTML = '<option value="">Choose a category…</option>' +
       categories.map(category => '<option value="' + escapeHtml(category) + '">' + escapeHtml(category) + '</option>').join("") +
       '<option value="__manual__">Enter item manually…</option>';
-    $("invItemSelect").innerHTML = '<option value="">Choose a category first</option>';
-    $("invItemSelect").disabled = true;
-    $("invItemSelect").style.display = "";
-    $("invItem").style.display = "none";
+    $("invItem").style.display = "";
+    $("invItemSelect").style.display = "none";
   }
   function updateManualItemSuggestions() {
     const prefix = $("invItem").value.trim().toLowerCase();
     const panel = $("invItemSuggestions");
+    const category = $("invCategory").value;
     const suggestions = prefix
-      ? inventoryCatalogue.filter(item => String(item.name).toLowerCase().startsWith(prefix))
-          .sort((a,b) => String(a.name).localeCompare(String(b.name))).slice(0,30)
+      ? inventoryCatalogue.filter(item => (!category || category === "__manual__" || categoryOf(item) === category) && String(item.name).toLowerCase().includes(prefix))
+          .sort((a,b) => String(a.name).localeCompare(String(b.name))).slice(0,40)
       : [];
     panel.innerHTML = suggestions.map(item =>
-      '<button type="button" data-item-name="' + escapeHtml(item.name) + '" style="display:block;width:100%;text-align:left;padding:10px 12px;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--text);font:inherit">' + escapeHtml(item.name) + '</button>'
+      '<button type="button" data-item-id="' + Number(item.id) + '" data-item-name="' + escapeHtml(item.name) + '" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--text);font:inherit">' +
+      '<img src="https://www.torn.com/images/items/' + Number(item.id) + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:38px;height:38px;object-fit:contain;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://api.lazerpent.com/item/' + Number(item.id) + '.png'}else{this.style.visibility='hidden'}">' +
+      '<span>' + escapeHtml(item.name) + '</span></button>'
     ).join("");
     panel.style.display = suggestions.length ? "block" : "none";
     $("invMarketStatus").textContent = prefix
-      ? (suggestions.length ? suggestions.length + " matching item(s). Tap the correct item below." : "No catalogue items start with those letters. You can still enter the name manually.")
-      : "Start typing the first letters of an item to see matching Torn products.";
+      ? (suggestions.length ? suggestions.length + " matching Torn item(s). Tap the correct item below." : "No matching Torn items. You can still enter the name manually.")
+      : "Search by any part of an item name; choose a matching Torn product below.";
   }
   function updateInventoryItemOptions() {
-    const category = $("invCategory").value;
-    const manual = category === "__manual__";
-    $("invItem").style.display = manual ? "" : "none";
-    $("invItemSelect").style.display = manual ? "none" : "";
-    if (manual) {
-      $("invItemSelect").disabled = true;
-      $("invItem").focus();
-      return;
-    }
-    const matches = inventoryCatalogue.filter(item => category && categoryOf(item) === category)
-      .sort((a,b) => String(a.name).localeCompare(String(b.name)));
-    $("invItemSelect").innerHTML = '<option value="">Choose an item…</option>' +
-      matches.map(item => '<option value="' + escapeHtml(item.name) + '">' + escapeHtml(item.name) + '</option>').join("");
-    $("invItemSelect").disabled = !matches.length;
+    selectedInventoryItemId = null;
+    $("invItemSelected").textContent = "";
+    updateManualItemSuggestions();
   }
   async function loadInventoryCatalogue() {
     try {
@@ -870,7 +859,10 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const netValue = market ? market * entry.quantity * 0.95 : 0; // Optional anonymous fee is chosen per actual sale, not assumed for inventory estimates.
       const estimate = market ? netValue - itemCost : 0;
       units += entry.quantity; cost += itemCost; potential += estimate;
-      return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + fmt(entry.averageCost) + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
+      const catalogueMatch = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(entry.item).toLowerCase());
+      const itemId = catalogueMatch ? Number(catalogueMatch.id) : 0;
+      const image = itemId ? '<img src="https://www.torn.com/images/items/' + itemId + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://api.lazerpent.com/item/' + itemId + '.png'}else{this.style.display='none'}">' : '';
+      return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + fmt(entry.averageCost) + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(netValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
     }).join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
     const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? tx.realizedProfit : 0), 0);
@@ -902,13 +894,17 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     const button = event.target.closest("button[data-item-name]");
     if (!button) return;
     $("invItem").value = button.dataset.itemName;
+    selectedInventoryItemId = Number(button.dataset.itemId);
+    $("invItemSelected").textContent = "Selected Torn catalogue item · ID " + selectedInventoryItemId;
     $("invItemSuggestions").style.display = "none";
     $("invMarketStatus").textContent = button.dataset.itemName + " selected. Use Fill Torn market value to load its current price.";
   });
   $("invItem").addEventListener("blur", () => setTimeout(() => { $("invItemSuggestions").style.display = "none"; }, 180));
   $("invItem").addEventListener("focus", updateManualItemSuggestions);
-  $("invItemSelect").addEventListener("change", () => {
-    if ($("invItemSelect").value) $("invMarketStatus").textContent = "Item selected. Use Fill Torn market value to load its current price.";
+  $("invItem").addEventListener("input", () => {
+    selectedInventoryItemId = null;
+    $("invItemSelected").textContent = "";
+    updateManualItemSuggestions();
   });
   $("invUseMarketValue").addEventListener("click", fillTornMarketValue);
   $("invSubmit").addEventListener("click", recordTransaction);
