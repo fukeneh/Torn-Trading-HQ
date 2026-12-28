@@ -32,7 +32,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </style>
 </head>
 <body>
-<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
+<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
@@ -89,9 +89,33 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 
 <script>
+async function refreshTornAccountIdentity() {
+  const identity = document.getElementById("tornAccountIdentity");
+  if (!identity) return;
+  identity.textContent = "Torn account: checking connection…";
+  try {
+    const response = await fetch("https://torn-trading-hq-api.onrender.com/api/connection-test");
+    const data = await response.json();
+    if (response.ok && data.connected) {
+      const playerName = data.player?.name;
+      const playerId = data.player?.id;
+      identity.textContent = playerName
+        ? "Connected Torn account: " + playerName + (playerId ? " (ID " + playerId + ")" : "")
+        : "Torn API connected — account name not returned";
+      identity.style.color = "#39d98a";
+    } else {
+      identity.textContent = "Torn account: not connected";
+      identity.style.color = "#ff7272";
+    }
+  } catch (error) {
+    identity.textContent = "Torn account: connection unavailable";
+    identity.style.color = "#ff7272";
+  }
+}
 async function testBackendConnection() {
   const status = document.getElementById("connectionStatus");
   status.textContent = "Testing connection...";
+  await refreshTornAccountIdentity();
 
   try {
     const response = await fetch(
@@ -100,15 +124,20 @@ async function testBackendConnection() {
     const data = await response.json();
 
     if (response.ok && data.connected) {
-      status.textContent = "Connected successfully!";
+      const name = data.player?.name;
+      const id = data.player?.id;
+      status.textContent = name
+        ? "Connected successfully as " + name + (id ? " (ID " + id + ")." : ".")
+        : "Connected successfully, but Torn did not return a player name.";
     } else {
       status.textContent = "Backend reached. " +
-        (data.error || "API key not configured yet.");
+        (data.details || data.error || "Torn connection failed.");
     }
   } catch (error) {
     status.textContent = "Could not reach the backend. Please try again.";
   }
 }
+document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 </script>
 <h2>Live connection status</h2><p class="small">Use the test below to verify the private backend and Torn API connection. If live data cannot be retrieved, the app will show an error instead of substituting placeholder data.</p>
 <p class="small">The app will not buy or sell automatically. Purchase links and trade decisions stay under your control.</p></div>
