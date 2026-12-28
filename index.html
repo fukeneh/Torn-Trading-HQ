@@ -112,43 +112,146 @@ renderDeals();renderTrades();calculate();
 </script>
  
 <script>
-/* TORN TRADING HQ - SALE FEE UPDATE */
+/* TORN TRADING HQ - CONSOLIDATED FEE UPDATE */
 
 let includeAnonymousFee = false;
 
-// Calculate fees on sales only
+// All fees apply to sales only.
 function saleFees(grossSale) {
   const marketFee = grossSale * 0.05;
-  const anonymousFee =
-    includeAnonymousFee && grossSale > 1000000
-      ? grossSale * 0.10
-      : 0;
+  const anonymousFee = includeAnonymousFee ? grossSale * 0.10 : 0;
 
   return {
     marketFee,
     anonymousFee,
+    total: marketFee + anonymousFee,
     net: grossSale - marketFee - anonymousFee
   };
 }
 
-// Add fee settings to the existing calculator and trade log
+// Add the fee controls and rebuild the calculator display.
 function addFeeSettings() {
-  const notice = `
+  const calculator = document.querySelector("#calculator .section");
+  const tradesSection = document.querySelector("#trades .section");
+
+  // Remove the old adjustable fee fields.
+  document.getElementById("calcFee").parentElement.remove();
+  document.getElementById("tradeFee").parentElement.remove();
+
+  // Add layout styling.
+  const style = document.createElement("style");
+  style.textContent = `
+    .calculator-results {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .result-column {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+    .result-card {
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      padding: 15px;
+      min-width: 0;
+    }
+    .result-card .metric {
+      overflow-wrap: anywhere;
+    }
+    .fee-result {
+      border-color: var(--red);
+    }
+    .fee-result .metric,
+    .fee-detail {
+      color: var(--red);
+    }
+    .fee-detail {
+      font-size: 12px;
+      margin-top: 8px;
+      line-height: 1.6;
+    }
+    .fee-breakdown {
+      margin-top: 16px;
+      padding: 14px;
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .fee-breakdown p {
+      margin: 5px 0;
+    }
+    @media(max-width:430px) {
+      .calculator-results {
+        grid-template-columns: 1fr;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+
+  // Replace the old four calculator cards with the new two-column layout.
+  const oldGrid = calculator.querySelector(".grid");
+  oldGrid.outerHTML = `
+    <div class="calculator-results">
+      <div class="result-column">
+        <div class="result-card">
+          <div class="metric-label">Selling price</div>
+          <div class="metric" id="calcSellingPrice">$0</div>
+        </div>
+        <div class="result-card">
+          <div class="metric-label">Total cost (including fees)</div>
+          <div class="metric" id="calcTotalCost">$0</div>
+        </div>
+        <div class="result-card">
+          <div class="metric-label">Net profit</div>
+          <div class="metric" id="calcProfit">$0</div>
+        </div>
+      </div>
+      <div class="result-column">
+        <div class="result-card">
+          <div class="metric-label">Item cost</div>
+          <div class="metric" id="calcItemCost">$0</div>
+        </div>
+        <div class="result-card fee-result">
+          <div class="metric-label">Fees</div>
+          <div class="metric" id="calcTotalFees">$0</div>
+          <div class="fee-detail" id="calcFeeDetail"></div>
+        </div>
+        <div class="result-card">
+          <div class="metric-label">ROI</div>
+          <div class="metric" id="calcRoi">0%</div>
+        </div>
+      </div>
+    </div>
+    <div class="fee-breakdown">
+      <b>Fee breakdown</b>
+      <p id="feeBreakdown" class="small"></p>
+    </div>
+  `;
+
+  const toggleNotice = `
     <div class="notice">
-      <b>Mandatory market fee: 5%</b> (sales only).
+      <b>Mandatory market fee: 5%</b> on all sales.
       <br>
       <label style="display:block;margin-top:8px">
         <input type="checkbox" class="anonymousToggle"
           style="width:auto">
-        Enable optional 10% anonymous fee on sales over $1,000,000
+        Enable optional 10% anonymous fee on sales.
       </label>
-    </div>`;
+      <div class="small">
+        The optional fee can be applied to any sale amount.
+      </div>
+    </div>
+  `;
 
-  document.querySelector("#calculator .section")
-    .insertAdjacentHTML("beforeend", notice);
+  calculator.querySelector(".formgrid")
+    .insertAdjacentHTML("afterend", toggleNotice);
 
-  document.querySelector("#trades .section")
-    .insertAdjacentHTML("beforeend", notice);
+  tradesSection.insertAdjacentHTML("beforeend", toggleNotice);
 
   document.querySelectorAll(".anonymousToggle").forEach(box => {
     box.checked = includeAnonymousFee;
@@ -164,45 +267,53 @@ function addFeeSettings() {
       renderDeals();
     });
   });
-
-  document.getElementById("calcFee").parentElement.remove();
-  document.getElementById("tradeFee").parentElement.remove();
-
-  document.querySelector("#calculator .section")
-    .insertAdjacentHTML(
-      "beforeend",
-      '<p id="feeBreakdown" class="small"></p>'
-    );
 }
 
-// Updated profit calculator
+// Calculator: total cost includes purchase cost and all sale fees.
 function calculate() {
   const buy = +document.getElementById("calcBuy").value || 0;
   const sell = +document.getElementById("calcSell").value || 0;
   const qty = Math.max(0, +document.getElementById("calcQty").value || 0);
 
-  const cost = buy * qty;
+  const itemCost = buy * qty;
   const grossSale = sell * qty;
   const fees = saleFees(grossSale);
-  const profit = fees.net - cost;
+  const totalCost = itemCost + fees.total;
+  const profit = grossSale - totalCost;
+  const roi = totalCost ? profit / totalCost * 100 : 0;
 
-  document.getElementById("calcCost").textContent = money(cost);
-  document.getElementById("calcNet").textContent = money(fees.net);
-  document.getElementById("calcProfit").textContent = money(profit);
+  document.getElementById("calcSellingPrice").textContent =
+    money(grossSale);
+
+  document.getElementById("calcTotalCost").textContent =
+    money(totalCost);
+
+  document.getElementById("calcItemCost").textContent =
+    money(itemCost);
+
+  document.getElementById("calcTotalFees").textContent =
+    money(fees.total);
+
+  document.getElementById("calcProfit").textContent =
+    money(profit);
 
   document.getElementById("calcProfit").className =
     "metric " + (profit >= 0 ? "green" : "red");
 
-  document.getElementById("calcRoi").textContent =
-    pct(cost ? profit / cost * 100 : 0);
+  document.getElementById("calcRoi").textContent = pct(roi);
+
+  document.getElementById("calcFeeDetail").textContent =
+    "5% market: " + money(fees.marketFee) +
+    " | 10% anonymous: " + money(fees.anonymousFee);
 
   document.getElementById("feeBreakdown").textContent =
-    "Gross sale: " + money(grossSale) +
+    "Selling price: " + money(grossSale) +
     " | Market fee (5%): " + money(fees.marketFee) +
-    " | Anonymous fee: " + money(fees.anonymousFee);
+    " | Anonymous fee (10%): " + money(fees.anonymousFee) +
+    " | Total fees: " + money(fees.total);
 }
 
-// Updated trade entry
+// Add a completed trade.
 function addTrade() {
   const item = document.getElementById("tradeItem").value.trim();
   const q = +document.getElementById("tradeQty").value;
@@ -222,53 +333,61 @@ function addTrade() {
   });
 }
 
-// Updated trade history and dashboard totals
+// Trade history and dashboard use the same fee rules.
 function renderTrades() {
   const body = document.getElementById("tradeRows");
 
   body.innerHTML = trades.map(t => {
-    const cost = t.q * t.b;
-    const fees = saleFees(t.q * t.s);
-    const profit = fees.net - cost;
+    const itemCost = t.q * t.b;
+    const grossSale = t.q * t.s;
+    const fees = saleFees(grossSale);
+    const totalCost = itemCost + fees.total;
+    const profit = grossSale - totalCost;
+    const roi = totalCost ? profit / totalCost * 100 : 0;
 
     return `<tr>
       <td>${t.item}</td>
       <td>${t.q}</td>
-      <td>${money(cost)}</td>
+      <td>${money(itemCost)}</td>
       <td>${money(fees.net)}</td>
       <td class="${profit >= 0 ? "green" : "red"}">${money(profit)}</td>
-      <td>${pct(cost ? profit / cost * 100 : 0)}</td>
+      <td>${pct(roi)}</td>
     </tr>`;
   }).join("");
 
   document.getElementById("noTrades").style.display =
     trades.length ? "none" : "block";
 
-  const profit = trades.reduce((total, t) =>
-    total + saleFees(t.q * t.s).net - t.q * t.b, 0);
+  const totals = trades.reduce((result, t) => {
+    const itemCost = t.q * t.b;
+    const grossSale = t.q * t.s;
+    const fees = saleFees(grossSale);
 
-  const cost = trades.reduce((total, t) =>
-    total + t.q * t.b, 0);
+    result.cost += itemCost + fees.total;
+    result.profit += grossSale - itemCost - fees.total;
+    return result;
+  }, { cost: 0, profit: 0 });
 
   document.getElementById("metricTrades").textContent = trades.length;
-  document.getElementById("metricProfit").textContent = money(profit);
+  document.getElementById("metricProfit").textContent =
+    money(totals.profit);
   document.getElementById("metricRoi").textContent =
-    pct(cost ? profit / cost * 100 : 0);
+    pct(totals.cost ? totals.profit / totals.cost * 100 : 0);
 }
 
-// Scanner profit after fees
+// Scanner estimates profit after sale fees.
 function potential(d) {
   return saleFees(d.ref).net - d.offer;
 }
 
 function signal(d) {
   const profit = potential(d);
-  return profit / d.offer * 100 >= 5
-    ? "green"
-    : profit > 0 ? "yellow" : "red";
+  const totalCost = d.offer + (d.ref - saleFees(d.ref).net);
+  const roi = totalCost ? profit / totalCost * 100 : 0;
+
+  return roi >= 5 ? "green" : profit > 0 ? "yellow" : "red";
 }
 
-// Refresh scanner display using net profit
 function dealMarkup(d, scanner = false) {
   const s = signal(d);
   const p = potential(d);
@@ -295,12 +414,11 @@ function dealMarkup(d, scanner = false) {
   </tr>`;
 }
 
-// Apply the new rules
+// Activate the updated calculator and displays.
 addFeeSettings();
 calculate();
 renderTrades();
 renderDeals();
 
 </script>
-
 </body></html>
