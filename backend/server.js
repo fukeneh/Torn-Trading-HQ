@@ -69,6 +69,37 @@ app.get('/api/market/:itemId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+app.get('/api/inventory', async (req, res, next) => {
+  try {
+    const allowedCategories = new Set([
+      'All', 'Alcohol', 'Artifact', 'Booster', 'Candy', 'Car', 'Clothing',
+      'Collectible', 'Defensive', 'Drug', 'Energy Drink', 'Enhancer', 'Flower',
+      'Jewelry', 'Material', 'Medical', 'Melee', 'Other', 'Plushie', 'Primary',
+      'Secondary', 'Special', 'Supply Pack', 'Temporary', 'Tool'
+    ]);
+    const category = String(req.query.cat || 'All').trim();
+    if (!allowedCategories.has(category)) {
+      return res.status(400).json({ error: 'Unsupported inventory category.' });
+    }
+    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+    const limit = req.query.limit === undefined ? 250 : Number(req.query.limit);
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 250) {
+      return res.status(400).json({ error: 'Inventory pagination values are invalid.' });
+    }
+    const cacheKey = `inventory:${category}:${offset}:${limit}`;
+    const cached = cache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 60_000) {
+      return res.json({ ...cached.data, cached: true });
+    }
+    const query = new URLSearchParams({ cat: category, offset: String(offset), limit: String(limit) });
+    const data = await tornGet(`user/inventory?${query.toString()}`);
+    const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+    cache.set(cacheKey, { at: Date.now(), data: result });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
 app.get('/api/items', async (_req, res, next) => {
   try {
     const key = 'items:list';
