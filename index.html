@@ -223,7 +223,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <p class="small" id="openingLogStatus" aria-live="polite">Start an opening session, open the wallets in Torn, then fetch the results.</p>
 <div id="openingLogResults"></div>
 </div>
-<p class="small">Press Start, buy and open any mix of supply packs in Torn, then press Fetch. Pack types and purchase costs are identified from Torn logs.</p><button class="btn primary" type="button" id="startOpening">Start</button><button class="btn" type="button" id="retrieveOpening">Retrieve session</button><button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button><p id="openingStatus" class="small" aria-live="polite"></p>
+<p class="small">Press Start, buy and open any mix of supply packs in Torn, then press Fetch. Pack types and purchase costs are identified from Torn logs.</p><button class="btn primary" type="button" id="startOpening">Start</button><button class="btn" type="button" id="retrieveOpening">Retrieve session</button><div id="retrievedSessionPanel" class="card" hidden style="margin-top:12px"><div class="row"><div><h3 style="margin:0 0 5px">Previous session</h3><p class="small" id="retrievedSessionSummary" style="margin:0"></p></div></div><div class="controls" style="margin-top:12px"><button class="btn primary" type="button" id="continueRetrievedSession">Continue</button><button class="btn" type="button" id="closeRetrievedSession">Close</button></div></div><button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button><p id="openingStatus" class="small" aria-live="polite"></p>
     <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
@@ -3641,16 +3641,47 @@ document.addEventListener('click',function(event){
   $("startOpening").addEventListener("click",()=>{if(opening)return;opening={id:"opening-"+Date.now(),date:new Date().toISOString()};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
   $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();});
   $("retrieveOpening").addEventListener("click",()=>{
+    const panel=$("retrievedSessionPanel"),summary=$("retrievedSessionSummary");
     try{
       const savedOpening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null");
-      const savedDisplay=localStorage.getItem(DISPLAY_KEY)||"";
       const savedBatches=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");
       if(Array.isArray(savedBatches))batches=savedBatches;
-      if(savedOpening&&savedOpening.id){opening=savedOpening;displaySessionId=savedOpening.id;localStorage.setItem(DISPLAY_KEY,displaySessionId);try{openingPreview=JSON.parse(localStorage.getItem(PREVIEW_KEY)||"null");}catch(_){openingPreview=null;}if(openingPreview?.openingId!==opening.id)openingPreview=null;showOpening();$("openingLogStatus").textContent=openingPreview?"Session and saved reward preview retrieved. You can retry Fetch without losing the preview.":"Active session retrieved. Press Fetch opening results from Torn to load its rewards.";if(openingPreview){$("openingLogResults").innerHTML="<h3>Saved reward preview</h3><ul>"+(openingPreview.items||[]).map(x=>"<li>"+esc(x.name)+" × "+x.quantity+"</li>").join("")+"</ul><p class=small>Prices and pack costs are not confirmed yet.</p>";}}
-      else if(savedDisplay&&batches.some(b=>b.openingId===savedDisplay)){displaySessionId=savedDisplay;opening=null;showOpening();$("openingLogStatus").textContent="Saved opening batch retrieved.";}
-      else{$("openingLogStatus").textContent="No saved active session or opening batch was found on this device.";}
+      const savedPreview=(()=>{try{return JSON.parse(localStorage.getItem(PREVIEW_KEY)||"null");}catch(_){return null;}})();
+      const previousBatch=batches.slice().sort((a,b)=>new Date(b.date)-new Date(a.date))[0]||null;
+      if(savedOpening?.id){
+        retrievedSessionChoice={kind:"active",opening:savedOpening,preview:savedPreview?.openingId===savedOpening.id?savedPreview:null,batch:null};
+        summary.textContent="Active session from "+new Date(savedOpening.date).toLocaleString()+(retrievedSessionChoice.preview?" · reward preview saved":" · no reward preview saved yet")+".";
+      }else if(previousBatch){
+        retrievedSessionChoice={kind:"batch",opening:null,preview:null,batch:previousBatch};
+        summary.textContent="Most recent completed session · "+new Date(previousBatch.date).toLocaleString()+" · "+(previousBatch.packs||0)+" packs opened.";
+      }else{
+        retrievedSessionChoice=null;
+        summary.textContent="No previous session is saved in this browser yet. Start a session to create one.";
+        $("continueRetrievedSession").disabled=true;
+      }
+      panel.hidden=false;
+      if(retrievedSessionChoice)$("continueRetrievedSession").disabled=false;
       renderBatches();
-    }catch(e){$("openingLogStatus").textContent="Could not retrieve the saved session: "+(e.message||"storage error");}
+    }catch(e){summary.textContent="Could not retrieve the saved session: "+(e.message||"storage error");panel.hidden=false;$("continueRetrievedSession").disabled=true;}
+  });
+  let retrievedSessionChoice=null;
+  $("closeRetrievedSession").addEventListener("click",()=>{$("retrievedSessionPanel").hidden=true;});
+  $("continueRetrievedSession").addEventListener("click",()=>{
+    const choice=retrievedSessionChoice;if(!choice)return;
+    if(choice.kind==="active"){
+      opening=choice.opening;openingPreview=choice.preview;displaySessionId=opening.id;
+      try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}
+      showOpening();
+      $("openingLogStatus").textContent=openingPreview?"Previous session and reward preview restored. Press Fetch to continue processing.":"Previous active session restored. Press Fetch opening results from Torn to continue.";
+      $("openingLogResults").innerHTML=openingPreview?"<h3>Saved reward preview</h3><ul>"+(openingPreview.items||[]).map(x=>"<li>"+esc(x.name)+" × "+x.quantity+"</li>").join("")+"</ul><p class=small>Prices and pack costs are not confirmed yet.</p>":"";
+    }else{
+      opening=null;openingPreview=null;displaySessionId=choice.batch.openingId||"";
+      try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}
+      showOpening();
+      $("openingLogStatus").textContent="Completed session reopened for review. It is already recorded and won't be imported twice.";
+      $("openingLogResults").innerHTML="<h3>Completed session</h3><p>"+(choice.batch.packs||0)+" packs · "+(choice.batch.items||[]).map(x=>esc(x.name)+" × "+x.quantity).join(", ")+"</p>";
+    }
+    $("retrievedSessionPanel").hidden=true;renderBatches();
   });
   const OPEN_LOG_IDS=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
   $("syncOpeningLogs").addEventListener("click",async()=>{
