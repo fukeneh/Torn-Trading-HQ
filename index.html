@@ -32,7 +32,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
 @media(max-width:430px){.formgrid{grid-template-columns:1fr}.metric{font-size:21px}}
 .dashboard-drill{color:var(--text);font:inherit;text-align:left;cursor:pointer}
-.session-drill{color:var(--text);font:inherit;text-align:left;cursor:pointer;width:100%;min-width:0}.session-drill:hover,.session-drill:focus-visible,.session-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}.session-detail-list{display:grid;gap:8px}.session-detail-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.session-detail-row span:last-child{text-align:right;font-variant-numeric:tabular-nums}.session-detail-note{color:var(--muted);font-size:12px;margin:8px 0}.dashboard-drill:hover,.dashboard-drill:focus-visible,.dashboard-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}#dashboardDetails[hidden]{display:none}
+.session-drill{color:var(--text);font:inherit;text-align:left;cursor:pointer;width:100%;min-width:0}
+.session-cash-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 16px}
+.session-cash-strip>div{background:#0e1929;border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+.session-cash-strip span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}
+.session-cash-strip b{display:block;font-size:clamp(14px,2.8vw,20px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:520px){.session-cash-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}.session-drill:hover,.session-drill:focus-visible,.session-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}.session-detail-list{display:grid;gap:8px}.session-detail-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.session-detail-row span:last-child{text-align:right;font-variant-numeric:tabular-nums}.session-detail-note{color:var(--muted);font-size:12px;margin:8px 0}.dashboard-drill:hover,.dashboard-drill:focus-visible,.dashboard-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}#dashboardDetails[hidden]{display:none}
 .session-products{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}.session-product{background:#0e1929;border:1px solid var(--line);border-radius:11px;padding:10px;text-align:center}.session-product a{display:block;color:var(--text);text-decoration:none}.session-product img{width:100%;height:112px;object-fit:contain;background:#0b1523;border-radius:8px}.session-product a:hover img{outline:2px solid var(--green)}.session-product-name{font-weight:750;margin:8px 0 4px}.session-product .small{margin:3px 0}.session-product-prices{display:grid;gap:7px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);text-align:left}.session-product-prices>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.session-product-prices .small{color:var(--muted);font-size:11px}.session-product-prices b{font-size:12px;font-variant-numeric:tabular-nums}.session-product-prices .recommended-price{color:var(--green)}.session-product-prices .market-price{color:#f4c95d}
 
 /* Keep table labels in view while scrolling in either direction. */
@@ -154,6 +159,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="row"><div><h2>Trading session</h2><div class="small">Start when you begin trading. Torn purchase and completed-sale logs are synced automatically while this session is running.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
   <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession" onclick="window.startTradingSessionNow && window.startTradingSessionNow()">Start New Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button></div>
   <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
+  <div class="session-cash-strip" aria-label="Session cash overview">
+    <div><span>Started with</span><b id="sessionHeaderStarting">$—</b></div>
+    <div><span>Purchases</span><b id="sessionHeaderSpent">$0</b></div>
+    <div><span>Sales after fees</span><b id="sessionHeaderSold">$0</b></div>
+    <div><span>Cash left now</span><b id="sessionHeaderLeft">—</b></div>
+  </div>
   <div class="grid session-summary-grid">
     <button type="button" class="card session-drill" data-session-detail="purchases" aria-expanded="false"><div class="metric-label">Purchases this session ▾</div><div class="metric" id="sessionPurchases">$0</div><div class="small" id="sessionBoughtUnits">0 items bought</div></button>
     <button type="button" class="card session-drill" data-session-detail="sales" aria-expanded="false"><div class="metric-label">Sales revenue (before fees) ▾</div><div class="metric" id="sessionSalesGross">$0</div><div class="small" id="sessionSoldUnits">0 items sold</div><div class="small">Net after fees: <b id="sessionSales">$0</b></div></button>
@@ -2849,6 +2860,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
     $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition > 0 ? "green" : sessionPosition < 0 ? "red" : "");
     $("sessionPositionNote").textContent = sessionPosition == null ? "Start a session with wallet data available" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
+    $("sessionHeaderStarting").textContent = shown && shown.startingCash != null ? fmt(shown.startingCash) : "—";
+    $("sessionHeaderSpent").textContent = fmt(t.buy);
+    $("sessionHeaderSold").textContent = fmt(t.netSales);
+    $("sessionHeaderLeft").textContent = currentCash == null ? "Unavailable" : fmt(currentCash);
     // Mirror the same session calculations on the dashboard; never recompute costs separately.
     $("dashSessionStatus").textContent = current ? (isPaused ? "Session paused" : "Session active") : (shown ? "Last completed session" : "No active session");
     $("dashSessionBuy").textContent = fmt(t.buy);
