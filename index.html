@@ -217,6 +217,18 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     </div>
   </div>
   <div class="section">
+    <h2>All-time Supply Pack Summary</h2>
+    <p class="small">Totals across every saved opening session. These figures remain accumulated when you close a session.</p>
+    <div class="grid">
+      <div class="card"><div class="metric-label">All-time spent</div><div class="metric" id="supplyAllSpend">$0</div></div>
+      <div class="card"><div class="metric-label">All-time net cost</div><div class="metric" id="supplyAllNetCost">$0</div></div>
+      <div class="card"><div class="metric-label">All-time cash found</div><div class="metric" id="supplyAllCashRecovered">$0</div></div>
+      <div class="card"><div class="metric-label">All-time average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
+      <div class="card"><div class="metric-label">All-time reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
+      <div class="card"><div class="metric-label">All-time potential ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
+    </div>
+  </div>
+  <div class="section">
     <h2>Record an opening batch</h2>
 <div class="section">
 <button class="btn primary" type="button" id="syncOpeningLogs">Fetch opening results from Torn</button>
@@ -3780,6 +3792,18 @@ document.addEventListener('click',function(event){
     $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
     $("supplyItemsValue").textContent=cash(itemValue);
     $("supplyPotentialRoi").textContent=potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
+    const allPacks=batches.reduce((n,b)=>n+(Number(b.packs)||0),0);
+    const allSpend=batches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
+    const allCash=batches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
+    const allNet=batches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
+    const allItemValue=batches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
+    const allRoi=allNet>0?(allItemValue-allNet)/allNet*100:null;
+    $("supplyAllSpend").textContent=cash(allSpend);
+    $("supplyAllNetCost").textContent=cash(allNet);
+    $("supplyAllCashRecovered").textContent=cash(allCash);
+    $("supplyAllAverageUnitCost").textContent=cash(allPacks?allSpend/allPacks:0);
+    $("supplyAllItemsValue").textContent=cash(allItemValue);
+    $("supplyAllPotentialRoi").textContent=allRoi===null?"0.0%":allRoi.toFixed(1)+"%";
     const savedRows=batches.slice().reverse().map(b=>{
       const value=(b.items||[]).reduce((n,x)=>n+x.quantity*(x.marketValue??x.marketPrice??0),0);
       const profit=value-b.netCost;
