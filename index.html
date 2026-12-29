@@ -1821,7 +1821,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
           if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) { skipped++; continue; }
-          purchases.push({ abroad:typeId === 4201, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price });
+          purchases.push({ abroad:typeId === 4201, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), itemId, item: name, quantity: qty, price });
           known.add(sourceLogId);
         }
       }
@@ -1835,7 +1835,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         ledger.inventory[key] = current;
         ledger.transactions.push({
           id:"torn-" + p.sourceLogId, sourceLogId:p.sourceLogId, date:p.date,
-          type:"purchase", item:p.item, quantity:p.quantity, price:p.price,
+          type:"purchase", itemId:p.itemId, item:p.item, quantity:p.quantity, price:p.price,
           fees:0, marketFee:0, anonymousFee:0, anonymous:false,
           realizedProfit:0, averageCostAfter:current.averageCost, channel:p.abroad?"Abroad":"Market/Bazaar", area:p.area ?? null, source:"Torn activity log"
         });
@@ -2124,7 +2124,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         for (const item of items) {
           const name = inventoryItemName(item);
           const quantity = inventoryItemQuantity(item);
+          const id = inventoryItemId(item);
           if (name && quantity !== null) refreshedQuantities[name.toLowerCase()] = quantity;
+          if (id && quantity !== null) refreshedQuantities[String(id)] = quantity;
         }
         liveInventoryQuantities = refreshedQuantities;
         try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
@@ -2166,8 +2168,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   // and weighted-average cost remain intact for accounting and audit purposes.
   function applyLiveQuantitiesToLedger() {
     if (!liveInventoryQuantities) return;
+    const catalogueByName = new Map((inventoryCatalogue || []).map(item => [String(item.name || "").trim().toLowerCase(), Number(item.id)]));
     for (const [key, entry] of Object.entries(ledger.inventory || {})) {
-      const liveQty = Math.max(0, Number(liveInventoryQuantities[key] ?? 0));
+      const itemId = Number(entry.itemId) || catalogueByName.get(String(entry.item || key).trim().toLowerCase()) || 0;
+      const nameKey = String(entry.item || key).trim().toLowerCase();
+      const liveValue = liveInventoryQuantities[nameKey] ?? (itemId ? liveInventoryQuantities[String(itemId)] : undefined);
+      const liveQty = Math.max(0, Number(liveValue ?? 0));
       const priorCosted = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : Number(entry.quantity || 0);
       entry.quantity = liveQty;
       entry.costedQuantity = Math.min(liveQty, Math.max(0, priorCosted));
