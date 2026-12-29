@@ -105,7 +105,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section" id="top10DealSection">
   <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market and Bazaar listings. Only estimated net ROI of 25% or higher is shown.</div></div><div class="controls"><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div></div>
   <p class="small" id="top10ScanStatus" aria-live="polite">Loading Torn item catalogue…</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="top10DealRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="top10DealRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Estimates use Torn's item-market average price as the resale benchmark, less sale fees. Listings and prices can change; this is a shortlist, not a profit guarantee. Scan continues while this page is open.</div>
 </div>
 
@@ -118,7 +118,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><button class="btn" type="button" id="refreshScanner">Refresh market</button><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>City sell price</th><th>Better exit</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section" id="itemInsights">
@@ -336,6 +336,8 @@ function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yel
 function potential(d){return d.ref-d.offer}
 function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function cityShopSellPrice(item){const value=item?.value||{};const n=Number(value.sell_price??item?.sell_price);if(Number.isFinite(n)&&n>0)return n;const shops=Array.isArray(value.shops)?value.shops:[];const prices=shops.map(x=>Number(x?.sell_price??x?.sellPrice)).filter(x=>Number.isFinite(x)&&x>0);return prices.length?Math.max(...prices):0;}
+function cityExitComparison(reference,cityPrice){if(!(Number(cityPrice)>0))return "City price unavailable";return saleFees(Number(reference)).net>Number(cityPrice)?"Market pays more":"City pays more";}
 function dealMarkup(d,scanner=false){
   let s=signal(d),p=potential(d);
   let itemCell='<b class="'+s+'">'+scannerEscapeHtml(d.item)+'</b>';
@@ -354,7 +356,7 @@ function dealMarkup(d,scanner=false){
       ? '<a class="inventory-price-link bazaar '+bazaarSignal+'" href="'+d.bazaarUrl+'" target="_blank" rel="noopener noreferrer" title="Open this seller’s Bazaar listing">'+money(d.bazaarPrice)+'</a>'
       : '<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span>')+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>'
     : '—';
-  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td>':'')+
+  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td><td>'+(Number(d.citySellPrice)>0?money(d.citySellPrice):"—")+'</td><td>'+cityExitComparison(d.ref,d.citySellPrice)+'</td>':'')+
     (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td class="'+(p>=0?'green':'red')+'">'+money(p)+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
@@ -840,7 +842,7 @@ async function fetchLiveDeals() {
         }
       } catch (_) { /* Bazaar is optional; keep the Market result available. */ }
       if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
-      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,bazaarPrice,bazaarObservedAt,fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
+      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,bazaarPrice,bazaarObservedAt,citySellPrice:cityShopSellPrice(item),fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
     }));
     liveDeals = results.filter(Boolean);
     scannerMode = "live";
@@ -934,7 +936,9 @@ function bigMoneyRender() {
   if (!body) return;
   const ranked = top10Candidates.filter(d => d.buySource !== "Bazaar" || (bazaarFreshnessRank(d.bazaarObservedAt) < 2 && Date.now() - Number(d.checkedAt || 0) < BAZAAR_FRESH_MS)).map(d => {
     const netProfit = saleFees(d.resalePrice).net - d.buyPrice;
-    return {...d, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
+    const catalogueItem=scannerCatalogue.find(item=>Number(item.id)===Number(d.itemId));
+    const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem);
+    return {...d, citySellPrice:cityPrice, exit:cityExitComparison(d.resalePrice,cityPrice), netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
   }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT)
     .sort((a,b) => b.netProfit-a.netProfit || b.roi-a.roi).slice(0,10);
   body.innerHTML = ranked.length ? ranked.map(d => {
@@ -942,6 +946,7 @@ function bigMoneyRender() {
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     return '<tr><td><b>' + scannerEscapeHtml(d.item) + '</b></td><td>' + d.buySource +
       '</td><td>' + money(d.buyPrice) + '</td><td>' + money(d.resalePrice) +
+      '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + d.exit +
       '</td><td class="green">' + money(d.netProfit) + '</td><td class="green">' + pct(d.roi) +
       '</td><td><a class="inventory-price-link ' + (d.buySource === "Bazaar" ? "bazaar" : "market") +
       '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer">' + buyLabel +
@@ -962,6 +967,9 @@ function top10Render() {
   const body = document.getElementById("top10DealRows");
   if (!body) return;
   const ranked = top10Candidates.map(d => {
+    const catalogueItem=scannerCatalogue.find(item=>Number(item.id)===Number(d.itemId));
+    const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem);
+    const exit=cityExitComparison(d.resalePrice,cityPrice);
     const fees = saleFees(d.resalePrice);
     const netProfit = fees.net - d.buyPrice;
     return {...d, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
@@ -973,7 +981,7 @@ function top10Render() {
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     const safeName = scannerEscapeHtml(d.item);
     return '<tr><td><b>' + safeName + '</b></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
-      '</td><td>' + money(d.resalePrice) + '</td><td class="green">' + money(d.netProfit) +
+      '</td><td>' + money(d.resalePrice) + '</td><td>' + (cityPrice?money(cityPrice):'—') + '</td><td>' + exit + '</td><td class="green">' + money(d.netProfit) +
       '</td><td class="green">' + pct(d.roi) + '</td><td><a class="inventory-price-link ' +
       (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink +
       '" target="_blank" rel="noopener noreferrer">' + buyLabel + '</a> · <a class="inventory-price-link market" href="' +
@@ -1042,7 +1050,7 @@ async function top10CheckItem(item) {
   }
   const candidate = {
     item:item.name, itemId:Number(item.id), buySource:best.source,
-    buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl,
+    buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl, citySellPrice:cityShopSellPrice(item),
     checkedAt:Date.now(), bazaarObservedAt:best.source === "Bazaar" ? best.observedAt : null
   };
   const oldIndex = top10Candidates.findIndex(x => Number(x.itemId) === Number(item.id));
