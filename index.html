@@ -3757,13 +3757,19 @@ document.addEventListener('click',function(event){
     }catch(e){status.textContent=e.message||"Could not process session.";}finally{button.disabled=false;}
   });
   function renderBatches() {
-    const currentBatch=batches.find(b=>b.openingId===displaySessionId)||null;
+    const sessionBatches=batches.filter(b=>b.openingId===displaySessionId);
+    const currentBatch=sessionBatches[0]||null;
     const previewActive=!!(opening&&openingPreview);
-    const currentItems=previewActive?(openingPreview.items||[]):(currentBatch?.items||[]);
-    const currentPacks=previewActive?(Number(openingPreview.opened)||0):(currentBatch?.packs||0);
-    const currentSpend=previewActive?(Number(openingPreview.totalCost)||0):(currentBatch?.totalCost||0);
-    const currentCash=previewActive?(Number(openingPreview.money)||0):(currentBatch?.cashRecovered||0);
-    const currentNet=previewActive?Math.max(0,currentSpend-currentCash):(currentBatch?.netCost||0);
+    const currentItems=previewActive?(openingPreview.items||[]):sessionBatches.flatMap(b=>b.items||[]).reduce((acc,x)=>{
+      const id=Number(x.itemId);const prior=acc.find(v=>Number(v.itemId)===id);
+      if(prior){prior.quantity=(Number(prior.quantity)||0)+(Number(x.quantity)||0);prior.marketPrice=Number(x.marketPrice??x.marketValue)||Number(prior.marketPrice)||0;prior.marketValue=prior.marketPrice;prior.allocatedCost=(Number(prior.allocatedCost)||0)+(Number(x.allocatedCost)||0);}
+      else acc.push({...x});
+      return acc;
+    },[]);
+    const currentPacks=previewActive?(Number(openingPreview.opened)||0):sessionBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
+    const currentSpend=previewActive?(Number(openingPreview.totalCost)||0):sessionBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
+    const currentCash=previewActive?(Number(openingPreview.money)||0):sessionBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
+    const currentNet=previewActive?Math.max(0,currentSpend-currentCash):Math.max(0,currentSpend-currentCash);
     const itemValue=currentItems.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
     const averageUnitCost=currentPacks>0?currentSpend/currentPacks:0;
     const potentialRoi=currentNet>0?(itemValue-currentNet)/currentNet*100:null;
