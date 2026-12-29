@@ -1960,87 +1960,113 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const status = $("tornInventoryStatus");
     const button = $("refreshTornInventory");
     if (button) button.disabled = true;
-    status.textContent = "Loading your current Torn inventory by category…";
-    try {
-      // Torn API v2 requires one valid category per /user/inventory request;
-      // "All" is not a valid category. Build the category list from Torn's item catalogue.
-      await loadInventoryCatalogue();
-      // Torn's inventory endpoint accepts its own fixed category enum, not every
-      // descriptive type label in the torn/items catalogue.
-      const categories = [
-        "Alcohol", "Artifact", "Booster", "Candy", "Car", "Clothing",
-        "Collectible", "Defensive", "Drug", "Energy Drink", "Enhancer",
-        "Flower", "Jewelry", "Material", "Medical", "Melee", "Other",
-        "Plushie", "Primary", "Secondary", "Special", "Supply Pack",
-        "Temporary"
-      ];
-      if (!categories.length) throw new Error("Torn item categories could not be loaded.");
-      const allItems = new Map();
-      const failed = [];
-      let lastFetchedAt = null;
-      let consecutiveFailures = 0;
+    status.textContent = "Loading saved inventory…";
+    const categories = [
+      "Alcohol", "Artifact", "Booster", "Candy", "Car", "Clothing",
+      "Collectible", "Defensive", "Drug", "Energy Drink", "Enhancer",
+      "Flower", "Jewelry", "Material", "Medical", "Melee", "Other",
+      "Plushie", "Primary", "Secondary", "Special", "Supply Pack",
+      "Temporary"
+    ];
+    const savedCategories = {};
+    const mergeCategorySnapshots = () => {
+      const merged = new Map();
       for (const category of categories) {
-        const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
-          encodeURIComponent(category) + "&offset=0&limit=250";
-        status.textContent = "Loading Torn inventory: " + category + "…";
-        let response, payload;
-        try {
-          // Never leave the inventory screen waiting forever on a stalled upstream request.
-          response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
-          payload = await response.json();
-          if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
-          consecutiveFailures = 0;
-        } catch (requestError) {
-          failed.push(category + ": " + (requestError?.message || "request failed"));
-          consecutiveFailures++;
-          // Torn outages/rate limits commonly affect every category; stop early
-          // rather than making the user wait through the entire category list.
-          if (consecutiveFailures >= 3) {
-            failed.push((categories.length - failed.length - (categories.indexOf(category) + 1)) + " remaining categories skipped after repeated API failures");
-            break;
-          }
-          continue;
-        }
-        const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
-          : Array.isArray(payload?.inventory) ? payload.inventory
-          : Array.isArray(payload?.items) ? payload.items
-          : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
-          : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
-        // First total duplicate stacks within this category response.
-        // Then merge category responses using the larger total, not addition:
-        // Torn may return the same item in more than one category response,
-        // and adding those repeated snapshots inflates owned quantities.
-        const categoryItems = new Map();
-        for (const item of items) {
-          // Torn marks individually equipped inventory rows; never treat these as tradable stock.
+        for (const item of (savedCategories[category]?.items || [])) {
           if (item?.equipped === true || item?.is_equipped === true) continue;
           const id = inventoryItemId(item);
           const key = id ? String(id) : String(item?.name || "").toLowerCase();
           if (!key) continue;
           const amount = Number(item?.amount ?? item?.quantity ?? 0);
-          const current = categoryItems.get(key);
-          if (current) current.amount = Number(current.amount || 0) + amount;
-          else categoryItems.set(key, { ...item, amount });
+          const current = merged.get(key);
+          if (!current) merged.set(key, { ...item, amount });
+          else if (amount > Number(current.amount ?? current.quantity ?? 0)) merged.set(key, { ...current, ...item, amount });
         }
-        for (const [key, item] of categoryItems) {
-          const current = allItems.get(key);
-          if (!current) allItems.set(key, { ...item });
-          else {
-            const currentAmount = Number(current.amount ?? current.quantity ?? 0);
-            const categoryAmount = Number(item.amount ?? item.quantity ?? 0);
-            if (categoryAmount > currentAmount) {
-              allItems.set(key, { ...current, ...item, amount: categoryAmount });
-            }
+      }
+      return [...merged.values()];
+    };
+    try {
+      await loadInventoryCatalogue();
+      // Render the last durable database snapshot immediately; fresh Torn data
+      // replaces one category at a time as each request completes.
+      try {
+        const savedResponse = await fetch("https://torn-trading-hq-api.onrender.com/api/inventory-snapshot", {
+          cache: "no-store", signal: AbortSignal.timeout(10000)
+        });
+        if (savedResponse.ok) {
+          const savedPayload = await savedResponse.json();
+          Object.assign(savedCategories, savedPayload?.categories || {});
+          const savedItems = mergeCategorySnapshots();
+          if (savedItems.length) {
+            renderTornInventory(savedItems);
+            status.textContent = savedItems.length + " item type(s) restored from saved inventory. Refreshing Torn in the background…";
           }
         }
-        lastFetchedAt = payload?.fetchedAt || lastFetchedAt;
+      } catch (snapshotError) {
+        console.warn("Could not load saved inventory snapshot; fetching directly from Torn.", snapshotError);
       }
-      if (!allItems.size && failed.length) throw new Error("Torn rejected inventory categories: " + failed.slice(0, 3).join("; "));
-      const items = [...allItems.values()];
-      // Only replace the authoritative quantity snapshot when every category
-      // was read successfully. A partial response must never zero items from
-      // categories Torn temporarily failed to return.
-      if (!failed.length) {
+
+      const failed = [];
+      let lastFetchedAt = null;
+      let consecutiveFailures = 0;
+      for (let index = 0; index < categories.length; index++) {
+        const category = categories[index];
+        status.textContent = "Refreshing " + category + " (" + (index + 1) + "/" + categories.length + ")…";
+        try {
+          const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
+            encodeURIComponent(category) + "&offset=0&limit=250";
+          const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
+          consecutiveFailures = 0;
+          const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
+            : Array.isArray(payload?.inventory) ? payload.inventory
+            : Array.isArray(payload?.items) ? payload.items
+            : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
+            : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
+          const categoryItems = new Map();
+          for (const item of items) {
+            if (item?.equipped === true || item?.is_equipped === true) continue;
+            const id = inventoryItemId(item);
+            const key = id ? String(id) : String(item?.name || "").toLowerCase();
+            if (!key) continue;
+            const amount = Number(item?.amount ?? item?.quantity ?? 0);
+            const current = categoryItems.get(key);
+            if (current) current.amount = Number(current.amount || 0) + amount;
+            else categoryItems.set(key, { ...item, amount });
+          }
+          const cleanItems = [...categoryItems.values()];
+          const fetchedAt = payload?.fetchedAt || new Date().toISOString();
+          // Persist each category before moving on. A later timeout cannot erase it.
+          const saveResponse = await fetch("https://torn-trading-hq-api.onrender.com/api/inventory-snapshot", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ category, items: cleanItems, fetchedAt }),
+            signal: AbortSignal.timeout(12000)
+          });
+          if (!saveResponse.ok) {
+            const saveError = await saveResponse.json().catch(() => ({}));
+            throw new Error(saveError?.error || "Database save failed");
+          }
+          savedCategories[category] = { items: cleanItems, fetchedAt };
+          lastFetchedAt = fetchedAt;
+          const progressiveItems = mergeCategorySnapshots();
+          renderTornInventory(progressiveItems);
+          status.textContent = progressiveItems.length + " item type(s) saved so far · " + category + " complete (" + (index + 1) + "/" + categories.length + ").";
+        } catch (requestError) {
+          failed.push(category + ": " + (requestError?.message || "request failed"));
+          consecutiveFailures++;
+          if (consecutiveFailures >= 3) {
+            failed.push((categories.length - index - 1) + " remaining categories skipped after repeated failures");
+            break;
+          }
+        }
+      }
+
+      const items = mergeCategorySnapshots();
+      if (!items.length && failed.length) throw new Error("No saved or refreshed inventory was available. " + failed.slice(0, 3).join("; "));
+      const complete = failed.length === 0 && categories.every(category => Object.prototype.hasOwnProperty.call(savedCategories, category));
+      if (complete) {
         const refreshedQuantities = {};
         for (const item of items) {
           const name = inventoryItemName(item);
@@ -2051,17 +2077,16 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
         applyLiveQuantitiesToLedger();
         render();
+        tornInventoryLoadedAt = Date.now();
       }
       const count = renderTornInventory(items);
-      const zeroCostAdded = addZeroCostOpeningInventory(items);
-      tornInventoryLoadedAt = Date.now();
-      const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-      status.textContent = count + " item type(s) loaded from Torn with catalogue base values" + (zeroCostAdded ? " · Added " + zeroCostAdded + " untracked item type(s) with unknown acquisition cost" : "") + " · Last refreshed " + fetched + "." +
-        (failed.length ? " " + failed.length + " categories could not be read." : "");
+      addZeroCostOpeningInventory(items);
+      const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : "saved snapshot";
+      status.textContent = count + " item type(s) available from saved Torn inventory · " +
+        (complete ? "all " + categories.length + " categories refreshed" : "refresh incomplete; saved data retained") +
+        " · Last refreshed " + fetched + "." + (failed.length ? " " + failed.length + " categories need retrying." : "");
     } catch (error) {
-      status.textContent = "Could not load Torn inventory: " + (error.message || "Unknown error") + ". Your saved purchase/sale records have not been changed.";
-      // Keep the last successfully rendered inventory visible during a temporary API outage.
-      // A failed refresh must not make a previously loaded inventory look erased.
+      status.textContent = "Could not refresh Torn inventory: " + (error.message || "Unknown error") + ". Previously saved inventory and financial records were kept.";
     } finally {
       tornInventoryBusy = false;
       if (button) button.disabled = false;
