@@ -3126,6 +3126,9 @@ document.addEventListener('click',function(event){
       const pre=document.getElementById("playerTradeDetail");
       if(pre)pre.textContent=JSON.stringify(detail,null,2);
       else {const el=document.createElement("pre");el.id="playerTradeDetail";el.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1625;padding:12px;border-radius:8px;font-size:11px";el.textContent=JSON.stringify(detail,null,2);$("playerTradesStatus").after(el);}
+      let copyButton=document.getElementById("copyPlayerTradeDetail");
+      if(!copyButton){copyButton=document.createElement("button");copyButton.id="copyPlayerTradeDetail";copyButton.type="button";copyButton.className="btn";copyButton.textContent="Copy trade data";$("playerTradeDetail").before(copyButton);}
+      copyButton.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(detail,null,2));copyButton.textContent="Copied";}catch(_){copyButton.textContent="Copy unavailable";}};
     }catch(error){status.textContent="Could not load trade details: "+error.message;button.disabled=false;}
   });
   renderBatches();
