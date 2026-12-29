@@ -850,7 +850,7 @@ async function fetchLiveDeals() {
         }
       } catch (_) { /* Bazaar is optional; keep the Market result available. */ }
       if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
-      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,bazaarPrice,bazaarObservedAt,citySellPrice:cityShopSellPrice(item),fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
+      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,bazaarPrice,bazaarObservedAt,bazaarUrl,citySellPrice:cityShopSellPrice(details)||cityShopSellPrice(market?.item)||cityShopSellPrice(item),fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
     }));
     liveDeals = results.filter(Boolean);
     scannerMode = "live";
@@ -945,7 +945,7 @@ function bigMoneyRender() {
   const ranked = top10Candidates.filter(d => d.buySource !== "Bazaar" || (bazaarFreshnessRank(d.bazaarObservedAt) < 2 && Date.now() - Number(d.checkedAt || 0) < BAZAAR_FRESH_MS)).map(d => {
     const netProfit = saleFees(d.resalePrice).net - d.buyPrice;
     const catalogueItem=scannerCatalogue.find(item=>Number(item.id)===Number(d.itemId));
-    const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem);
+    const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem)||cityShopSellPrice(d.itemData);
     return {...d, citySellPrice:cityPrice, exit:cityExitComparison(d.resalePrice,cityPrice), netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
   }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT)
     .sort((a,b) => b.netProfit-a.netProfit || b.roi-a.roi).slice(0,10);
@@ -1058,7 +1058,7 @@ async function top10CheckItem(item) {
   }
   const candidate = {
     item:item.name, itemId:Number(item.id), buySource:best.source,
-    buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl, citySellPrice:cityShopSellPrice(item),
+    buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl, citySellPrice:cityShopSellPrice(details)||cityShopSellPrice(market?.item)||cityShopSellPrice(item),
     checkedAt:Date.now(), bazaarObservedAt:best.source === "Bazaar" ? best.observedAt : null
   };
   const oldIndex = top10Candidates.findIndex(x => Number(x.itemId) === Number(item.id));
