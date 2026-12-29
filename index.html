@@ -1868,13 +1868,29 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const anonymousFee = !sale.abroad && sale.anonymous && gross > 1000000 ? gross * 0.10 : 0;
         ledger.transactions.push({
           id:"torn-sale-" + sale.sourceLogId, sourceLogId:sale.sourceLogId, date:sale.date,
-          type:"sale", item:sale.item, quantity:sale.quantity, price:sale.price,
+          type:"sale", item:sale.item, itemId:sale.itemId, quantity:sale.quantity, price:sale.price,
           fees:marketFee + anonymousFee, marketFee, anonymousFee, anonymous:sale.anonymous, channel:sale.abroad?"Abroad":"Market/Bazaar", area:sale.area ?? null,
           source:"Torn activity log"
         });
         imported.push(sale.sourceLogId);
       }
       if (imported.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
+      // Sync all imported Torn sales so earlier local records are included too.
+      const actualSales = ledger.transactions.filter(tx => tx.type === "sale" && tx.source === "Torn activity log" && tx.sourceLogId);
+      const syncRows = actualSales.map(tx => {
+        const matched = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(tx.item).toLowerCase());
+        return {
+          saleId:String(tx.sourceLogId), itemId:Number(tx.itemId || matched?.id),
+          quantity:Number(tx.quantity), unitPrice:Number(tx.price), date:tx.date,
+          channel:tx.channel, anonymous:tx.anonymous === true
+        };
+      }).filter(row => Number.isSafeInteger(row.itemId) && row.itemId > 0);
+      if (syncRows.length) {
+        const syncResponse = await fetch("https://torn-trading-hq-api.onrender.com/api/sales-history", {
+          method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({sales:syncRows})
+        });
+        if (!syncResponse.ok) throw new Error("Sales were saved locally, but actual sale prices could not be synced to the database.");
+      }
       render();
       status.textContent = imported.length
         ? "Imported " + imported.length + " sale line(s) from Torn logs. " + "" + "Re-importing will not duplicate imported sales."
