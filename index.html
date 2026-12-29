@@ -1922,6 +1922,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     return ledger.transactions.slice();
   };
   window.getTradingLedgerTransactions = () => ledger.transactions.slice();
+  window.getTradingLedgerInventory = () => JSON.parse(JSON.stringify(ledger.inventory || {}));
+  window.getTradingCurrentMarketPrice = (item, itemId) => Number(inventoryLivePrices.get(String(itemId))?.marketPrice) || activeMarketPrice(item) || 0;
   const originalRenderDeals = window.renderDeals;
   window.renderDeals = function () {
     if (typeof originalRenderDeals === "function") originalRenderDeals();
@@ -2043,10 +2045,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!Number.isSafeInteger(itemId) || itemId <= 0) return '<div class="session-product"><div class="session-product-name">'+scannerEscapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining</div><div class="small">Torn item link unavailable</div></div>';
       const marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(itemId);
       const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
-      const ledgerEntry = ledger.inventory?.[item.name.toLowerCase()];
+      const ledgerInventory = typeof window.getTradingLedgerInventory === "function" ? window.getTradingLedgerInventory() : {};
+      const ledgerEntry = ledgerInventory?.[item.name.toLowerCase()];
       const averagePurchase = Number(ledgerEntry?.averageCost) || 0;
-      const livePrice = inventoryLivePrices.get(String(itemId));
-      const currentMarket = Number(livePrice?.marketPrice) || activeMarketPrice(item.name) || 0;
+      const currentMarket = typeof window.getTradingCurrentMarketPrice === "function" ? window.getTradingCurrentMarketPrice(item.name, itemId) : 0;
       // Suggested ask targets 25% ROI after the mandatory 5% market sale fee.
       const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0;
       const priceLine = '<div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+ (averagePurchase > 0 ? fmt(averagePurchase) : '$0 · found/free') +'</b></div><div><span class="small">Recommended list</span><b class="recommended-price">'+(recommendedList > 0 ? fmt(recommendedList) : '—')+'</b></div><div><span class="small">Current market</span><b class="market-price">'+(currentMarket > 0 ? fmt(currentMarket) : 'Unavailable')+'</b></div></div>';
@@ -2083,6 +2085,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
   $("startTradingSession").addEventListener("click", async () => {
     const previous = active();
+    $("sessionClock").textContent = "Starting a fresh session…";
     const startedAt = Date.now();
     if (previous) {
       previous.endedAt = startedAt;
@@ -2104,10 +2107,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }
     if (timer) { clearInterval(timer); timer = null; }
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
-    render();
-    clockTimer = setInterval(render,1000);
+    try { render(); } catch (error) { $("sessionClock").textContent = "Session started, but the display encountered an error: " + error.message; console.error("Trading session render failed", error); }
+    clockTimer = setInterval(() => { try { render(); } catch (error) { console.error("Trading session clock render failed", error); } },1000);
     await sync();
     timer = setInterval(sync,30000);
+    $("sessionClock").scrollIntoView({behavior:"smooth",block:"center"});
   });
   $("pauseTradingSession").addEventListener("click", async () => {
     const current = active();
