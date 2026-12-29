@@ -1337,17 +1337,20 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const sales = [];
-      let skipped = 0, insufficient = 0;
+      let skipped = 0;
       for (const entry of entries) {
         const typeId = Number(entry?.details?.id ?? entry?.log);
-        if (![1113, 1226].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
+        const title = String(entry?.details?.title ?? entry?.title ?? "").toLowerCase();
+        const isSale = [1113, 1226].includes(typeId) ||
+          ((title.includes("item market") || title.includes("bazaar")) && /sell|sold/.test(title));
+        if (!isSale || !entry?.data || !entry?.id) { skipped++; continue; }
         const lines = Array.isArray(entry.data.items) ? entry.data.items : [];
         if (!lines.length) { skipped++; continue; }
         const each = Number(entry.data.cost_each);
         const total = Number(entry.data.cost_total);
         const anonymous = Boolean(entry.data.anonymous || entry.data.is_anonymous || Number(entry.data.anonymous_fee) > 0);
         for (let i = 0; i < lines.length; i++) {
-          const line = lines[i], itemId = Number(line?.id), qty = Number(line?.qty ?? 1);
+          const line = lines[i], itemId = Number(line?.id ?? line?.item_id), qty = Number(line?.qty ?? line?.quantity ?? 1);
           const sourceLogId = String(entry.id) + ":" + i;
           if (known.has(sourceLogId)) continue;
           const price = Number.isFinite(each) && each > 0 ? each :
@@ -1361,27 +1364,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       sales.sort((a,b) => new Date(a.date) - new Date(b.date));
       const imported = [];
       for (const sale of sales) {
-        const key = sale.item.toLowerCase();
-        const current = ledger.inventory[key];
-        if (!current || current.quantity < sale.quantity) { insufficient++; continue; }
         const gross = sale.quantity * sale.price;
         const marketFee = gross * 0.05;
         const anonymousFee = sale.anonymous ? gross * 0.10 : 0;
-        const fees = marketFee + anonymousFee;
-        const costBasis = sale.quantity * current.averageCost;
-        const realizedProfit = gross - fees - costBasis;
-        current.quantity -= sale.quantity;
-        if (current.quantity === 0) {
-          current.averageCost = 0;
-          delete ledger.inventory[key];
-        } else {
-          ledger.inventory[key] = current;
-        }
         ledger.transactions.push({
           id:"torn-sale-" + sale.sourceLogId, sourceLogId:sale.sourceLogId, date:sale.date,
           type:"sale", item:sale.item, quantity:sale.quantity, price:sale.price,
-          fees, marketFee, anonymousFee, anonymous:sale.anonymous,
-          realizedProfit, averageCostAfter:current.quantity > 0 ? current.averageCost : 0,
+          fees:marketFee + anonymousFee, marketFee, anonymousFee, anonymous:sale.anonymous,
           source:"Torn activity log"
         });
         imported.push(sale.sourceLogId);
@@ -1390,7 +1379,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       render();
       status.textContent = imported.length
         ? "Imported " + imported.length + " sale line(s) from Torn logs. " + (insufficient ? insufficient + " sale(s) skipped because the ledger did not contain enough stock. " : "") + "Re-importing will not duplicate imported sales."
-        : "Torn sale logs checked. No new sales could be imported." + (insufficient ? " " + insufficient + " sale(s) skipped because the ledger did not contain enough stock." : "") + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
+        : "Torn sale logs checked. No new sales found." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
     } catch (error) {
       status.textContent = "Could not import Torn sales: " + (error.message || "Unknown error") + ". Your saved ledger was not changed.";
     } finally { if (button) button.disabled = false; }
@@ -1427,7 +1416,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         tx.realizedProfit = 0;
         rebuilt[key] = current;
       } else if (tx.type === "sale" && Number.isFinite(price) && price > 0) {
-        if (qty > current.quantity) continue;
+        // Keep every completed Torn sale, even when the stock predates tracking
+        // or came from crimes/trades. Uncovered units become unknown-cost stock.
+        if (qty > current.quantity) {
+          const untrackedOpening = qty - current.quantity;
+          current.quantity += untrackedOpening;
+          current.unknownCostQuantity += untrackedOpening;
+        }
         const knownSold = Math.min(qty, current.costedQuantity);
         const unknownSold = qty - knownSold;
         const gross = qty * price;
