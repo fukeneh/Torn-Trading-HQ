@@ -1725,10 +1725,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const projected = saleFees(recommended * qty).net - gross;
         return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
       }
-      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(profit) : "—") + '</td><td>' + (() => {
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" && trackedSale(tx).units > 0 ? fmt(trackedSale(tx).profit) : "—") + '</td><td>' + (() => {
         const basis = Number(tx.knownCostBasis);
-        return Number(tx.unknownCostSold || 0) > 0 ? "Unknown cost" : tx.knownCostBasis != null && Number.isFinite(basis) && basis > 0
-          ? pct(profit / basis * 100) : "—";
+        const tracked = trackedSale(tx);
+        return tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—";
       })() + '</td></tr>';
     }).join("");
     if (purchaseView) $("dashboardDetailEmpty").textContent = rows.length ? "Recommended prices target 25% net ROI after sale fees, using the current anonymous-fee setting. Estimates are not guaranteed market prices." : "No purchases recorded today.";
@@ -1739,6 +1739,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     renderDashboardDetails();
   }));
   $("dashboardDetailsClose").addEventListener("click", () => { dashboardDetailType = null; renderDashboardDetails(); });
+  // Allocate proceeds and fees proportionally to units with a tracked cost.
+  function trackedSale(tx) {
+    const q=Number(tx.quantity), p=Number(tx.price), basis=Number(tx.knownCostBasis);
+    if (!(q>0) || !Number.isFinite(p) || tx.knownCostBasis==null || !Number.isFinite(basis) || basis<=0) return {cost:0,profit:0,units:0};
+    const units=Math.max(0,q-Number(tx.unknownCostSold||0));
+    const net=(q*p-Number(tx.fees||0))*units/q;
+    return {cost:basis,profit:net-basis,units};
+  }
   function renderDashboardDaily() {
     renderDashboardDetails();
     const now = new Date();
@@ -1752,9 +1760,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (tx.type === "purchase") { spend += qty * price; bought += qty; }
       if (tx.type === "sale") {
         const gross = qty * price, fee = Number(tx.fees || 0);
-        const basis = Number(tx.knownCostBasis || 0);
-        sales += gross; sold += qty; fees += fee; cost += basis;
-        profit += gross - fee - basis;
+        const tracked = trackedSale(tx);
+        sales += gross; sold += qty; fees += fee; cost += tracked.cost;
+        profit += tracked.profit;
         assumed += Number(tx.unknownCostSold || 0);
       }
     }
@@ -1765,8 +1773,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
-    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + " units at assumed $0 cost" : "");
-    $("dailyRoi").textContent = assumed ? "Unknown cost" : cost > 0 ? pct(profit / cost * 100) : "—";
+    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + " units excluded from profit/ROI" : "");
+    $("dailyRoi").textContent = cost > 0 ? pct(profit / cost * 100) : "—";
   }
   function renderDailyHistory() {
     renderDashboardDaily();
@@ -1819,19 +1827,20 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if(age>=0 && age<86400000) g.d24+=q;
       if(age>=0 && age<604800000) g.d7+=q;
       if(tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis))) {
-        g.cost+=Number(tx.knownCostBasis);
-        g.profit+=q*p-Number(tx.fees||0)-Number(tx.knownCostBasis);
+        const tracked=trackedSale(tx);
+        g.cost+=tracked.cost;
+        g.profit+=tracked.profit;
         g.unknown+=Number(tx.unknownCostSold||0);
       } else {g.unpriced+=q;}
     }
     for(const entry of Object.values(ledger.inventory)) if(Number(entry.quantity)>0) group(entry.item);
     const total={spend:0,gross:0,fees:0,cost:0,profit:0,unknown:0,unpriced:0};
     for(const g of groups.values()) for(const k of Object.keys(total)) total[k]+=g[k];
-    const roi=(p,c,unknown=0)=>unknown ? "Unknown cost" : c>0?pct(p/c*100):"—";
+    const roi=(p,c,unknown=0)=>c>0?pct(p/c*100):"—";
     const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
     $("tradeTotals").innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees));
     const note=$("tradePerformanceNote");
-    if(note) note.textContent=total.unknown||total.unpriced?"Some sales have unknown acquisition costs. Profit assumes $0 for those units; ROI is withheld until costs are known.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+    if(note) note.textContent=total.unknown||total.unpriced?"Sales with unknown acquisition costs are excluded from profit and ROI; gross sales and fees still include all sales.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
     const recentGroups=[...groups.entries()].filter(([,g])=>g.moved24);
     $("tradePerformanceRows").innerHTML=recentGroups.length ? recentGroups.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
       const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
@@ -1870,7 +1879,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       return '<tr><td>' + image + '<b>' + escapeHtml(entry.item) + '</b></td><td>' + entry.quantity.toLocaleString() + '</td><td>' + unknownQty.toLocaleString() + '</td><td>' + (costedQty ? fmt(entry.averageCost) : '$0 (assumed)') + '</td><td>' + fmt(itemCost) + '</td><td>' + (market ? fmt(estimatedMarketValue) : "—") + '</td><td class="' + (estimate >= 0 ? "green" : "red") + '">' + (market ? fmt(estimate) : "—") + '</td></tr>';
     }).join("") + '</tbody></table></div></details>').join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
-    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) ? Number(tx.realizedProfit) : 0), 0);
+    const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? trackedSale(tx).profit : 0), 0);
     $("invUnits").textContent = units.toLocaleString();
     $("invCost").textContent = fmt(cost);
     $("invRealized").textContent = fmt(realized);
@@ -1878,8 +1887,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const costedSales = ledger.transactions.filter(tx => tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) && Number(tx.knownCostBasis) >= 0);
     const hasUnknownSoldCost = ledger.transactions.some(tx => tx.type === "sale" && (Number(tx.unknownCostSold || 0) > 0 || tx.knownCostBasis == null || tx.realizedProfit == null));
     const soldCost = costedSales.reduce((sum, tx) => sum + Number(tx.knownCostBasis), 0);
-    const soldProfit = costedSales.reduce((sum, tx) => sum + Number(tx.realizedProfit), 0);
-    $("invRealizedRoi").textContent = hasUnknownSoldCost ? "Unknown cost" : soldCost > 0 ? pct(soldProfit / soldCost * 100) : "—";
+    const soldProfit = costedSales.reduce((sum, tx) => sum + trackedSale(tx).profit, 0);
+    $("invRealizedRoi").textContent = soldCost > 0 ? pct(soldProfit / soldCost * 100) : "—";
     $("invRealizedRoi").className = soldCost > 0 ? (soldProfit >= 0 ? "green" : "red") : "";
     $("invPotential").textContent = fmt(potential);
     $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
@@ -2022,9 +2031,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       a.sold += qty; a.grossSales += gross; a.netSales += gross-(Number(tx.fees)||0); a.fees += Number(tx.fees)||0;
       if (Number(tx.unknownCostSold || 0) > 0) a.unknown += Number(tx.unknownCostSold);
       if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null) {
-        a.profit += Number(tx.realizedProfit); a.cost += Number(tx.knownCostBasis);
+        const tracked=trackedSale(tx); a.profit += tracked.profit; a.cost += tracked.cost;
       } else if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit))) {
-        a.profit += Number(tx.realizedProfit);
+        a.unknown += Number(tx.quantity)||0;
       } else a.unknown++;
     }
     return a;
@@ -2056,7 +2065,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionSoldUnits").textContent = t.sold.toLocaleString() + " items sold · fees " + fmt(t.fees);
     $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
-    $("sessionRoi").textContent = t.unknown ? "Unknown cost" : t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
+    $("sessionRoi").textContent = t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
     if (shown) {
       const elapsedMs = Math.max(0, (current ? (isPaused ? Number(shown.pausedAt) : Date.now()) : Number(shown.endedAt)) - Number(shown.startedAt) - (shown.pausedMs || 0));
       const elapsedSeconds = Math.floor(elapsedMs / 1000);
