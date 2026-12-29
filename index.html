@@ -3694,8 +3694,10 @@ document.addEventListener('click',function(event){
         $("openingLogStatus").textContent="Could not save the continued session. Your completed session is unchanged.";
       }
       showOpening();
-      $("openingLogStatus").textContent="Session continued. Your previous batch is preserved; Fetch will collect only new pack activity from this point onward.";
-      $("openingLogResults").innerHTML="<h3>Continuing from previous session</h3><p>Previous batch: "+(choice.batch.packs||0)+" packs opened · "+(choice.batch.items||[]).map(x=>esc(x.name)+" × "+x.quantity).join(", ")+"</p><p>New activity will be recorded separately so nothing is counted twice.</p>";
+      if(opening){
+        $("openingLogStatus").textContent="Session continued. Your previous batch is preserved; Fetch will collect only new pack activity from this point onward.";
+        $("openingLogResults").innerHTML="<h3>Continuing from previous session</h3><p>Previous batch: "+(choice.batch.packs||0)+" packs opened · "+(choice.batch.items||[]).map(x=>esc(x.name)+" × "+x.quantity).join(", ")+"</p><p>New activity will be recorded separately so nothing is counted twice.</p>";
+      }
     }
     $("retrievedSessionPanel").hidden=true;renderBatches();
   });
