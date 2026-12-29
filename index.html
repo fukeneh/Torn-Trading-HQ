@@ -58,7 +58,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px);text-align:right">Checking Torn…</div></div>
-<div class="row"><h2>Today's trading summary (TCT)</h2><span class="small" id="dashboardDay"></span></div>
+<div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
@@ -117,12 +117,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 </section>
 <section id="scanner" class="tab">
-<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
+<div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><button class="btn" type="button" id="refreshScanner">Refresh market</button><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
 <div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section" id="itemInsights">
-  <h2>Item profitability leaderboard</h2>
+  <div class="row"><h2>Item profitability leaderboard</h2><button class="btn" type="button" id="refreshTradingInsights">Refresh insights</button></div>
   <p class="small">All recorded sales, ranked by realized trading profit. Found-item proceeds are shown separately and excluded from ROI.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Realized profit</th><th>Found-item profit</th><th>ROI</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody id="itemLeaderboardRows"></tbody></table></div>
   <div class="small" id="itemLeaderboardEmpty">No completed sales recorded yet.</div>
@@ -134,7 +134,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="small" id="inventoryAgeEmpty">No inventory currently held.</div>
 </div>
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
-<div class="section" id="periodPerformance"><div class="row"><h2>Resettable trading performance</h2><button class="btn" type="button" id="resetPerformance">Reset period</button></div><p class="small" id="periodSince">Loading reporting period…</p><div class="formgrid" id="periodTotals"></div><p class="small">Totals since the last reset. Inventory and historical records are preserved.</p><p class="small" id="periodNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody id="periodRows"></tbody></table></div></div>
+<div class="section" id="periodPerformance"><div class="row"><h2>Resettable trading performance</h2><div class="controls"><button class="btn" type="button" id="refreshPerformance">Refresh data</button><button class="btn" type="button" id="resetPerformance">Reset period</button></div></div><p class="small" id="periodSince">Loading reporting period…</p><div class="formgrid" id="periodTotals"></div><p class="small">Totals since the last reset. Inventory and historical records are preserved.</p><p class="small" id="periodNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody id="periodRows"></tbody></table></div></div>
 </section>
 <section id="session" class="tab">
 <div class="section">
@@ -167,7 +167,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="supply-packs" class="tab">
   <div class="section">
-    <h2>Supply Pack Opening Batches</h2>
+    <div class="row"><h2>Supply Pack Opening Batches</h2><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
     <p class="small">Record each opening session as one batch. Cash recovered reduces the batch's cost before the remaining cost is allocated across the items received by relative market value. Item costs feed into your shared weighted-average inventory, daily ROI and profit.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyPacksOpened">0</div></div>
@@ -1081,6 +1081,11 @@ async function startTop10Scanner() {
   }
 }
 
+document.getElementById("refreshScanner")?.addEventListener("click", async function () {
+  this.disabled = true; this.textContent = "Refreshing…";
+  try { await fetchLiveDeals(); await startTop10Scanner(); }
+  finally { this.disabled = false; this.textContent = "Refresh market"; }
+});
 document.addEventListener("DOMContentLoaded", fetchLiveDeals);
 document.addEventListener("DOMContentLoaded", startTop10Scanner);
 
@@ -2086,6 +2091,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
   let performanceSince = null;
   let performanceReady = false;
+  window.refreshPerformancePeriod = loadPerformancePeriod;
   async function loadPerformancePeriod() {
     try {
       const r = await fetch(TORN_API_BASE + "/api/performance-period");
@@ -2453,12 +2459,30 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   removeManualLedgerEntries();
   refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
   window.renderInventoryLedger = render;
+  $("refreshDashboard").addEventListener("click", async function () {
+    this.disabled = true; this.textContent = "Refreshing…";
+    try { await window.refreshTradingDashboard(); }
+    catch (error) { $("dashboardCashUpdated").textContent = "Refresh incomplete: " + (error?.message || String(error)); }
+    finally { this.disabled = false; this.textContent = "Refresh dashboard"; }
+  });
+  $("refreshTradingInsights").addEventListener("click", () => { render(); void loadPerformancePeriod(); });
+  $("refreshPerformance").addEventListener("click", async function () {
+    this.disabled = true; this.textContent = "Refreshing…";
+    try { await loadPerformancePeriod(); renderTradePerformance(true); }
+    finally { this.disabled = false; this.textContent = "Refresh data"; }
+  });
   window.refreshSessionActivity = async function () {
     await loadInventoryCatalogue();
     await importTornPurchases();
     await importTornSales();
     render();
     return ledger.transactions.slice();
+  };
+  window.refreshTradingDashboard = async function () {
+    await window.refreshSessionActivity();
+    if (typeof window.refreshTornCash === "function") await window.refreshTornCash();
+    if (typeof fetchLiveDeals === "function") await fetchLiveDeals();
+    if (typeof startTop10Scanner === "function") await startTop10Scanner();
   };
   window.addExternalLedgerTransactions = function (incoming) {
     if (!Array.isArray(incoming) || !incoming.length) return {added:0,error:"No valid transactions were supplied."};
@@ -3065,6 +3089,11 @@ document.addEventListener('click',function(event){
     }).join("");
     $("supplyBatchEmpty").style.display=batches.length?"none":"block";
   }
+  $("refreshSupplyBatches").addEventListener("click",()=>{
+    try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
+    renderBatches();
+    $("supplyPackStatus").textContent="Summary refreshed from saved batches. No records were changed.";
+  });
   $("saveSupplyBatch").addEventListener("click",()=>{
     const packs=Number($("supplyPackCount").value), totalCost=Number($("supplyPackTotalCost").value), cashRecovered=Number($("supplyCashBack").value);
     const lines=$("supplyPackItems").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
