@@ -112,7 +112,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section" id="bigMoneyDealSection">
   <div class="row"><div><h2>Big Money Deal Finder</h2><div class="small">Live Market and Bazaar offers with more than $100,000 estimated net profit per item, after sale fees. No minimum ROI.</div></div><span class="pill yellow" id="bigMoneyBadge">SCANNING</span></div>
   <p class="small" id="bigMoneyStatus" aria-live="polite">Waiting for live market data…</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="bigMoneyRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="bigMoneyRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Ranked by estimated profit per item, highest first. Uses the same live scan and fee settings as Top 10 Best Deals. Prices may change before purchase or sale.</div>
 </div>
 </section>
@@ -336,7 +336,15 @@ function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yel
 function potential(d){return d.ref-d.offer}
 function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
-function cityShopSellPrice(item){const value=item?.value||{};const n=Number(value.sell_price??item?.sell_price);if(Number.isFinite(n)&&n>0)return n;const shops=Array.isArray(value.shops)?value.shops:[];const prices=shops.map(x=>Number(x?.sell_price??x?.sellPrice)).filter(x=>Number.isFinite(x)&&x>0);return prices.length?Math.max(...prices):0;}
+function cityShopSellPrice(item){
+  const value=item?.value&&typeof item.value==="object"?item.value:{};
+  const direct=[value.sell_price,value.sellPrice,item?.sell_price,item?.sellPrice,value.city_sell_price,item?.city_sell_price].map(Number).find(n=>Number.isFinite(n)&&n>0);
+  if(direct)return direct;
+  const raw=value.shops??item?.shops??[];
+  const shops=Array.isArray(raw)?raw:Object.values(raw||{});
+  const prices=shops.map(shop=>Number(shop?.sell_price??shop?.sellPrice??shop?.sell??0)).filter(n=>Number.isFinite(n)&&n>0);
+  return prices.length?Math.max(...prices):0;
+}
 function cityExitComparison(reference,cityPrice){if(!(Number(cityPrice)>0))return "City price unavailable";return saleFees(Number(reference)).net>Number(cityPrice)?"Market pays more":"City pays more";}
 function dealMarkup(d,scanner=false){
   let s=signal(d),p=potential(d);
@@ -872,7 +880,7 @@ function renderDeals() {
   const deals = activeDeals();
   const filtered = deals.filter(d => d.item.toLowerCase().includes(q) && (f === "all" || signal(d) === f));
   document.getElementById("dealRows").innerHTML = filtered.map(d => dealMarkup(d, true)).join("") ||
-    '<tr><td colspan="8" class="empty">No matching items with usable live listings.</td></tr>';
+    '<tr><td colspan="10" class="empty">No matching items with usable live listings.</td></tr>';
   document.getElementById("topDeals").innerHTML = [...deals].sort((a,b) => potential(b)-potential(a)).slice(0,4).map(d => dealMarkup(d)).join("");
   document.getElementById("metricDeals").textContent = deals.filter(d => signal(d) === "green").length;
 }
@@ -980,7 +988,7 @@ function top10Render() {
     const buyLink = d.buySource === "Bazaar" ? d.buyUrl : d.marketUrl;
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     const safeName = scannerEscapeHtml(d.item);
-    return '<tr><td><b>' + safeName + '</b></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
+    return '<tr><td><a class="inventory-price-link ' + (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer" title="Open this exact deal: ' + buyLabel + '">' + safeName + '</a></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
       '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + d.exit + '</td><td class="green">' + money(d.netProfit) +
       '</td><td class="green">' + pct(d.roi) + '</td><td><a class="inventory-price-link ' +
       (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink +
