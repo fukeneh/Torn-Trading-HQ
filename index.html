@@ -2259,6 +2259,16 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       ledgerById.set(id, ledger.inventory[canonicalKey] || entry);
     }
 
+    // The Torn inventory snapshot is authoritative, including zero stock.
+    // Historical transactions remain in the ledger; stale holdings do not.
+    for (const [id, entry] of ledgerById) {
+      if (!liveItems.has(id)) {
+        entry.quantity = 0;
+        entry.costedQuantity = 0;
+        entry.unknownCostQuantity = 0;
+        entry.averageCost = 0;
+      }
+    }
     for (const [id, live] of liveItems) {
       let entry = ledgerById.get(id);
       if (!entry) {
@@ -2811,6 +2821,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const resetSpendingButton = $("resetSpendingPeriod");
   if (resetSpendingButton) resetSpendingButton.addEventListener("click", window.resetSpendingPeriod);
   function render() {
+    // Always display holdings from the same completed Torn inventory snapshot.
+    applyLiveQuantitiesToLedger();
     renderSpendBreakdown();
     renderTradingInsights();
     renderTradePerformance();
