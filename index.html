@@ -268,7 +268,11 @@ function dealMarkup(d,scanner=false){
       '<img src="https://www.torn.com/images/items/'+encodeURIComponent(d.itemId)+'/large.png" alt="'+scannerEscapeHtml(d.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(d.itemId)+'.png\'}else{this.style.display=\'none\'}">'+
       '</a><b class="'+s+'">'+scannerEscapeHtml(d.item)+'</b></span>';
   }
-  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+(d.bazaarPrice>0?money(d.bazaarPrice)+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>':'—')+'</td>':'')+
+  const bazaarSignal = Number(d.bazaarPrice) > 0 && Number(d.ref) > 0
+    ? ((d.ref - Number(d.bazaarPrice)) / d.ref * 100 >= 5 ? "green"
+      : (d.ref - Number(d.bazaarPrice)) / d.ref * 100 >= 1 ? "yellow" : "red")
+    : "";
+  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+(d.bazaarPrice>0?'<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span><br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>':'—')+'</td>':'')+
     (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td>'+money(p)+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
