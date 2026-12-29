@@ -216,6 +216,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <div class="section">
     <h2>Record an opening batch</h2>
+<p class="small">Start before opening packs in Torn. Capture the tracked average cost, then enter the results below.</p>
+<div class="field"><label for="openingSource">Inventory item to open</label><select id="openingSource"><option value="">Select an inventory item</option></select></div>
+<div class="field"><label for="openingCount">Quantity to open</label><input id="openingCount" type="number" min="1" step="1"></div>
+<button class="btn primary" type="button" id="startOpening">Start opening session</button>
+<button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button>
+<p id="openingStatus" class="small" aria-live="polite"></p>
     <div class="formgrid">
       <div class="field"><label for="supplyPackCount">Number of packs opened</label><input id="supplyPackCount" type="number" min="1" step="1" placeholder="e.g. 10"></div>
       <div class="field"><label for="supplyPackTotalCost">Total cost of those packs ($)</label><input id="supplyPackTotalCost" type="number" min="0" step="1" placeholder="Total amount spent"></div>
@@ -2003,6 +2009,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         tx.averageCostAfter = current.averageCost;
         tx.realizedProfit = 0;
         rebuilt[key] = current;
+      } else if (tx.type === "consume" && tx.source === "Supply pack opening") {
+        const known = Math.min(qty, current.costedQuantity);
+        const unknown = Math.min(qty-known, current.unknownCostQuantity);
+        current.costedQuantity -= known;
+        current.unknownCostQuantity -= unknown;
+        current.quantity -= known+unknown;
+        if (!current.costedQuantity) current.averageCost=0;
+        if (current.quantity) rebuilt[key]=current; else delete rebuilt[key];
       } else if (tx.type === "sale" && Number.isFinite(price) && price > 0) {
         // Keep every completed Torn sale, even when the stock predates tracking
         // or came from crimes/trades. Uncovered units become unknown-cost stock.
@@ -2953,7 +2967,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (!Array.isArray(incoming) || !incoming.length) return {added:0,error:"No valid transactions were supplied."};
     const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
     const accepted = incoming.filter(tx => tx && tx.sourceLogId && ["Torn player trade","Supply pack opening"].includes(tx.source) &&
-      tx.type === "purchase" && String(tx.item || "").trim() && Number.isSafeInteger(Number(tx.quantity)) && Number(tx.quantity) > 0 &&
+      (tx.type === "purchase" || (tx.type === "consume" && tx.source === "Supply pack opening")) && String(tx.item || "").trim() && Number.isSafeInteger(Number(tx.quantity)) && Number(tx.quantity) > 0 &&
       Number.isFinite(Number(tx.price)) && Number(tx.price) >= 0 && !known.has(String(tx.sourceLogId)));
     if (!accepted.length) return {added:0,error:"No new valid transactions to add."};
     ledger.transactions.push(...accepted);
@@ -3581,6 +3595,41 @@ document.addEventListener('click',function(event){
   let playerTrades = [];
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); return true; } catch (_) { return false; } }
+
+  const OPEN_KEY="tornTradingHQ.activeOpening.v1";
+  let opening=null;
+  try { opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null"); } catch (_) {}
+  function openingChoices(){
+    if(opening)return;
+    const select=$("openingSource"), selected=select.value;
+    const entries=Object.values(window.getTradingLedgerInventory?.()||{}).filter(x=>Number(x.quantity)>0 && Number(x.costedQuantity)>0).sort((a,b)=>a.item.localeCompare(b.item));
+    select.innerHTML='<option value="">Select an inventory item</option>'+entries.map(x=>'<option value="'+esc(x.item)+'">'+esc(x.item)+' — '+x.quantity+' owned, '+cash(x.averageCost)+' avg</option>').join("");
+    select.value=selected;
+  }
+  function showOpening(){
+    $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening;
+    $("openingSource").disabled=!!opening; $("openingCount").disabled=!!opening;
+    $("supplyPackCount").readOnly=!!opening; $("supplyPackTotalCost").readOnly=!!opening;
+    if(opening){
+      $("openingSource").innerHTML='<option></option>'; $("openingSource").options[0].textContent=opening.item; $("openingSource").selectedIndex=0;
+      $("openingCount").value=opening.quantity;
+      $("supplyPackCount").value=opening.quantity; $("supplyPackTotalCost").value=opening.cost;
+      $("openingStatus").textContent="Opening session active: "+opening.quantity+" × "+opening.item+" at "+cash(opening.unitCost)+" each. Open them in Torn, then enter the results and save the batch.";
+    } else { openingChoices(); $("openingStatus").textContent="Select an inventory item and quantity to capture its cost before opening."; }
+  }
+  $("openingSource").addEventListener("focus",openingChoices);
+  $("startOpening").addEventListener("click",()=>{
+    const name=$("openingSource").value, quantity=Number($("openingCount").value);
+    const entry=Object.values(window.getTradingLedgerInventory?.()||{}).find(x=>x.item===name);
+    if(!entry||!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(entry.quantity)||quantity>Number(entry.costedQuantity)||!Number.isFinite(Number(entry.averageCost))){$("openingStatus").textContent="Choose a quantity covered by your tracked inventory cost.";return;}
+    const next={id:"opening-"+Date.now(),item:name,itemId:entry.itemId,quantity,unitCost:Number(entry.averageCost),cost:quantity*Number(entry.averageCost),date:new Date().toISOString()};
+    try{localStorage.setItem(OPEN_KEY,JSON.stringify(next));}catch(_){$("openingStatus").textContent="Could not save the session in this browser.";return;}
+    opening=next; showOpening();
+  });
+  $("cancelOpening").addEventListener("click",()=>{
+    if(!confirm("Cancel this opening session? No batch will be recorded."))return;
+    localStorage.removeItem(OPEN_KEY);opening=null;$("supplyPackCount").value="";$("supplyPackTotalCost").value="";showOpening();
+  });
   function renderBatches() {
     const totals=batches.reduce((a,b)=>{a.packs+=b.packs;a.spend+=b.totalCost;a.cash+=b.cashRecovered;a.net+=b.netCost;return a;},{packs:0,spend:0,cash:0,net:0});
     $("supplyPacksOpened").textContent=totals.packs.toLocaleString();
@@ -3612,13 +3661,15 @@ document.addEventListener('click',function(event){
     const totalMarketValue=items.reduce((n,x)=>n+x.quantity*x.marketValue,0);
     const netCost=Math.max(0,totalCost-cashRecovered), batchId="supply-"+Date.now();
     const txs=items.map((item,i)=>({id:batchId+":"+i,sourceLogId:batchId+":"+i,date:new Date().toISOString(),type:"purchase",item:item.name,quantity:item.quantity,price:netCost*(item.quantity*item.marketValue/totalMarketValue)/item.quantity,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Supply pack opening",batchId}));
+    if(opening) txs.unshift({id:opening.id+":consume",sourceLogId:opening.id+":consume",date:opening.date,type:"consume",item:opening.item,itemId:opening.itemId,quantity:opening.quantity,price:opening.unitCost,source:"Supply pack opening"});
     const result=window.addExternalLedgerTransactions?.(txs);
     if(!result||result.added!==txs.length){$("supplyPackStatus").textContent=result?.error||"The inventory ledger is not ready. Please refresh and try again.";return;}
-    const batch={id:batchId,date:new Date().toISOString(),packs,totalCost,cashRecovered,netCost,items};
+    const batch={id:batchId,date:new Date().toISOString(),packs,totalCost,cashRecovered,netCost,items,openingId:opening?.id||null};
     batches.push(batch);
     if(!saveBatches()){$("supplyPackStatus").textContent="Items were added to inventory, but the batch summary could not be saved in this browser. Do not refresh until storage is available.";return;}
     $("supplyPackStatus").textContent="Saved. "+packs+" pack(s), "+items.reduce((n,x)=>n+x.quantity,0)+" item(s); "+cash(netCost)+" net cost allocated to inventory.";
     $("supplyPackCount").value="";$("supplyPackTotalCost").value="";$("supplyCashBack").value="0";$("supplyPackItems").value="";
+    if(opening){localStorage.removeItem(OPEN_KEY);opening=null;showOpening();}
     renderBatches();
   });
   function tradeList(payload){const value=payload?.trades?.trades||payload?.trades||payload?.data?.trades||payload?.data||[];return Array.isArray(value)?value:[];}
@@ -3701,6 +3752,7 @@ document.addEventListener('click',function(event){
     finally{trade._loading=false;renderPlayerTrades();}
   });
   renderBatches();
+  showOpening();
 })();
 </script>
 </body></html>
