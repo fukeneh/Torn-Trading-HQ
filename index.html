@@ -193,6 +193,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
   <div class="section">
     <div class="row"><h2>Daily trading summary</h2></div>
     <p class="small">Grouped by local calendar day. Profit and ROI use sales with known cost basis, after sale fees.</p>
+    <div id="dailyProfitGraph" aria-label="Daily realized profit graph" style="display:grid;gap:8px;margin:16px 0"></div>
     <div class="tablewrap"><table><thead><tr><th>Day</th><th>Units bought</th><th>Purchase spend</th><th>Units sold</th><th>Gross sales</th><th>Fees</th><th>Cost of sold items</th><th>Realized profit</th><th>ROI %</th></tr></thead><tbody id="dailyHistoryRows"></tbody></table></div>
     <div id="dailyHistoryEmpty" class="empty">No daily activity recorded yet.</div>
   </div>
@@ -1683,6 +1684,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
       '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.known ? fmt(d.profit) : "—") + (d.unknown ? " (incomplete basis)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.profit/d.cost*100) : "—") + '</td></tr>'
     ).join("");
+    const graphDays = [...days.entries()].filter(([,d]) => d.known > 0).sort((a,b)=>a[0].localeCompare(b[0]));
+    const maxAbs = Math.max(1, ...graphDays.map(([,d])=>Math.abs(d.profit)));
+    $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily realized profit (after fees; known cost only)</div>' + graphDays.map(([day,d]) => {
+      const width = Math.abs(d.profit)/maxAbs*50;
+      const left = d.profit < 0 ? 50-width : 50;
+      const color = d.profit < 0 ? "#dc5353" : "#22a06b";
+      return '<div style="display:grid;grid-template-columns:90px minmax(70px,1fr) 95px;gap:8px;align-items:center;font-size:12px"><span>' + day + '</span><div style="height:20px;position:relative;background:rgba(128,128,128,.12);border-radius:4px"><div style="position:absolute;left:50%;height:100%;border-left:1px solid #888"></div><div style="position:absolute;top:3px;height:14px;border-radius:3px;background:' + color + ';left:' + left + '%;width:' + width + '%"></div></div><span style="text-align:right;color:' + color + '">' + fmt(d.profit) + (d.unknown ? '*' : '') + '</span></div>';
+    }).join("") + (graphDays.some(([,d])=>d.unknown) ? '<div class="small">* Some sales have unknown cost basis and are excluded.</div>' : '') : '<div class="small">No costed sales available to graph yet.</div>';
     $("dailyHistoryEmpty").style.display = days.size ? "none" : "block";
   }
   function render() {
