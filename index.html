@@ -3794,18 +3794,35 @@ document.addEventListener('click',function(event){
     if(!tradeCataloguePromise)tradeCataloguePromise=fetch(API+"/api/items",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("Torn item catalogue unavailable.");return r.json();}).then(p=>{const raw=p?.items??p?.torn?.items??[];const list=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({id:x?.id??Number(id),...(x||{})}));return new Map(list.filter(x=>x?.id&&x?.name).map(x=>[String(x.id),x]));}).catch(e=>{tradeCataloguePromise=null;throw e;});
     return tradeCataloguePromise;
   }
+  function extractTradeListingPrices(payload){
+    const found=[], seen=new Set();
+    const visit=(value,depth)=>{
+      if(!value||typeof value!=="object"||depth>5||seen.has(value))return;
+      seen.add(value);
+      if(Array.isArray(value)){for(const entry of value)visit(entry,depth+1);return;}
+      if(value.price!==undefined){const price=Number(value.price);if(Number.isFinite(price)&&price>0)found.push(price);}
+      for(const key of ["listings","itemmarket","market","data","result","items"])if(value[key]!==undefined)visit(value[key],depth+1);
+    };
+    visit(payload,0);
+    return found;
+  }
   async function tradeItemPrice(itemId){
-    const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
-    if(!response.ok)throw new Error("Market lookup failed for item "+itemId+".");
-    const payload=await response.json(), market=payload?.itemmarket??payload?.market?.itemmarket??payload;
-    const marketPrices=(Array.isArray(market?.listings)?market.listings:[]).map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
-    if(marketPrices.length)return {price:Math.min(...marketPrices),source:"Torn Market"};
-    const bazaarResponse=await fetch(API+"/api/bazaar/"+encodeURIComponent(itemId),{cache:"no-store"});
-    if(!bazaarResponse.ok)throw new Error("No Torn Market listing; player-market fallback lookup failed for item "+itemId+".");
-    const bazaarPayload=await bazaarResponse.json();
-    const bazaarPrices=(Array.isArray(bazaarPayload?.listings)?bazaarPayload.listings:[]).map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
-    if(bazaarPrices.length)return {price:Math.min(...bazaarPrices),source:"Lowest player-market listing"};
-    throw new Error("No valid market or player-market listing price for item "+itemId+".");
+    let marketError=null;
+    try{
+      const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
+      if(!response.ok)throw new Error("Market returned HTTP "+response.status);
+      const payload=await response.json(), prices=extractTradeListingPrices(payload);
+      if(prices.length)return {price:Math.min(...prices),source:"Torn Market"};
+    }catch(error){marketError=error;}
+    try{
+      const response=await fetch(API+"/api/bazaar/"+encodeURIComponent(itemId),{cache:"no-store"});
+      if(!response.ok)throw new Error("Player-market returned HTTP "+response.status);
+      const payload=await response.json(), prices=extractTradeListingPrices(payload);
+      if(prices.length)return {price:Math.min(...prices),source:"Lowest player-market listing"};
+    }catch(error){
+      throw new Error("No market price for item "+itemId+". "+(error.message||"Player-market lookup failed.")+(marketError?" Torn Market: "+marketError.message:""));
+    }
+    throw new Error("No valid Torn Market or player-market listing price for item "+itemId+".");
   }
   async function buildTradePreview(detail,id){
     const currentUserId=Number(detail?.trader?.id);
