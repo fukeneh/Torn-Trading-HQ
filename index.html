@@ -685,6 +685,8 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
 (function () {
   const STORAGE_KEY = "tornTradingHQ.inventory.v1";
   let ledger = { inventory: {}, transactions: [] };
+  const LIVE_QTY_KEY = "tornTradingHQ.liveInventoryQuantities.v1";
+  let liveInventoryQuantities = null;
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
@@ -1257,6 +1259,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
     }
     ledger.inventory = rebuilt;
     ledger.transactions = kept.sort((a,b) => new Date(b.date) - new Date(a.date));
+    applyLiveQuantitiesToLedger();
   }
   // Live Torn inventory is the sole source of owned quantities.
   // Inventory refresh must never create or modify financial ledger transactions.
@@ -1333,6 +1336,14 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       }
       if (!allItems.size && failed.length) throw new Error("Torn rejected inventory categories: " + failed.slice(0, 3).join("; "));
       const items = [...allItems.values()];
+      liveInventoryQuantities = {};
+      for (const item of items) {
+        const name = inventoryItemName(item);
+        const quantity = inventoryItemQuantity(item);
+        if (name && quantity !== null) liveInventoryQuantities[name.toLowerCase()] = quantity;
+      }
+      try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
+      applyLiveQuantitiesToLedger();
       const count = renderTornInventory(items);
       const zeroCostAdded = addZeroCostOpeningInventory(items);
       tornInventoryLoadedAt = Date.now();
@@ -1354,6 +1365,32 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       if (saved && saved.inventory && Array.isArray(saved.transactions)) ledger = saved;
     } catch (e) { console.warn("Could not read saved inventory ledger."); }
+    try {
+      const savedLive = JSON.parse(localStorage.getItem(LIVE_QTY_KEY) || "null");
+      if (savedLive && typeof savedLive === "object" && !Array.isArray(savedLive)) liveInventoryQuantities = savedLive;
+    } catch (e) { console.warn("Could not read saved Torn inventory quantities."); }
+    applyLiveQuantitiesToLedger();
+  }
+  // Current Torn ownership controls remaining financial quantity; transaction history
+  // and weighted-average cost remain intact for accounting and audit purposes.
+  function applyLiveQuantitiesToLedger() {
+    if (!liveInventoryQuantities) return;
+    for (const [key, entry] of Object.entries(ledger.inventory || {})) {
+      const liveQty = Math.max(0, Number(liveInventoryQuantities[key] ?? 0));
+      const priorCosted = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : Number(entry.quantity || 0);
+      entry.quantity = liveQty;
+      entry.costedQuantity = Math.min(liveQty, Math.max(0, priorCosted));
+      entry.unknownCostQuantity = Math.max(0, liveQty - entry.costedQuantity);
+      if (!entry.costedQuantity) entry.averageCost = 0;
+    }
+    for (const [key, liveQtyRaw] of Object.entries(liveInventoryQuantities)) {
+      if (ledger.inventory[key]) continue;
+      const liveQty = Math.max(0, Number(liveQtyRaw) || 0);
+      if (liveQty > 0) ledger.inventory[key] = {
+        item: key, quantity: liveQty, costedQuantity: 0,
+        unknownCostQuantity: liveQty, averageCost: 0
+      };
+    }
   }
   function removeManualLedgerEntries() {
     const imported = ledger.transactions.filter(tx => tx && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source) && tx.sourceLogId);
