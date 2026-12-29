@@ -1989,8 +1989,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
     if (shown) {
-      const pauseTotal = (shown.pausedMs || 0) + (shown.pausedAt ? Math.max(0, Date.now() - Number(shown.pausedAt)) : 0);
-      const elapsedMs = Math.max(0, (current ? (isPaused ? Number(shown.pausedAt) : Date.now()) : Number(shown.endedAt)) - Number(shown.startedAt) - (shown.endedAt ? (shown.pausedMs || 0) : pauseTotal));
+      const elapsedMs = Math.max(0, (current ? (isPaused ? Number(shown.pausedAt) : Date.now()) : Number(shown.endedAt)) - Number(shown.startedAt) - (shown.pausedMs || 0));
       const elapsedSeconds = Math.floor(elapsedMs / 1000);
       const elapsed = [Math.floor(elapsedSeconds / 3600), Math.floor((elapsedSeconds % 3600) / 60), elapsedSeconds % 60].map(n => String(n).padStart(2, "0")).join(":");
       $("sessionClock").textContent = (current ? (isPaused ? "⏸ PAUSED · " : "⏱ LIVE · ") + elapsed + (isPaused ? " elapsed · Paused at " : " elapsed · Started ") + (isPaused ? new Date(shown.pausedAt).toLocaleString() : new Date(shown.startedAt).toLocaleString()) : "Last session · " + elapsed + " duration · Started " + new Date(shown.startedAt).toLocaleString() + " · Ended " + new Date(shown.endedAt).toLocaleString());
@@ -2092,7 +2091,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   });
   $("syncTradingSession").addEventListener("click", sync);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
-  if (active()) { timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
+  if (active() && !paused(active())) { timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
   render();
 })();
 </script>
