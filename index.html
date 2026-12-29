@@ -227,15 +227,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button class="btn primary" type="button" id="startOpening">Start opening session</button>
 <button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button>
 <p id="openingStatus" class="small" aria-live="polite"></p>
-    <div class="formgrid">
-      <div class="field"><label for="supplyPackCount">Number of packs opened</label><input id="supplyPackCount" type="number" min="1" step="1" placeholder="e.g. 10"></div>
-      <div class="field"><label for="supplyPackTotalCost">Total cost of those packs ($)</label><input id="supplyPackTotalCost" type="number" min="0" step="1" placeholder="Total amount spent"></div>
-      <div class="field"><label for="supplyCashBack">Cash recovered from opening ($)</label><input id="supplyCashBack" type="number" min="0" step="1" value="0"></div>
-    </div>
-    <div class="field" style="margin-top:12px"><label for="supplyPackItems">Items received (one per line: Item name | quantity | current market value each)</label><textarea id="supplyPackItems" rows="5" placeholder="Example: Box of Medical Supplies | 2 | 125000&#10;First Aid Kit | 4 | 18000"></textarea></div>
-    <p class="small">Use current market value per item, not the total line value. These values are used only to split the batch's net cost fairly; the allocated cost becomes the inventory acquisition cost.</p>
-    <button class="btn primary" id="saveSupplyBatch" type="button">Save opening batch</button>
-    <p class="small" id="supplyPackStatus" aria-live="polite"></p>
+    <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
     <h2>Opening batch history</h2>
@@ -3658,7 +3650,7 @@ document.addEventListener('click',function(event){
       $("openingSource").innerHTML='<option></option>'; $("openingSource").options[0].textContent=opening.item; $("openingSource").selectedIndex=0;
       $("openingCount").value=opening.quantity;
       $("supplyPackCount").value=opening.quantity; $("supplyPackTotalCost").value=opening.cost;
-      $("openingStatus").textContent="Opening session active: "+opening.quantity+" × "+opening.item+" at "+cash(opening.unitCost)+" each. Open them in Torn, then enter the results and save the batch.";
+      $("openingStatus").textContent="Opening session active: "+opening.quantity+" × "+opening.item+" at "+cash(opening.unitCost)+" each. Open them in Torn, then press Fetch opening results from Torn.";
     } else { openingChoices(); $("openingStatus").textContent="Select an inventory item and quantity to capture its cost before opening."; }
   }
   $("openingSource").addEventListener("focus",openingChoices);
@@ -3680,7 +3672,9 @@ document.addEventListener('click',function(event){
   $("syncOpeningLogs").addEventListener("click",async()=>{
     const button=$("syncOpeningLogs"), status=$("openingLogStatus"), output=$("openingLogResults");
     if(!opening){status.textContent="Start an opening session first so the app knows which pack and time window to track.";return;}
-    button.disabled=true; status.textContent="Checking Torn's supply-pack opening logs…";
+    const existingBatch=batches.find(b=>b.openingId===opening.id);
+    if(existingBatch){status.textContent="This opening session has already been recorded. No duplicate inventory entries were added.";return;}
+    button.disabled=true; status.textContent="Fetching opening results and current reward prices from Torn…";
     try{
       const from=Math.floor(new Date(opening.date).getTime()/1000);
       const chunks=[];
@@ -3697,8 +3691,8 @@ document.addEventListener('click',function(event){
       for(const log of allLogs){
         const logId=String(log.id??log.log??"");
         if(!logId||seen.has(logId))continue; seen.add(logId);
-        const d=log.data||{}, packId=Number(d.item);
-        if(packId!==Number(opening.itemId))continue;
+        const d=log.data||{};
+        if(Number(d.item)!==Number(opening.itemId))continue;
         const items=[];
         const add=(id,qty)=>{
           const item=catalogue.get(String(id)), count=Number(qty)||1;
@@ -3716,38 +3710,61 @@ document.addEventListener('click',function(event){
         }
         matching.push({id:logId,timestamp:Number(log.timestamp)||from,items,money:Number(d.money)||0});
       }
-      matching.sort((x,y)=>x.timestamp-y.timestamp);
-      const totals=new Map();let money=0;
+      matching.sort((a,b)=>a.timestamp-b.timestamp);
+      if(!matching.length)throw new Error("No matching opening logs were found for this pack and session. Check that the opening session was started before opening the packs.");
+      const totals=new Map();let cashRecovered=0;
       for(const log of matching){
-        money+=log.money;
+        cashRecovered+=log.money;
         for(const item of log.items){
           const old=totals.get(item.itemId)||{...item};
-          old.quantity+=totals.has(item.itemId)?item.quantity:0;
+          if(totals.has(item.itemId))old.quantity+=item.quantity;
           totals.set(item.itemId,old);
         }
       }
-      const results=[];
       const rewardItems=[...totals.values()];
+      if(!rewardItems.length)throw new Error("Torn opening logs were found, but no reward items could be identified. Nothing was added to inventory.");
+      const priced=[];
       for(let index=0;index<rewardItems.length;index++){
         const item=rewardItems[index];
-        status.textContent="Checking reward prices "+(index+1)+" of "+rewardItems.length+"…";
+        status.textContent="Looking up reward prices "+(index+1)+" of "+rewardItems.length+"…";
         try{
           const price=await tradeItemPrice(item.itemId);
-          results.push({...item,marketPrice:price.price,priceSource:price.source});
-        }catch(error){
-          results.push({...item,marketPrice:null,priceSource:error.message||"Price lookup failed"});
-        }
+          priced.push({...item,marketPrice:Number(price.price)||0,priceSource:price.source});
+        }catch(error){priced.push({...item,marketPrice:0,priceSource:error.message||"Price lookup failed"});}
         if(index<rewardItems.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
       }
-      const opened=matching.length;
-      openingPreview={logs:matching,items:results,money,opened};
-      output.innerHTML='<h3>Opening results and live market values</h3><p><strong>'+opened+'</strong> matching opening log(s) · Cash recovered: <strong>'+cash(money)+'</strong></p>'+
-        '<div class="tablewrap"><table><thead><tr><th>Item received</th><th>Qty</th><th>Market price each</th><th>Total market value</th><th>Price source</th></tr></thead><tbody>'+
-        results.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+'</td><td>'+(x.marketPrice?cash(x.marketPrice):"Unavailable")+'</td><td>'+(x.marketPrice?cash(x.marketPrice*x.quantity):"Unavailable")+'</td><td>'+esc(x.priceSource)+'</td></tr>').join("")+
-        '</tbody></table></div><p><strong>Total reward market value:</strong> '+cash(results.reduce((n,x)=>n+(x.marketPrice||0)*x.quantity,0))+'</p>'+
-        '<p class="small">Prices are current lowest Torn Market listings, with the existing player-market fallback when no Torn Market listing is available.</p>';
-      status.textContent="Fetched "+allLogs.length+" log records; "+opened+" match this "+opening.item+" session. Review the item-by-item market values above.";
-    }catch(e){status.textContent=e.message||"Could not fetch opening results.";}
+      if(priced.some(x=>!(x.marketPrice>0))){
+        openingPreview={logs:matching,items:priced,money:cashRecovered,opened:matching.length};
+        output.innerHTML='<h3>Opening results — price lookup needs retry</h3><p>'+matching.length+' pack-opening log(s) found. Cash recovered: <strong>'+cash(cashRecovered)+'</strong>.</p><div class="tablewrap"><table><thead><tr><th>Reward</th><th>Qty</th><th>Market price</th><th>Status</th></tr></thead><tbody>'+priced.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+'</td><td>'+(x.marketPrice?cash(x.marketPrice):"Unavailable")+'</td><td>'+esc(x.priceSource)+'</td></tr>').join("")+'</tbody></table></div><p class="small">Nothing has been saved yet. Press Fetch again to retry missing prices.</p>';
+        renderBatches(); throw new Error("Some reward prices are unavailable. Press Fetch opening results from Torn again to retry; no batch was saved.");
+      }
+      const packs=matching.length;
+      const totalCost=packs*Number(opening.unitCost);
+      const netCost=Math.max(0,totalCost-cashRecovered);
+      const totalMarketValue=priced.reduce((n,x)=>n+x.quantity*x.marketPrice,0);
+      if(!(totalMarketValue>0))throw new Error("The reward market value total is zero, so costs cannot be allocated safely.");
+      let allocatedSoFar=0;
+      const items=priced.map((item,index)=>{
+        const allocatedCost=index===priced.length-1?Math.max(0,netCost-allocatedSoFar):netCost*(item.quantity*item.marketPrice/totalMarketValue);
+        allocatedSoFar+=allocatedCost;
+        return {...item,marketValue:item.marketPrice,allocatedCost,unitCost:allocatedCost/item.quantity};
+      });
+      const batchId=opening.id+":batch";
+      const txs=items.map(item=>({id:batchId+":reward:"+item.itemId,sourceLogId:batchId+":reward:"+item.itemId,date:new Date().toISOString(),type:"purchase",item:item.name,itemId:item.itemId,quantity:item.quantity,price:item.unitCost,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Supply pack opening",batchId}));
+      txs.unshift({id:opening.id+":consume",sourceLogId:opening.id+":consume",date:opening.date,type:"consume",item:opening.item,itemId:opening.itemId,quantity:packs,price:opening.unitCost,source:"Supply pack opening"});
+      const known=new Set((window.getTradingLedgerTransactions?.()||[]).map(tx=>String(tx.sourceLogId||"")));
+      const missing=txs.filter(tx=>!known.has(String(tx.sourceLogId)));
+      if(missing.length){
+        const result=window.addExternalLedgerTransactions?.(missing);
+        if(!result||result.added!==missing.length)throw new Error(result?.error||"Inventory ledger did not accept every opening entry. The session is still active; press Fetch again to safely finish.");
+      }
+      const batch={id:batchId,openingId:opening.id,date:new Date().toISOString(),packs,totalCost,cashRecovered,netCost,items,logs:matching.map(x=>x.id)};
+      batches=batches.filter(b=>b.openingId!==opening.id); batches.push(batch);
+      if(!saveBatches())throw new Error("Inventory entries were saved, but the batch summary could not be saved. Do not cancel this session; press Fetch again to finish the summary safely.");
+      output.innerHTML='<h3>Opening batch recorded</h3><p><strong>'+packs+'</strong> packs · Pack spend: <strong>'+cash(totalCost)+'</strong> · Cash recovered: <strong>'+cash(cashRecovered)+'</strong> · Net cost allocated: <strong>'+cash(netCost)+'</strong></p><div class="tablewrap"><table><thead><tr><th>Reward</th><th>Qty</th><th>Market value each</th><th>Allocated cost</th><th>Cost each</th></tr></thead><tbody>'+items.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+'</td><td>'+cash(x.marketPrice)+'</td><td>'+cash(x.allocatedCost)+'</td><td>'+cash(x.unitCost)+'</td></tr>').join("")+'</tbody></table></div><p class="small">Cash is recorded separately. Reward costs have been added to your shared weighted-average inventory.</p>';
+      status.textContent="Complete — opening batch recorded automatically. Fetching again will not duplicate it.";
+      localStorage.removeItem(OPEN_KEY); opening=null; openingPreview=null; showOpening(); renderBatches();
+    }catch(e){status.textContent=e.message||"Could not complete the opening batch.";}
     finally{button.disabled=false;}
   });
 
