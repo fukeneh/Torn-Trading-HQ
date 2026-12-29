@@ -68,6 +68,13 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 
 </div>
+<div class="section" id="dailyAccountingGuide">
+  <h3>Where today's trading numbers come from</h3>
+  <div class="small"><strong>Cost of items sold</strong> is the weighted-average purchase cost allocated to the known-cost units sold today. It is not the full value of all sales.</div>
+  <div class="small" style="margin-top:8px"><strong>Realized trading profit</strong> is the gross proceeds from those known-cost units, minus their allocated sale fees and their cost of goods sold. The mandatory 5% market fee is included; the optional anonymous fee is included when applicable and enabled.</div>
+  <div class="small" style="margin-top:8px"><strong>Found-item profit</strong> is tracked separately: found/$0-cost units contribute their allocated proceeds after fees, but are excluded from realized trading profit and trading ROI.</div>
+  <div class="small" style="margin-top:8px">Tap <strong>Cost of items sold</strong> or <strong>Realized trading profit</strong> above to see the individual sales, quantities, allocated fees, cost basis and profit that make up those totals.</div>
+</div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="section" id="spendingBreakdown">
   <div class="row"><div><h2>Spending breakdown</h2><div class="small">See where your cash has gone, what remains tied up in stock, and what fees you've paid.</div></div></div>
