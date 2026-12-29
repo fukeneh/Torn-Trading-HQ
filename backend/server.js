@@ -201,6 +201,22 @@ app.get('/api/price-history/:itemId', async (req, res, next) => {
 
 // Scanner selections are shared by this single-user dashboard. Only the configured
 // frontend may update the bounded, non-sensitive list of item IDs.
+// A reporting cutoff only: never delete or alter the inventory ledger.
+app.get('/api/performance-period', async (_req, res, next) => {
+  try {
+    if (!await initStorage()) return res.status(503).json({error:'Database unavailable'});
+    res.json({since: await readState('performance-period')});
+  } catch (error) { next(error); }
+});
+app.post('/api/performance-period', async (_req, res, next) => {
+  try {
+    if (!await initStorage()) return res.status(503).json({error:'Database unavailable'});
+    const since = new Date().toISOString();
+    await saveState('performance-period', since);
+    res.json({since});
+  } catch (error) { next(error); }
+});
+
 app.post('/api/scanner-watchlist', async (req, res, next) => {
   try {
     const origin = req.get('origin');
