@@ -272,7 +272,12 @@ function dealMarkup(d,scanner=false){
     ? ((d.ref - Number(d.bazaarPrice)) / d.ref * 100 >= 5 ? "green"
       : (d.ref - Number(d.bazaarPrice)) / d.ref * 100 >= 1 ? "yellow" : "red")
     : "";
-  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+(d.bazaarPrice>0?'<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span><br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>':'—')+'</td>':'')+
+  const bazaarPriceCell = d.bazaarPrice > 0
+    ? (d.bazaarUrl
+      ? '<a class="inventory-price-link bazaar '+bazaarSignal+'" href="'+d.bazaarUrl+'" target="_blank" rel="noopener noreferrer" title="Open this seller’s Bazaar listing">'+money(d.bazaarPrice)+'</a>'
+      : '<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span>')+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>'
+    : '—';
+  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td>':'')+
     (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td>'+money(p)+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
@@ -733,7 +738,7 @@ async function fetchLiveDeals() {
       const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
       const offer = prices.length ? Math.min(...prices) : 0;
       const reference = Number(details.average_price);
-      let bazaarPrice = 0, bazaarObservedAt = null;
+      let bazaarPrice = 0, bazaarObservedAt = null, bazaarUrl = null;
       try {
         const bazaarResponse = await fetch(TORN_API_BASE + "/api/bazaar/" + encodeURIComponent(item.id));
         if (bazaarResponse.ok) {
@@ -741,11 +746,20 @@ async function fetchLiveDeals() {
           const valid = (Array.isArray(bazaarPayload?.listings) ? bazaarPayload.listings : []).map(x => ({
             price:Number(x?.price),
             playerId:Number(x?.player_id ?? x?.playerId ?? x?.user_id),
+            itemId:Number(x?.item_id ?? x?.itemId ?? item.id),
+            updated:String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? ""),
             observedAt:bazaarObservedAt(x, bazaarPayload)
-          })).filter(x => Number.isFinite(x.price) && x.price > 0 && Number.isSafeInteger(x.playerId) && x.playerId > 0)
+          })).filter(x => Number.isFinite(x.price) && x.price > 0 && Number.isSafeInteger(x.playerId) && x.playerId > 0 && Number.isSafeInteger(x.itemId) && x.itemId > 0)
             .filter(x => bazaarFreshnessRank(x.observedAt) < 2)
             .sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
-          if (valid.length) { bazaarPrice = valid[0].price; bazaarObservedAt = valid[0].observedAt; }
+          if (valid.length) {
+            const listing = valid[0];
+            bazaarPrice = listing.price;
+            bazaarObservedAt = listing.observedAt;
+            const params = new URLSearchParams({userId:String(listing.playerId),highlightItem:String(listing.itemId)});
+            if (listing.updated) params.set("v", listing.updated);
+            bazaarUrl = "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
+          }
         }
       } catch (_) { /* Bazaar is optional; keep the Market result available. */ }
       if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
