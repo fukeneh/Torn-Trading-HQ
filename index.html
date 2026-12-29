@@ -2460,7 +2460,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (profitView || costView) return tx.type === "sale" && trackedSale(tx).units > 0;
       if (foundView) return tx.type === "sale" && saleAccounting(tx).foundUnits > 0;
       return tx.type === dashboardDetailType;
-    }).sort((a,b) => new Date(b.date)-new Date(a.date));
+    }).sort((a,b) => new Date(b.startedAt||b.date)-new Date(a.startedAt||a.date));
     $("dashboardDetailsTitle").textContent = purchaseView ? "Today's purchases" : profitView ? "Sales included in realized trading profit" : costView ? "Cost of items sold — sale breakdown" : foundView ? "Found-item sales included in found item profit" : "Today's sales";
     const header = $("dashboardDetails").querySelector("thead tr");
     header.innerHTML = purchaseView
@@ -3643,7 +3643,7 @@ document.addEventListener('click',function(event){
   // Restore the active session as the selected session after refresh/redeploy.
   if(opening&&opening.id&&displaySessionId!==opening.id){displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}}
   function showOpening(){ $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening; $("openingStatus").textContent=opening?"Session active since "+new Date(opening.date).toLocaleString()+". Buy and open any mix of packs, then press Fetch.":"Press Start before buying or opening supply packs in Torn."; }
-  $("startOpening").addEventListener("click",()=>{if(opening)return;opening={id:"opening-"+Date.now(),date:new Date().toISOString()};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
+  $("startOpening").addEventListener("click",()=>{if(opening)return;const startedAt=new Date().toISOString();opening={id:"opening-"+Date.now(),date:startedAt,startedAt};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
   $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();});
   $("closeSupplySession").addEventListener("click",()=>{if(!confirm("Close this supply pack session? Its results will remain in history, and the current-session metrics will reset to zero."))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);localStorage.removeItem(DISPLAY_KEY);opening=null;openingPreview=null;displaySessionId="";retrievedSessionChoice=null;$("retrievedSessionPanel").hidden=true;$("openingLogResults").innerHTML="";$("openingLogStatus").textContent="Session closed. Start a new session when you are ready; previous results remain in history.";showOpening();renderBatches();});
   $("retrieveOpening").addEventListener("click",()=>{
@@ -3669,7 +3669,7 @@ document.addEventListener('click',function(event){
         }
       }else if(previousBatch){
         retrievedSessionChoice={kind:"batch",opening:null,preview:null,batch:previousBatch};
-        summary.textContent="Most recent completed session · "+new Date(previousBatch.date).toLocaleString()+" · "+(previousBatch.packs||0)+" packs opened.";
+        summary.textContent="Most recent completed session · "+new Date(previousBatch.startedAt||previousBatch.date).toLocaleString()+" · "+(previousBatch.packs||0)+" packs opened.";
       }else{
         retrievedSessionChoice=null;
         summary.textContent="No previous session is saved in this browser yet. Start a session to create one.";
@@ -3693,7 +3693,7 @@ document.addEventListener('click',function(event){
     }else{
       // Continue the same session; Fetch only looks for activity after this point.
       const resumedAt=new Date().toISOString();
-      opening={id:choice.batch.openingId,date:choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:choice.fetchFrom||resumedAt};
+      opening={id:choice.batch.openingId,date:choice.batch.startedAt||choice.batch.date,startedAt:choice.batch.startedAt||choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:choice.fetchFrom||resumedAt};
       openingPreview=null;displaySessionId=opening.id;
       try{
         localStorage.setItem(OPEN_KEY,JSON.stringify(opening));
@@ -3752,7 +3752,7 @@ document.addEventListener('click',function(event){
         const typeMap=new Map((existing.packTypes||[]).map(x=>[Number(x.itemId),{...x}]));
         for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);}else typeMap.set(Number(x.itemId),{...x});}
         existing.packTypes=[...typeMap.values()];
-      }else batches.push({id:bid,openingId:opening.id,date:new Date(first*1000).toISOString(),packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
+      }else batches.push({id:bid,openingId:opening.id,startedAt:opening.startedAt||opening.date,date:new Date(first*1000).toISOString(),startedAt:opening.startedAt||opening.date,packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
       if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
       output.innerHTML="<h3>Session recorded</h3><p>"+packs+" packs · Spent "+cash(spend)+" · Cash recovered "+cash(cashBack)+" · Net cost "+cash(net)+"</p><p>"+packRows.map(x=>esc(x.item)+": "+x.packs+" opened ("+x.purchased+" purchased, "+x.found+" found)").join("<br>")+"</p>";status.textContent="Complete. Reward items added to inventory.";localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();
     }catch(e){status.textContent=e.message||"Could not process session.";}finally{button.disabled=false;}
