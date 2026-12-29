@@ -1891,7 +1891,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const purchases = [];
       let skipped = 0;
       for (const entry of entries) {
-        const typeId = Number(entry?.details?.id ?? entry?.log);
+        const typeId = Number(entry?.log ?? entry?.details?.id);
         if (![1112, 1225, 4201].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
         const lines = Array.isArray(entry.data.items) ? entry.data.items : typeId === 4201 && entry.data.item != null ? [{id:entry.data.item, qty:entry.data.quantity ?? entry.data.amount ?? 1}] : [];
         if (!lines.length) { skipped++; continue; }
@@ -1966,7 +1966,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
           if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(Number(entry.timestamp)) || Number(entry.timestamp) <= 0) { skipped++; continue; }
-          sales.push({ abroad:typeId === 4211, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price, anonymous });
+          sales.push({ abroad:typeId === 4211, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), itemId, item: name, quantity: qty, price, anonymous });
           known.add(sourceLogId);
         }
       }
