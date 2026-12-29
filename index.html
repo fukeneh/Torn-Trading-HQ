@@ -3680,10 +3680,9 @@ document.addEventListener('click',function(event){
       $("openingLogStatus").textContent=openingPreview?"Previous session and reward preview restored. Press Fetch to continue processing.":"Previous active session restored. Press Fetch opening results from Torn to continue.";
       $("openingLogResults").innerHTML=openingPreview?"<h3>Saved reward preview</h3><ul>"+(openingPreview.items||[]).map(x=>"<li>"+esc(x.name)+" × "+x.quantity+"</li>").join("")+"</ul><p class=small>Prices and pack costs are not confirmed yet.</p>":"";
     }else{
-      // Resume from the latest completed batch by creating a continuation segment.
-      // Keep the completed batch untouched; the continuation only fetches logs from now onward.
+      // Continue the same session; Fetch only looks for activity after this point.
       const resumedAt=new Date().toISOString();
-      opening={id:"opening-"+Date.now(),date:resumedAt,parentBatchId:choice.batch.id||choice.batch.openingId||null,continuedFrom:choice.batch.date||null};
+      opening={id:choice.batch.openingId,date:choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:resumedAt};
       openingPreview=null;displaySessionId=opening.id;
       try{
         localStorage.setItem(OPEN_KEY,JSON.stringify(opening));
@@ -3705,14 +3704,14 @@ document.addEventListener('click',function(event){
   $("syncOpeningLogs").addEventListener("click",async()=>{
     const button=$("syncOpeningLogs"),status=$("openingLogStatus"),output=$("openingLogResults");
     if(!opening){status.textContent="Press Start before opening packs.";return;}
-    if(batches.some(x=>x.openingId===opening.id)){status.textContent="This session was already recorded.";return;}
+    if(!opening.resumeBatchId&&batches.some(x=>x.openingId===opening.id)){status.textContent="This session was already recorded.";return;}
     button.disabled=true;output.innerHTML="";status.textContent="Fetching Torn opening logs and reward prices…";
     try{
-      const from=Math.floor(new Date(opening.date).getTime()/1000),all=[];
+      const from=Math.floor(new Date(opening.fetchFrom||opening.date).getTime()/1000),all=[];
       for(let i=0;i<OPEN_LOG_IDS.length;i+=10){const r=await fetch(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+from,{cache:"no-store"});const p=await r.json();if(!r.ok||p.error)throw new Error(p.details||p.error||"Torn logs unavailable.");if(Array.isArray(p.log))all.push(...p.log);}
       const catalogue=await getTradeCatalogue(),groups=new Map(),seen=new Set();
       for(const log of all){const lid=String(log.id??"");if(!lid||seen.has(lid))continue;seen.add(lid);const d=log.data||{},pid=Number(d.item);if(!Number.isSafeInteger(pid)||pid<=0)continue;const pack=catalogue.get(String(pid));if(!pack)continue;let g=groups.get(pid);if(!g){g={itemId:pid,item:pack.name,logs:[],items:new Map(),cash:0};groups.set(pid,g);}g.logs.push({id:lid,time:Number(log.timestamp)||from});g.cash+=Number(d.money)||0;const add=(id,q)=>{const item=catalogue.get(String(id)),qty=Number(q)||1;if(item&&Number.isSafeInteger(qty)&&qty>0){const old=g.items.get(Number(id))||{itemId:Number(id),name:item.name,quantity:0};old.quantity+=qty;g.items.set(Number(id),old);}};if(Array.isArray(d.items))for(const x of d.items)add(x.id,x.qty);for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(!m)continue;const v=d[k];if(Array.isArray(v))for(const x of v)add(x.id,x.qty);else if(typeof v==="number")add(v,d["qty"+m[1]]??d.quantity??1);}}
-      if(!groups.size)throw new Error("No supply-pack opening logs found since Start. Nothing was saved.");
+      if(!groups.size)throw new Error(opening.resumeBatchId?"No new pack openings found since you continued. Your saved session totals are unchanged.":"No supply-pack opening logs found since Start. Nothing was saved.");
       const rewardPreview=new Map();for(const g of groups.values())for(const x of g.items.values()){const v=rewardPreview.get(x.itemId)||{...x};if(rewardPreview.has(x.itemId))v.quantity+=x.quantity;rewardPreview.set(x.itemId,v);}
       openingPreview={openingId:opening.id,items:[...rewardPreview.values()],opened:[...groups.values()].reduce((n,g)=>n+g.logs.length,0),money:[...groups.values()].reduce((n,g)=>n+g.cash,0),savedAt:new Date().toISOString()};
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Rewards were identified but the browser could not save the recovery preview: "+e.message);}
@@ -3726,10 +3725,24 @@ document.addEventListener('click',function(event){
       if(items.some(x=>!(x.marketPrice>0)))throw new Error("Some reward market prices are unavailable. Retry Fetch; nothing has been saved.");
       const value=items.reduce((n,x)=>n+x.quantity*x.marketPrice,0),net=packRows.reduce((n,x)=>n+x.net,0);if(!(value>0))throw new Error("Reward market value is zero.");let allocated=0;
       const priced=items.map((x,i)=>{const cost=i===items.length-1?Math.max(0,net-allocated):net*x.quantity*x.marketPrice/value;allocated+=cost;const cat=catalogue.get(String(x.itemId));return {...x,marketValue:x.marketPrice,cityPrice:cityShopSellPrice(cat),allocatedCost:cost,unitCost:cost/x.quantity};});
-      const bid=opening.id+":batch",first=Math.min(...[...groups.values()].flatMap(g=>g.logs.map(x=>x.time))),tx=[];for(const g of groups.values())tx.push({id:bid+":consume:"+g.itemId,sourceLogId:bid+":consume:"+g.itemId,date:new Date(Math.min(...g.logs.map(x=>x.time))*1000).toISOString(),type:"consume",item:g.item,itemId:g.itemId,quantity:g.packs,price:g.packs?g.spend/g.packs:0,source:"Supply pack opening"});
+      const bid=opening.id+":batch:"+String(opening.fetchFrom||opening.date).replace(/[^0-9]/g,""),first=Math.min(...[...groups.values()].flatMap(g=>g.logs.map(x=>x.time))),tx=[];for(const g of groups.values())tx.push({id:bid+":consume:"+g.itemId,sourceLogId:bid+":consume:"+g.itemId,date:new Date(Math.min(...g.logs.map(x=>x.time))*1000).toISOString(),type:"consume",item:g.item,itemId:g.itemId,quantity:g.packs,price:g.packs?g.spend/g.packs:0,source:"Supply pack opening"});
       for(const x of priced)tx.push({id:bid+":reward:"+x.itemId,sourceLogId:bid+":reward:"+x.itemId,date:new Date(first*1000).toISOString(),type:"purchase",item:x.name,itemId:x.itemId,quantity:x.quantity,price:x.unitCost,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Supply pack opening",batchId:bid});
       const known=new Set((window.getTradingLedgerTransactions?.()||[]).map(x=>String(x.sourceLogId||""))),missing=tx.filter(x=>!known.has(String(x.sourceLogId)));if(missing.length){const r=window.addExternalLedgerTransactions?.(missing);if(!r||r.added!==missing.length)throw new Error(r?.error||"Could not save all reward inventory entries.");}
-      for(const p of packRows){const g=groups.get([...groups.keys()].find(id=>groups.get(id).item===p.item));p.rewardValue=[...g.items.values()].reduce((n,x)=>n+x.quantity*(items.find(z=>z.itemId===x.itemId)?.marketPrice||0),0);}const packs=packRows.reduce((n,x)=>n+x.packs,0),spend=packRows.reduce((n,x)=>n+x.spend,0),cashBack=packRows.reduce((n,x)=>n+x.cash,0);batches.push({id:bid,openingId:opening.id,date:new Date(first*1000).toISOString(),packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
+      for(const p of packRows){const g=groups.get([...groups.keys()].find(id=>groups.get(id).item===p.item));p.rewardValue=[...g.items.values()].reduce((n,x)=>n+x.quantity*(items.find(z=>z.itemId===x.itemId)?.marketPrice||0),0);}const packs=packRows.reduce((n,x)=>n+x.packs,0),spend=packRows.reduce((n,x)=>n+x.spend,0),cashBack=packRows.reduce((n,x)=>n+x.cash,0);if(opening.resumeBatchId){
+        const existing=batches.find(b=>b.id===opening.resumeBatchId)||batches.find(b=>b.openingId===opening.id);
+        if(!existing)throw new Error("The saved session could not be found. Existing totals were left unchanged.");
+        existing.packs=(Number(existing.packs)||0)+packs;
+        existing.totalCost=(Number(existing.totalCost)||0)+spend;
+        existing.cashRecovered=(Number(existing.cashRecovered)||0)+cashBack;
+        existing.netCost=Math.max(0,existing.totalCost-existing.cashRecovered);
+        const itemMap=new Map((existing.items||[]).map(x=>[Number(x.itemId),{...x}]));
+        for(const x of priced){const prior=itemMap.get(Number(x.itemId));if(prior){prior.quantity=(Number(prior.quantity)||0)+x.quantity;prior.allocatedCost=(Number(prior.allocatedCost)||0)+x.allocatedCost;prior.marketPrice=x.marketPrice;prior.marketValue=x.marketValue;prior.cityPrice=x.cityPrice;prior.unitCost=prior.quantity?prior.allocatedCost/prior.quantity:0;}else itemMap.set(Number(x.itemId),{...x});}
+        existing.items=[...itemMap.values()];
+        const typeMap=new Map((existing.packTypes||[]).map(x=>[Number(x.itemId),{...x}]));
+        for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);}else typeMap.set(Number(x.itemId),{...x});}
+        existing.packTypes=[...typeMap.values()];
+      }else batches.push({id:bid,openingId:opening.id,date:new Date(first*1000).toISOString(),packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
+      if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
       output.innerHTML="<h3>Session recorded</h3><p>"+packs+" packs · Spent "+cash(spend)+" · Cash recovered "+cash(cashBack)+" · Net cost "+cash(net)+"</p><p>"+packRows.map(x=>esc(x.item)+": "+x.packs+" opened ("+x.purchased+" purchased, "+x.found+" found)").join("<br>")+"</p>";status.textContent="Complete. Reward items added to inventory.";localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();
     }catch(e){status.textContent=e.message||"Could not process session.";}finally{button.disabled=false;}
   });
