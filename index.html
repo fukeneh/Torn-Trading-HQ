@@ -3831,7 +3831,7 @@ document.addEventListener('click',function(event){
   function tradeDate(t){const v=t?.completed_at??t?.timestamp??t?.time??t?.date;const n=Number(v);return Number.isFinite(n)&&n>0?new Date(n*1000):new Date(v||0);}
   function tradePlayer(t){return t?.user?.name??t?.player?.name??t?.partner?.name??t?.name??"Player trade";}
   function tradeItems(detail){return Array.isArray(detail?.items)?detail.items:[];}
-  let tradeCataloguePromise=null;
+  var tradeCataloguePromise=null;
   async function getTradeCatalogue(){
     if(!tradeCataloguePromise)tradeCataloguePromise=fetch(API+"/api/items",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("Torn item catalogue unavailable.");return r.json();}).then(p=>{const raw=p?.items??p?.torn?.items??[];const list=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({id:x?.id??Number(id),...(x||{})}));return new Map(list.filter(x=>x?.id&&x?.name).map(x=>[String(x.id),x]));}).catch(e=>{tradeCataloguePromise=null;throw e;});
     return tradeCataloguePromise;
