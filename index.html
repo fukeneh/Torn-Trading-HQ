@@ -2027,13 +2027,18 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       return '<tr><td>'+new Date(tx.date).toLocaleTimeString()+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+scannerEscapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
     }).join("");
     $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
-    const finished = sessions.filter(x => x.endedAt).slice().reverse();
-    $("sessionHistoryRows").innerHTML = finished.map(session => {
-      const v=totals(session), duration=Math.max(0,Number(session.endedAt)-Number(session.startedAt));
+    const history = sessions.slice().reverse();
+    $("sessionHistoryRows").innerHTML = history.map(session => {
+      const v=totals(session);
+      const isCurrent = !session.endedAt;
+      const isSessionPaused = paused(session);
+      const endTime = isCurrent ? (isSessionPaused ? Number(session.pausedAt) : Date.now()) : Number(session.endedAt);
+      const duration=Math.max(0,endTime-Number(session.startedAt)-(Number(session.pausedMs)||0));
       const mins=Math.floor(duration/60000), hours=Math.floor(mins/60);
-      return '<tr><td>'+new Date(session.startedAt).toLocaleString()+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td></tr>';
+      const state = isCurrent ? (isSessionPaused ? ' <span class="pill yellow">PAUSED · Resume or End above</span>' : ' <span class="pill green">ACTIVE</span>') : '';
+      return '<tr><td>'+new Date(session.startedAt).toLocaleString()+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td></tr>';
     }).join("");
-    $("sessionHistoryEmpty").style.display = finished.length ? "none" : "block";
+    $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
   }
   async function sync() {
     if (busy || !active() || paused(active()) || typeof window.refreshSessionActivity !== "function") return;
