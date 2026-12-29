@@ -76,7 +76,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
   <div class="grid">
     <div class="card"><div class="metric-label">Purchases this session</div><div class="metric" id="sessionPurchases">$0</div><div class="small" id="sessionBoughtUnits">0 items bought</div></div>
-    <div class="card"><div class="metric-label">Net sales this session</div><div class="metric" id="sessionSales">$0</div><div class="small" id="sessionSoldUnits">0 items sold</div></div>
+    <div class="card"><div class="metric-label">Sales revenue (before fees)</div><div class="metric" id="sessionSalesGross">$0</div><div class="small" id="sessionSoldUnits">0 items sold</div><div class="small">Net after fees: <b id="sessionSales">$0</b></div></div>
     <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="sessionProfit">$0</div><div class="small">After 5% market fee and any recorded anonymous fee</div></div>
     <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></div>
   </div>
@@ -1958,7 +1958,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const qty = Number(tx.quantity)||0, gross = qty*(Number(tx.price)||0);
     if (tx.type === "purchase") { a.buy += gross; a.bought += qty; }
     else {
-      a.sold += qty; a.netSales += gross-(Number(tx.fees)||0); a.fees += Number(tx.fees)||0;
+      a.sold += qty; a.grossSales += gross; a.netSales += gross-(Number(tx.fees)||0); a.fees += Number(tx.fees)||0;
       if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null) {
         a.profit += Number(tx.realizedProfit); a.cost += Number(tx.knownCostBasis);
       } else if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit))) {
@@ -1966,7 +1966,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       } else a.unknown++;
     }
     return a;
-  }, {buy:0,bought:0,sold:0,netSales:0,fees:0,profit:0,cost:0,unknown:0});
+  }, {buy:0,bought:0,sold:0,grossSales:0,netSales:0,fees:0,profit:0,cost:0,unknown:0});
   function render() {
     const current = active();
     $("sessionStatus").textContent = current ? "🟢 SESSION ACTIVE" : "SESSION OFF";
@@ -1979,7 +1979,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const t = shown ? totals(shown) : {buy:0,bought:0,sold:0,netSales:0,fees:0,profit:0,cost:0,unknown:0};
     $("sessionPurchases").textContent = fmt(t.buy);
     $("sessionBoughtUnits").textContent = t.bought.toLocaleString() + " items bought";
-    $("sessionSales").textContent = fmt(t.netSales);
+    $("sessionSalesGross").textContent = fmt(t.grossSales);\n    $("sessionSales").textContent = fmt(t.netSales);
     $("sessionSoldUnits").textContent = t.sold.toLocaleString() + " items sold · fees " + fmt(t.fees);
     $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
