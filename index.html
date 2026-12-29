@@ -130,7 +130,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section" id="inventoryAgeBreakdown">
   <h2>Inventory age &amp; break-even prices</h2>
   <p class="small">Age is reconstructed from recorded purchases and sales using oldest-stock-first tracking. Opening/untracked stock is marked as unknown age. You can turn age alerts off for individual items. Break-even includes the mandatory 5% sale fee; anonymous break-even assumes the additional 10% fee applies to a sale over $1,000,000.</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units held</th><th>Known cost held</th><th>Average age</th><th>Oldest stock</th><th>Age warning</th><th>Age alerts</th><th>Standard break-even / item</th><th>Anonymous break-even / item</th></tr></thead><tbody id="inventoryAgeRows"></tbody></table></div>
+  <div id="inventoryAgeRows" class="inventory-category-list"></div>
   <div class="small" id="inventoryAgeEmpty">No inventory currently held.</div>
 </div>
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div id="tradePerformanceRows" class="inventory-category-list"></div></div>
@@ -2240,39 +2240,29 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const now = Date.now();
     const ageEntries = Object.values(inventory).filter(e => Number(e.quantity) > 0)
       .sort((a,b) => String(a.item).localeCompare(String(b.item)));
-    $("inventoryAgeRows").innerHTML = ageEntries.length ? ageEntries.map(entry => {
-      const key = String(entry.item || "").trim().toLowerCase();
-      const targetQty = Math.max(0,Number(entry.quantity) || 0);
-      const lots = (lotsByItem.get(key) || []).map(l => ({...l}));
-      const lotQty = lots.reduce((sum,l) => sum + l.qty,0);
-      if (lotQty > targetQty) {
-        let excess = lotQty - targetQty;
-        for (const lot of lots) {
-          const take = Math.min(lot.qty,excess);
-          lot.qty -= take; excess -= take;
-          if (!excess) break;
-        }
-      } else if (lotQty < targetQty) {
-        lots.unshift({qty:targetQty-lotQty,date:null,unknown:true});
-      }
-      const remaining = lots.filter(l => l.qty > 0);
-      const dated = remaining.filter(l => !l.unknown && Number.isFinite(l.date) && l.date <= now);
-      const knownUnits = dated.reduce((sum,l) => sum + l.qty,0);
-      const unknownUnits = remaining.reduce((sum,l) => sum + (l.unknown || !Number.isFinite(l.date) ? l.qty : 0),0);
-      const weightedAge = knownUnits ? dated.reduce((sum,l) => sum + l.qty * ((now-l.date)/86400000),0) / knownUnits : null;
-      const oldestAge = knownUnits ? Math.max(...dated.map(l => (now-l.date)/86400000)) : null;
-      const costedQty = Math.min(targetQty,Math.max(0,Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : targetQty));
-      const avgCost = costedQty > 0 ? Math.max(0,Number(entry.averageCost) || 0) : null;
-      const heldCost = avgCost == null ? 0 : avgCost * costedQty;
-      const standardBreakEven = avgCost == null ? null : Math.ceil(avgCost / 0.95);
-      const anonymousBreakEven = avgCost == null ? null : Math.ceil(avgCost / 0.85);
-      const ageLabel = weightedAge == null ? "Unknown" : weightedAge.toFixed(1) + " days" + (unknownUnits ? " · " + unknownUnits + " unknown" : "");
-      const oldestLabel = oldestAge == null ? "Unknown" : Math.floor(oldestAge) + " days";
-      const muted = ageWarningDisabled.has(key);
-      const warning = muted ? "Muted" : oldestAge == null ? "Unknown age" : oldestAge >= 14 ? "Aging stock" : oldestAge >= 7 ? "Slow stock" : "Fresh";
-      const warningClass = muted ? "" : oldestAge == null ? "yellow" : oldestAge >= 14 ? "red" : oldestAge >= 7 ? "yellow" : "green";
-      return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + targetQty.toLocaleString() + '</td><td>' + fmt(heldCost) + (costedQty < targetQty ? ' <small>· ' + (targetQty-costedQty).toLocaleString() + ' uncosted</small>' : '') + '</td><td>' + ageLabel + '</td><td>' + oldestLabel + '</td><td><span class="pill ' + warningClass + '">' + warning + '</span></td><td><label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" data-age-warning-key="' + escapeHtml(key) + '" ' + (muted ? "" : "checked") + '> <small>' + (muted ? "Off" : "On") + '</small></label></td><td>' + (standardBreakEven == null ? "No known cost" : fmt(standardBreakEven)) + '</td><td>' + (anonymousBreakEven == null ? "No known cost" : fmt(anonymousBreakEven)) + '</td></tr>';
-    }).join("") : '<tr><td colspan="9" class="small">No inventory currently held.</td></tr>';
+    const ageGroups=new Map();
+    for(const entry of ageEntries){const match=[...inventoryCatalogue,...scannerCatalogue].find(item=>String(item.name||"").trim().toLowerCase()===String(entry.item||"").trim().toLowerCase());const category=categoryOf(match||{});if(!ageGroups.has(category))ageGroups.set(category,[]);ageGroups.get(category).push(entry);}
+    $("inventoryAgeRows").innerHTML = ageEntries.length ? [...ageGroups.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([category,items])=>{
+      const prepared=items.map(entry=>{
+        const key=String(entry.item||"").trim().toLowerCase(),targetQty=Math.max(0,Number(entry.quantity)||0);
+        const lots=(lotsByItem.get(key)||[]).map(l=>({...l})),lotQty=lots.reduce((sum,l)=>sum+l.qty,0);
+        if(lotQty>targetQty){let excess=lotQty-targetQty;for(const lot of lots){const take=Math.min(lot.qty,excess);lot.qty-=take;excess-=take;if(!excess)break;}}
+        else if(lotQty<targetQty)lots.unshift({qty:targetQty-lotQty,date:null,unknown:true});
+        const remaining=lots.filter(l=>l.qty>0),dated=remaining.filter(l=>!l.unknown&&Number.isFinite(l.date)&&l.date<=now);
+        const knownUnits=dated.reduce((sum,l)=>sum+l.qty,0),unknownUnits=remaining.reduce((sum,l)=>sum+(l.unknown||!Number.isFinite(l.date)?l.qty:0),0);
+        const weightedAge=knownUnits?dated.reduce((sum,l)=>sum+l.qty*((now-l.date)/86400000),0)/knownUnits:null;
+        const oldestAge=knownUnits?Math.max(...dated.map(l=>(now-l.date)/86400000)):null;
+        const costedQty=Math.min(targetQty,Math.max(0,Number.isFinite(Number(entry.costedQuantity))?Number(entry.costedQuantity):targetQty));
+        const avgCost=costedQty>0?Math.max(0,Number(entry.averageCost)||0):null,heldCost=avgCost==null?0:avgCost*costedQty;
+        const standardBreakEven=avgCost==null?null:Math.ceil(avgCost/0.95),anonymousBreakEven=avgCost==null?null:Math.ceil(avgCost/0.85);
+        const muted=ageWarningDisabled.has(key),warning=muted?"Muted":oldestAge==null?"Unknown age":oldestAge>=14?"Aging stock":oldestAge>=7?"Slow stock":"Fresh";
+        const warningClass=muted?"":oldestAge==null?"yellow":oldestAge>=14?"red":oldestAge>=7?"yellow":"green";
+        return {entry,key,targetQty,knownUnits,weightedAge,oldestAge,heldCost,standardBreakEven,anonymousBreakEven,warning,warningClass,muted,unknownUnits,costedQty};
+      });
+      const totals=prepared.reduce((t,x)=>{t.units+=x.targetQty;t.cost+=x.heldCost;if(x.weightedAge!==null){t.ageWeighted+=x.weightedAge*x.knownUnits;t.ageUnits+=x.knownUnits;}if(x.standardBreakEven!==null){t.be+=x.standardBreakEven;t.beCount++;}return t;},{units:0,cost:0,ageWeighted:0,ageUnits:0,be:0,beCount:0});
+      const rows=prepared.map(x=>'<tr><td><b>'+escapeHtml(x.entry.item)+'</b></td><td>'+x.targetQty.toLocaleString()+'</td><td>'+fmt(x.heldCost)+(x.costedQty<x.targetQty?' <small>· '+(x.targetQty-x.costedQty).toLocaleString()+' uncosted</small>':'')+'</td><td>'+(x.weightedAge===null?"Unknown":x.weightedAge.toFixed(1)+" days"+(x.unknownUnits?" · "+x.unknownUnits+" unknown":""))+'</td><td>'+(x.oldestAge===null?"Unknown":Math.floor(x.oldestAge)+" days")+'</td><td><span class="pill '+x.warningClass+'">'+x.warning+'</span></td><td><label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" data-age-warning-key="'+escapeHtml(x.key)+'" '+(x.muted?"":"checked")+'> <small>'+(x.muted?"Off":"On")+'</small></label></td><td>'+(x.standardBreakEven===null?"No known cost":fmt(x.standardBreakEven))+'</td><td>'+(x.anonymousBreakEven===null?"No known cost":fmt(x.anonymousBreakEven))+'</td></tr>').join("");
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+items.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units held</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Known cost held</small><b>'+fmt(totals.cost)+'</b></span><span><small>Avg. break-even</small><b>'+(totals.beCount?fmt(totals.be/totals.beCount):"—")+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units held</th><th>Known cost held</th><th>Average age</th><th>Oldest stock</th><th>Age warning</th><th>Age alerts</th><th>Standard break-even / item</th><th>Anonymous break-even / item</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+    }).join("") : "";
     $("inventoryAgeEmpty").style.display = ageEntries.length ? "none" : "block";
   }
 
