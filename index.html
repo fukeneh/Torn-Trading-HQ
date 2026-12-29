@@ -2922,7 +2922,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionActivityRows").innerHTML = txs.map(tx => {
       const sale = tx.type === "sale", net = sale ? Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0) : Number(tx.quantity)*Number(tx.price);
       const result = sale ? (tx.realizedProfit == null ? "Cost unknown" : fmt(tx.realizedProfit)) : fmt(net);
-      return '<tr><td>'+new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false})+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+escapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
+      return '<tr class="'+(sale?'green':'red')+'"><td>'+new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false})+'</td><td><b>'+(sale?'Sale':'Purchase')+'</b></td><td>'+escapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
     }).join("");
     $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
     const history = sessions.slice().reverse();
