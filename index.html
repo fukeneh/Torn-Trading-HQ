@@ -65,6 +65,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
 <div class="card"><div class="metric-label">Today's found item profit</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Net proceeds from $0-cost items, after fees</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
+<div class="card"><div class="metric-label">Current cash (wallet)</div><div class="metric" id="dashboardCash">Checking Torn…</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div>
 </div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="section" id="spendingBreakdown">
@@ -86,6 +87,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Session sales</div><div class="metric" id="dashSessionSales">$0</div><div class="small" id="dashSessionSold">0 items</div></div>
 <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="dashSessionProfit">$0</div><div class="small">After sale fees</div></div>
 <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="dashSessionRoi">—</div><div class="small">Known cost of items sold</div></div>
+<div class="card"><div class="metric-label">Session position</div><div class="metric" id="dashSessionPosition">—</div><div class="small">Compared with starting cash</div></div>
 </div><p class="small" id="dashSessionBest">Best completed session: none yet.</p>
 </div>
 <div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
@@ -123,6 +125,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="card"><div class="metric-label">Sales revenue (before fees)</div><div class="metric" id="sessionSalesGross">$0</div><div class="small" id="sessionSoldUnits">0 items sold</div><div class="small">Net after fees: <b id="sessionSales">$0</b></div></div>
     <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="sessionProfit">$0</div><div class="small">After 5% market fee and any recorded anonymous fee</div></div>
     <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></div>
+    <div class="card"><div class="metric-label">Cash on hand</div><div class="metric" id="sessionCash">Checking…</div><div class="small">Current Torn wallet balance</div></div>
+    <div class="card"><div class="metric-label">Session position vs start</div><div class="metric" id="sessionPosition">—</div><div class="small" id="sessionPositionNote">Cash plus remaining session stock at cost</div></div>
   </div>
   <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale. Sales count only against quantities purchased during this session, so sales of older listed stock are excluded unless they are indistinguishable from the same item bought during this session.</div>
   <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Build test session from last 15 minutes</button>
@@ -2260,6 +2264,28 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sessions)); return true; } catch (_) { return false; } };
   const active = () => sessions.find(x => !x.endedAt) || null;
   const paused = session => !!(session && session.pausedAt);
+  let currentCash = null, cashBusy = false;
+  async function refreshTornCash() {
+    if (cashBusy) return currentCash;
+    cashBusy = true;
+    try {
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/cash", {cache:"no-store", signal:AbortSignal.timeout(12000)});
+      const data = await response.json();
+      if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
+      currentCash = Number(data.cash);
+      if ($("dashboardCash")) $("dashboardCash").textContent = fmt(currentCash);
+      if ($("dashboardCashUpdated")) $("dashboardCashUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
+      return currentCash;
+    } catch (_) {
+      if ($("dashboardCash") && currentCash == null) $("dashboardCash").textContent = "Unavailable";
+      if ($("dashboardCashUpdated") && currentCash == null) $("dashboardCashUpdated").textContent = "Torn API money access may be required";
+      return currentCash;
+    } finally { cashBusy = false; }
+  }
+  window.refreshTornCash = refreshTornCash;
+  void refreshTornCash();
+  setInterval(refreshTornCash, 30000);
+
   const transactionsFor = session => {
     const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
     const start = Number(session.startedAt), end = session.endedAt ? Number(session.endedAt) : Date.now();
@@ -2331,6 +2357,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
+    const shownCash = shown ? (shown.endedAt ? (shown.endingCash ?? currentCash) : currentCash) : currentCash;
+    $("sessionCash").textContent = shownCash == null ? "Unavailable" : fmt(shownCash);
+    const remainingSessionCost = Math.max(0, t.buy - t.cost);
+    const sessionPosition = shown && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
+    $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
+    $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition >= 0 ? "green" : "red");
+    $("sessionPositionNote").textContent = sessionPosition == null ? "Start a session with wallet data available" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
     // Mirror the same session calculations on the dashboard; never recompute costs separately.
     $("dashSessionStatus").textContent = current ? (isPaused ? "Session paused" : "Session active") : (shown ? "Last completed session" : "No active session");
     $("dashSessionBuy").textContent = fmt(t.buy);
@@ -2340,6 +2373,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dashSessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("dashSessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("dashSessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
+    $("dashSessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
+    $("dashSessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition >= 0 ? "green" : "red");
     const completed = sessions.filter(s => s.endedAt).map(s => ({session:s, value:totals(s)})).filter(x => x.value.sold > 0 && x.value.cost > 0);
     completed.sort((a,b) => b.value.profit-a.value.profit);
     const best = completed[0];
@@ -2431,7 +2466,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           previous.pausedAt = null;
         }
       }
-      const fresh = {id:startedAt,startedAt,endedAt:null};
+      const startingCash = await refreshTornCash();
+      const fresh = {id:startedAt,startedAt,endedAt:null,startingCash};
       sessions.push(fresh);
       if (!save()) {
         sessions.pop();
@@ -2490,6 +2526,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       current.pausedAt = null;
     }
     current.endedAt = endedAt;
+    current.endingCash = await refreshTornCash();
     save(); if(timer){clearInterval(timer);timer=null;} if(clockTimer){clearInterval(clockTimer);clockTimer=null;} render();
   });
   $("sessionHistoryRows").addEventListener("click", async event => {
@@ -2511,7 +2548,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       else { $("sessionClock").scrollIntoView({behavior:"smooth",block:"center"}); }
       return;
     }
-    const continuation = {id:Date.now(),startedAt:Date.now(),endedAt:null,parentSessionId:target.id};
+    const continuationCash = await refreshTornCash();
+    const continuation = {id:Date.now(),startedAt:Date.now(),endedAt:null,parentSessionId:target.id,startingCash:continuationCash};
     sessions.push(continuation);
     if (!save()) { sessions.pop(); alert("Could not save the continued session in browser storage."); return; }
     render();
