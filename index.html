@@ -208,10 +208,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="row"><h2>Supply Pack Opening Batches</h2><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
     <p class="small">Record each opening session as one batch. Cash recovered reduces the batch's cost before the remaining cost is allocated across the items received by relative market value. Item costs feed into your shared weighted-average inventory, daily ROI and profit.</p>
     <div class="grid">
-      <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyPacksOpened">0</div></div>
-      <div class="card"><div class="metric-label">Total pack spend</div><div class="metric" id="supplyPackSpend">$0</div></div>
-      <div class="card"><div class="metric-label">Cash recovered</div><div class="metric" id="supplyCashRecovered">$0</div></div>
-      <div class="card"><div class="metric-label">Net batch cost</div><div class="metric" id="supplyNetCost">$0</div></div>
+      <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
+      <div class="card"><div class="metric-label">Net cost</div><div class="metric" id="supplyNetCost">$0</div></div>
+      <div class="card"><div class="metric-label">Cash found</div><div class="metric" id="supplyCashRecovered">$0</div></div>
+      <div class="card"><div class="metric-label">Actual average unit cost</div><div class="metric" id="supplyAverageUnitCost">$0</div></div>
+      <div class="card"><div class="metric-label">Value of items found</div><div class="metric" id="supplyItemsValue">$0</div></div>
+      <div class="card"><div class="metric-label">Potential ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
   </div>
   <div class="section">
@@ -3747,7 +3749,8 @@ document.addEventListener('click',function(event){
       const items=priced.map((item,index)=>{
         const allocatedCost=index===priced.length-1?Math.max(0,netCost-allocatedSoFar):netCost*(item.quantity*item.marketPrice/totalMarketValue);
         allocatedSoFar+=allocatedCost;
-        return {...item,marketValue:item.marketPrice,allocatedCost,unitCost:allocatedCost/item.quantity};
+        const catalogueItem=catalogue.get(String(item.itemId));
+        return {...item,marketValue:item.marketPrice,cityPrice:cityShopSellPrice(catalogueItem),allocatedCost,unitCost:allocatedCost/item.quantity};
       });
       const batchId=opening.id+":batch";
       const txs=items.map(item=>({id:batchId+":reward:"+item.itemId,sourceLogId:batchId+":reward:"+item.itemId,date:new Date().toISOString(),type:"purchase",item:item.name,itemId:item.itemId,quantity:item.quantity,price:item.unitCost,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Supply pack opening",batchId}));
@@ -3761,7 +3764,7 @@ document.addEventListener('click',function(event){
       const batch={id:batchId,openingId:opening.id,date:new Date().toISOString(),packs,totalCost,cashRecovered,netCost,items,logs:matching.map(x=>x.id)};
       batches=batches.filter(b=>b.openingId!==opening.id); batches.push(batch);
       if(!saveBatches())throw new Error("Inventory entries were saved, but the batch summary could not be saved. Do not cancel this session; press Fetch again to finish the summary safely.");
-      output.innerHTML='<h3>Opening batch recorded</h3><p><strong>'+packs+'</strong> packs · Pack spend: <strong>'+cash(totalCost)+'</strong> · Cash recovered: <strong>'+cash(cashRecovered)+'</strong> · Net cost allocated: <strong>'+cash(netCost)+'</strong></p><div class="tablewrap"><table><thead><tr><th>Reward</th><th>Qty</th><th>Market value each</th><th>Allocated cost</th><th>Cost each</th></tr></thead><tbody>'+items.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+'</td><td>'+cash(x.marketPrice)+'</td><td>'+cash(x.allocatedCost)+'</td><td>'+cash(x.unitCost)+'</td></tr>').join("")+'</tbody></table></div><p class="small">Cash is recorded separately. Reward costs have been added to your shared weighted-average inventory.</p>';
+      output.innerHTML='<h3>Opening batch recorded</h3><p><strong>'+packs+'</strong> packs · Pack spend: <strong>'+cash(totalCost)+'</strong> · Cash recovered: <strong>'+cash(cashRecovered)+'</strong> · Net cost allocated: <strong>'+cash(netCost)+'</strong></p><div class="tablewrap"><table><thead><tr><th>Reward</th><th>Qty</th><th>Market value each</th><th>City price</th><th>Allocated cost</th><th>Cost each</th></tr></thead><tbody>'+items.map(x=>{const marketUrl="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(x.itemId);const cityUrl="https://www.torn.com/city.php";return '<tr><td><a class="inventory-price-link market" href="'+marketUrl+'" target="_blank" rel="noopener noreferrer">'+esc(x.name)+'</a></td><td>'+x.quantity+'</td><td>'+cash(x.marketPrice)+'</td><td>'+(x.cityPrice>0?'<a class="inventory-price-link" href="'+cityUrl+'" target="_blank" rel="noopener noreferrer" title="Open Torn City">'+cash(x.cityPrice)+'</a>':"—")+'</td><td>'+cash(x.allocatedCost)+'</td><td>'+cash(x.unitCost)+'</td></tr>';}).join("")+'</tbody></table></div><p class="small">Cash is recorded separately. Reward costs have been added to your shared weighted-average inventory.</p>';
       status.textContent="Complete — opening batch recorded automatically. Fetching again will not duplicate it.";
       localStorage.removeItem(OPEN_KEY); opening=null; openingPreview=null; showOpening(); renderBatches();
     }catch(e){status.textContent=e.message||"Could not complete the opening batch.";}
@@ -3775,10 +3778,16 @@ document.addEventListener('click',function(event){
     const previewCash=previewActive?Number(openingPreview.money)||0:0;
     const previewNet=Math.max(0,previewSpend-previewCash);
     const totals={packs:savedTotals.packs+(previewActive?Number(opening.quantity)||0:0),spend:savedTotals.spend+previewSpend,cash:savedTotals.cash+previewCash,net:savedTotals.net+previewNet};
-    $("supplyPacksOpened").textContent=totals.packs.toLocaleString();
+    const allBatches=batches.concat(previewActive?[{packs:openingPreview.opened||opening.quantity,totalCost:previewSpend,cashRecovered:previewCash,netCost:previewNet,items:openingPreview.items||[]}]:[]);
+    const itemValue=allBatches.reduce((sum,b)=>sum+(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
+    const averageUnitCost=totals.packs>0?totals.net/totals.packs:0;
+    const potentialRoi=totals.net>0?(itemValue-totals.net)/totals.net*100:null;
     $("supplyPackSpend").textContent=cash(totals.spend);
-    $("supplyCashRecovered").textContent=cash(totals.cash);
     $("supplyNetCost").textContent=cash(totals.net);
+    $("supplyCashRecovered").textContent=cash(totals.cash);
+    $("supplyAverageUnitCost").textContent=totals.packs?cash(averageUnitCost):"—";
+    $("supplyItemsValue").textContent=cash(itemValue);
+    $("supplyPotentialRoi").textContent=potentialRoi===null?"—":potentialRoi.toFixed(1)+"%";
     const savedRows=batches.slice().reverse().map(b=>{
       const value=b.items.reduce((n,x)=>n+x.quantity*x.marketValue,0);
       const profit=value-b.netCost;
