@@ -877,7 +877,6 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   let liveInventoryQuantities = null;
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
-  const escapeHtml = value => String(value).replace(/[&<>\"]/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[ch]));
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
   let itemCataloguePromise = null;
   let inventoryCatalogue = [];
