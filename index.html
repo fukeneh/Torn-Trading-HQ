@@ -1687,12 +1687,25 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       return tx.type === dashboardDetailType && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     }).sort((a,b) => new Date(b.date)-new Date(a.date));
     $("dashboardDetailsTitle").textContent = dashboardDetailType === "purchase" ? "Today's purchases" : "Today's sales";
+    const purchaseView = dashboardDetailType === "purchase";
+    const header = $("dashboardDetails").querySelector("thead tr");
+    header.innerHTML = purchaseView
+      ? "<th>Time</th><th>Item</th><th>Quantity</th><th>Paid per item</th><th>Total cost</th><th>Recommended sale / item</th><th>Potential net profit</th>"
+      : "<th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th>";
     $("dashboardDetailRows").innerHTML = rows.map(tx => {
       const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
       const fees = Number(tx.fees || 0), profit = gross - fees - Number(tx.knownCostBasis || 0);
+      if (tx.type === "purchase") {
+        // Target a 25% return on purchase cost after the current sale-fee settings.
+        const netFactor = saleFees(1).net;
+        const recommended = Math.ceil(price * 1.25 / netFactor);
+        const projected = saleFees(recommended * qty).net - gross;
+        return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
+      }
       return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(profit) : "—") + '</td></tr>';
     }).join("");
-    $("dashboardDetailEmpty").textContent = rows.length ? "" : "No " + (dashboardDetailType === "purchase" ? "purchases" : "sales") + " recorded today.";
+    if (purchaseView) $("dashboardDetailEmpty").textContent = rows.length ? "Recommended prices target 25% net ROI after sale fees, using the current anonymous-fee setting. Estimates are not guaranteed market prices." : "No purchases recorded today.";
+    else $("dashboardDetailEmpty").textContent = rows.length ? "" : "No " + (dashboardDetailType === "purchase" ? "purchases" : "sales") + " recorded today.";
   }
   document.querySelectorAll("[data-daily-detail]").forEach(b => b.addEventListener("click", () => {
     dashboardDetailType = dashboardDetailType === b.dataset.dailyDetail ? null : b.dataset.dailyDetail;
