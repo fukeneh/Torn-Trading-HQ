@@ -1691,7 +1691,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const header = $("dashboardDetails").querySelector("thead tr");
     header.innerHTML = purchaseView
       ? "<th>Time</th><th>Item</th><th>Quantity</th><th>Paid per item</th><th>Total cost</th><th>Recommended sale / item</th><th>Potential net profit</th>"
-      : "<th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th>";
+      : "<th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th><th>ROI</th>";
     $("dashboardDetailRows").innerHTML = rows.map(tx => {
       const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
       const fees = Number(tx.fees || 0), profit = gross - fees - Number(tx.knownCostBasis || 0);
@@ -1702,7 +1702,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const projected = saleFees(recommended * qty).net - gross;
         return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
       }
-      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(profit) : "—") + '</td></tr>';
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(profit) : "—") + '</td><td>' + (() => {
+        const basis = Number(tx.knownCostBasis);
+        return tx.knownCostBasis != null && Number.isFinite(basis) && basis > 0
+          ? pct(profit / basis * 100) : "—";
+      })() + '</td></tr>';
     }).join("");
     if (purchaseView) $("dashboardDetailEmpty").textContent = rows.length ? "Recommended prices target 25% net ROI after sale fees, using the current anonymous-fee setting. Estimates are not guaranteed market prices." : "No purchases recorded today.";
     else $("dashboardDetailEmpty").textContent = rows.length ? "" : "No " + (dashboardDetailType === "purchase" ? "purchases" : "sales") + " recorded today.";
