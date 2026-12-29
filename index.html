@@ -1928,11 +1928,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (tx.type === "purchase") { spend += qty * price; bought += qty; }
       if (tx.type === "sale") {
         const gross = qty * price, fee = Number(tx.fees || 0);
-        const tracked = trackedSale(tx);
+        const accounting = saleAccounting(tx);
+        const tracked = {cost:accounting.cost,profit:accounting.profit};
         sales += gross; sold += qty; fees += fee; cost += tracked.cost;
-        foundProfit += saleAccounting(tx).foundProfit;
+        foundProfit += accounting.foundProfit;
         profit += tracked.profit; roiProfit += tracked.profit;
-        assumed += foundUnits;
+        assumed += accounting.foundUnits;
       }
     }
     $("dashboardDay").textContent = tctDay(now) + " · TCT (00:00–23:59)";
