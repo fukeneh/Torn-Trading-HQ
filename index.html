@@ -2205,7 +2205,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const url = linkItem ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(linkItem.id) : "https://www.torn.com/page.php?sid=ItemMarket";
         return '<tr><td><a class="performance-market-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(g.item) + '</a></td><td>' + g.sold.toLocaleString() + '</td><td>' + fmt(g.gross) + '</td><td class="' + (g.profit >= 0 ? "green" : "red") + '">' + fmt(g.profit) + '</td><td class="green">' + fmt(g.foundProfit) + '</td><td>' + itemRoi + '</td><td>' + stock.toLocaleString() + '</td><td>' + fmt(heldCost) + '</td></tr>';
       }).join("");
-      return '<details class="inventory-category insight-category"><summary><span class="insight-category-name">' + escapeHtml(category) + '<span class="small">' + items.length + ' item(s)</span></span><span class="insight-category-totals"><span><small>Units sold</small><b>' + totals.sold.toLocaleString() + '</b></span><span><small>Gross sales</small><b>' + fmt(totals.gross) + '</b></span><span><small>Trading profit</small><b class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</b></span><span><small>Found-item profit</small><b class="green">' + fmt(totals.foundProfit) + '</b></span><span><small>In stock</small><b>' + totals.stock.toLocaleString() + '</b></span><span><small>Cash tied up</small><b>' + fmt(totals.heldCost) + '</b></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Realized profit</th><th>Found-item profit</th><th>ROI</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody>' + itemRows + '</tbody><tfoot><tr><th>Category total</th><th>' + totals.sold.toLocaleString() + '</th><th>' + fmt(totals.gross) + '</th><th class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</th><th class="green">' + fmt(totals.foundProfit) + '</th><th>—</th><th>' + totals.stock.toLocaleString() + '</th><th>' + fmt(totals.heldCost) + '</th></tr></tfoot></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>' + escapeHtml(category) + '</b><span class="small">' + items.length + ' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units sold</small><b>' + totals.sold.toLocaleString() + '</b></span><span><small>Gross sales</small><b>' + fmt(totals.gross) + '</b></span><span><small>Trading profit</small><b class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Realized profit</th><th>Found-item profit</th><th>ROI</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody>' + itemRows + '</tbody><tfoot><tr><th>Category total</th><th>' + totals.sold.toLocaleString() + '</th><th>' + fmt(totals.gross) + '</th><th class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</th><th class="green">' + fmt(totals.foundProfit) + '</th><th>—</th><th>' + totals.stock.toLocaleString() + '</th><th>' + fmt(totals.heldCost) + '</th></tr></tfoot></table></div></details>';
     }).join("") : '<div class="empty">No completed sales recorded yet.</div>';
     $("itemLeaderboardEmpty").style.display = rows.length ? "none" : "block";
 
@@ -2314,21 +2314,32 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized trading profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees))+metric("Found item profit",fmt(total.foundProfit),"green");
     const note=$ (ids[1]);
     if(note) note.textContent=total.unknown||total.unpriced?"Found item profit is net proceeds from $0-cost or unknown-cost units after fees. It is shown separately and excluded from realized trading profit and ROI. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+
     const recentGroups=[...groups.entries()].filter(([,g])=>period ? (g.bought || g.sold) : g.moved24);
-    $ (ids[2]).innerHTML=recentGroups.length ? recentGroups.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
-      const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
-      const stock=entry?Number(entry.quantity)||0:0;
-      const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
-      const factor=saleFees(1).net;
-      const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
-      const profit=g.profit;
-      // Colour by realized, fee-adjusted ROI on sales with a known cost basis.
-      const itemRoi=g.sold>0 && g.cost>0 ? g.profit/g.cost*100 : null;
-      const nameClass=itemRoi===null ? "roi-unsold" : itemRoi>=25 ? "green" : itemRoi>=5 ? "yellow" : "red";
-      const catalogueItem=[...inventoryCatalogue,...scannerCatalogue].find(i=>String(i.name).trim().toLowerCase()===key && Number(i.id)>0);
-      const marketUrl=catalogueItem ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(catalogueItem.id) : "https://www.torn.com/page.php?sid=ItemMarket";
-      return '<tr><td class="'+nameClass+'"><a class="performance-market-link" data-item-name="'+escapeHtml(g.item)+'" href="'+escapeHtml(marketUrl)+'" target="_blank" rel="noopener noreferrer" title="Open in Torn Market">'+escapeHtml(g.item)+'</a></td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td class="green">'+(g.sold?fmt(g.foundProfit):"—")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
-    }).join("") : '<tr><td colspan="14" class="small">No purchases or sales in this period.</td></tr>';
+    const categoryOfName=name=>{
+      const match=[...inventoryCatalogue,...scannerCatalogue].find(i=>String(i.name||"").trim().toLowerCase()===String(name||"").trim().toLowerCase());
+      return String(match?.type??match?.category??match?.type_name??match?.category_name??match?.subcategory??"Other / Uncategorised").trim()||"Other / Uncategorised";
+    };
+    const categories=new Map();
+    for(const pair of recentGroups){const category=categoryOfName(pair[1].item);if(!categories.has(category))categories.set(category,[]);categories.get(category).push(pair);}
+    $ (ids[2]).innerHTML=recentGroups.length?[...categories.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([category,items])=>{
+      const totals=items.reduce((t,[key,g])=>{t.bought+=g.bought;t.spend+=g.spend;t.sold+=g.sold;t.gross+=g.gross;t.profit+=g.profit;return t;},{bought:0,spend:0,sold:0,gross:0,profit:0});
+      const itemRows=items.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
+        const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
+        const stock=entry?Number(entry.quantity)||0:0;
+        const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
+        const factor=saleFees(1).net;
+        const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
+        const profit=g.profit;
+        const itemRoi=g.sold>0&&g.cost>0?g.profit/g.cost*100:null;
+        const nameClass=itemRoi===null?"roi-unsold":itemRoi>=25?"green":itemRoi>=5?"yellow":"red";
+        const catalogueItem=[...inventoryCatalogue,...scannerCatalogue].find(i=>String(i.name).trim().toLowerCase()===key&&Number(i.id)>0);
+        const marketUrl=catalogueItem?"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(catalogueItem.id):"https://www.torn.com/page.php?sid=ItemMarket";
+        return '<tr><td class="'+nameClass+'"><a class="performance-market-link" data-item-name="'+escapeHtml(g.item)+'" href="'+escapeHtml(marketUrl)+'" target="_blank" rel="noopener noreferrer" title="Open in Torn Market">'+escapeHtml(g.item)+'</a></td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td class="green">'+(g.sold?fmt(g.foundProfit):"—")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
+      }).join("");
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+items.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Purchases</small><b>'+fmt(totals.spend)+'</b></span><span><small>Sales</small><b>'+fmt(totals.gross)+'</b></span><span><small>Trading profit</small><b class="'+(totals.profit>=0?"green":"red")+'">'+fmt(totals.profit)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody>'+itemRows+'</tbody></table></div></details>';
+    }).join(""):'<div class="empty">No purchases or sales in this period.</div>';
+
   }
   window.resetSpendingPeriod = function () {
     if (!window.confirm("Start a new spending tracking period from zero? Your transaction history, inventory and cost basis will remain unchanged.")) return;
