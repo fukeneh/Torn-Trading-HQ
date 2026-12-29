@@ -73,6 +73,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="field"><label>Sell fee (%)</label><input id="tradeFee" type="number" min="0" max="100" value="0"></div>
 <div class="field" style="justify-content:end"><button class="btn primary" onclick="addTrade()">Add trade</button></div>
 </div></div>
+<div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Sold 24h</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
 <div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
 </section>
 <section id="calculator" class="tab">
@@ -1776,7 +1777,50 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }).join("") + (graphDays.some(([,d])=>d.unknown) ? '<div class="small">* Untracked acquisition costs are assumed $0.</div>' : '') : '<div class="small">No sales available to graph yet.</div>';
     $("dailyHistoryEmpty").style.display = days.size ? "none" : "block";
   }
+  function renderTradePerformance() {
+    const groups = new Map();
+    const group = name => {
+      const key = String(name).trim().toLowerCase();
+      if (!groups.has(key)) groups.set(key, {item:name,bought:0,spend:0,sold:0,gross:0,fees:0,cost:0,profit:0,unknown:0,unpriced:0,d24:0,d7:0});
+      return groups.get(key);
+    };
+    const now = Date.now();
+    for (const tx of ledger.transactions) {
+      if (tx.type !== "purchase" && tx.type !== "sale") continue;
+      const q=Number(tx.quantity), p=Number(tx.price);
+      if (!Number.isFinite(q) || q<=0 || !Number.isFinite(p) || p<0) continue;
+      const g=group(tx.item);
+      if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; continue;}
+      g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
+      const age=now-new Date(tx.date).getTime();
+      if(age>=0 && age<86400000) g.d24+=q;
+      if(age>=0 && age<604800000) g.d7+=q;
+      if(tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis))) {
+        g.cost+=Number(tx.knownCostBasis);
+        g.profit+=q*p-Number(tx.fees||0)-Number(tx.knownCostBasis);
+        g.unknown+=Number(tx.unknownCostSold||0);
+      } else {g.unpriced+=q;}
+    }
+    for(const entry of Object.values(ledger.inventory)) if(Number(entry.quantity)>0) group(entry.item);
+    const total={spend:0,gross:0,fees:0,cost:0,profit:0,unknown:0,unpriced:0};
+    for(const g of groups.values()) for(const k of Object.keys(total)) total[k]+=g[k];
+    const roi=(p,c)=>c>0?pct(p/c*100):"—";
+    const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
+    $("tradeTotals").innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees));
+    const note=$("tradePerformanceNote");
+    if(note) note.textContent=total.unknown||total.unpriced?"Some sales have unknown or assumed acquisition costs; profit and ROI are estimates.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+    $("tradePerformanceRows").innerHTML=[...groups.entries()].sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
+      const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
+      const stock=entry?Number(entry.quantity)||0:0;
+      const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
+      const factor=saleFees(1).net;
+      const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
+      const profit=g.profit;
+      return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(profit,g.cost)+'</td></tr>';
+    }).join("");
+  }
   function render() {
+    renderTradePerformance();
     renderDailyHistory();
     const entries = Object.values(ledger.inventory).filter(x => x.quantity > 0).sort((a,b) => a.item.localeCompare(b.item));
     let units = 0, cost = 0, potential = 0;
