@@ -1966,7 +1966,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       "Collectible", "Defensive", "Drug", "Energy Drink", "Enhancer",
       "Flower", "Jewelry", "Material", "Medical", "Melee", "Other",
       "Plushie", "Primary", "Secondary", "Special", "Supply Pack",
-      "Temporary"
+      "Temporary", "Tool"
     ];
     const savedCategories = {};
     const mergeCategorySnapshots = () => {
@@ -2013,30 +2013,41 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const category = categories[index];
         status.textContent = "Refreshing " + category + " (" + (index + 1) + "/" + categories.length + ")…";
         try {
-          const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
-            encodeURIComponent(category) + "&offset=0&limit=250";
-          const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-          const payload = await response.json();
-          if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
-          consecutiveFailures = 0;
-          const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
-            : Array.isArray(payload?.inventory) ? payload.inventory
-            : Array.isArray(payload?.items) ? payload.items
-            : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
-            : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
           const categoryItems = new Map();
-          for (const item of items) {
-            if (item?.equipped === true || item?.is_equipped === true) continue;
-            const id = inventoryItemId(item);
-            const key = id ? String(id) : String(item?.name || "").toLowerCase();
-            if (!key) continue;
-            const amount = Number(item?.amount ?? item?.quantity ?? 0);
-            const current = categoryItems.get(key);
-            if (current) current.amount = Number(current.amount || 0) + amount;
-            else categoryItems.set(key, { ...item, amount });
+          let offset = 0;
+          let pageCount = 0;
+          let fetchedAt = null;
+          while (true) {
+            const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
+              encodeURIComponent(category) + "&offset=" + offset + "&limit=250";
+            const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
+            consecutiveFailures = 0;
+            const pageItems = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
+              : Array.isArray(payload?.inventory) ? payload.inventory
+              : Array.isArray(payload?.items) ? payload.items
+              : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
+              : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
+            fetchedAt = payload?.fetchedAt || fetchedAt;
+            for (const item of pageItems) {
+              if (item?.equipped === true || item?.is_equipped === true) continue;
+              const id = inventoryItemId(item);
+              const key = id ? String(id) : String(item?.name || "").toLowerCase();
+              if (!key) continue;
+              const amount = Number(item?.amount ?? item?.quantity ?? 0);
+              const current = categoryItems.get(key);
+              if (current) current.amount = Number(current.amount || 0) + amount;
+              else categoryItems.set(key, { ...item, amount });
+            }
+            pageCount++;
+            if (pageItems.length < 250) break;
+            if (pageCount >= 20) throw new Error("Category exceeded the 5,000-item safety limit; saved category was left unchanged.");
+            offset += pageItems.length;
           }
-          const cleanItems = [...categoryItems.values()];
-          const fetchedAt = payload?.fetchedAt || new Date().toISOString();
+          const items = [...categoryItems.values()];
+          const cleanItems = items;
+          fetchedAt = fetchedAt || new Date().toISOString();
           // Persist each category before moving on. A later timeout cannot erase it.
           const saveResponse = await fetch("https://torn-trading-hq-api.onrender.com/api/inventory-snapshot", {
             method: "POST",
