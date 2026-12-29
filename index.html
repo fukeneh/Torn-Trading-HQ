@@ -32,6 +32,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
 @media(max-width:430px){.formgrid{grid-template-columns:1fr}.metric{font-size:21px}}
 .dashboard-drill{color:var(--text);font:inherit;text-align:left;cursor:pointer}.dashboard-drill:hover,.dashboard-drill:focus-visible,.dashboard-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}#dashboardDetails[hidden]{display:none}
+.session-products{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}.session-product{background:#0e1929;border:1px solid var(--line);border-radius:11px;padding:10px;text-align:center}.session-product a{display:block;color:var(--text);text-decoration:none}.session-product img{width:100%;height:112px;object-fit:contain;background:#0b1523;border-radius:8px}.session-product a:hover img{outline:2px solid var(--green)}.session-product-name{font-weight:750;margin:8px 0 4px}.session-product .small{margin:3px 0}
 </style>
 </head>
 <body>
@@ -81,6 +82,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale.</div>
 </div>
+<div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Items bought in this session, less any quantities already sold. Tap a picture to open that exact item in Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
 <div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
 <div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed sessions will appear here.</div></div>
 </section>
@@ -1932,6 +1934,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
 (() => {
   const KEY = "tornTradingHQ.sessions.v1";
   let sessions = [];
+  let sessionCatalogue = [];
+  fetch("https://torn-trading-hq-api.onrender.com/api/items")
+    .then(response => { if (!response.ok) throw new Error("Torn catalogue unavailable"); return response.json(); })
+    .then(payload => {
+      const raw = payload?.items ?? payload?.torn?.items ?? [];
+      sessionCatalogue = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([id,item]) => ({id:item?.id ?? Number(id),...(item||{})}));
+      render();
+    }).catch(() => { sessionCatalogue = []; });
   let timer = null, busy = false;
   try { const saved = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(saved)) sessions = saved; } catch (_) {}
   const $ = id => document.getElementById(id);
@@ -1975,6 +1985,26 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
     $("sessionClock").textContent = shown ? (current ? "Started " : "Last session · ") + new Date(shown.startedAt).toLocaleString() + (current ? " · running" : " · ended " + new Date(shown.endedAt).toLocaleString()) : "No active session. Start one when you're ready to trade.");
+    const itemTotals = new Map();
+    txs.forEach(tx => {
+      const key = String(tx.item || "").toLowerCase();
+      if (!key) return;
+      const item = itemTotals.get(key) || {name:tx.item,bought:0,sold:0};
+      if (tx.type === "purchase") item.bought += Number(tx.quantity)||0;
+      else if (tx.type === "sale") item.sold += Number(tx.quantity)||0;
+      itemTotals.set(key,item);
+    });
+    const readyItems = [...itemTotals.values()].filter(item => item.bought > 0 && item.bought-item.sold > 0).sort((a,b)=>a.name.localeCompare(b.name));
+    $("sessionReadyCount").textContent = readyItems.reduce((sum,item)=>sum+item.bought-item.sold,0).toLocaleString() + " units ready";
+    $("sessionProductGrid").innerHTML = readyItems.length ? readyItems.map(item => {
+      const catalogueItem = sessionCatalogue.find(entry => String(entry.name||"").toLowerCase() === item.name.toLowerCase());
+      const itemId = Number(catalogueItem?.id);
+      const remaining = item.bought-item.sold;
+      if (!Number.isSafeInteger(itemId) || itemId <= 0) return '<div class="session-product"><div class="session-product-name">'+scannerEscapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining</div><div class="small">Torn item link unavailable</div></div>';
+      const marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(itemId);
+      const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
+      return '<div class="session-product"><a href="'+marketUrl+'" target="_blank" rel="noopener noreferrer" aria-label="Open '+scannerEscapeHtml(item.name)+' in Torn Market"><img src="'+imageUrl+'" alt="'+scannerEscapeHtml(item.name)+'" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(itemId)+'.png\'}else{this.style.visibility=\'hidden\'}"><div class="session-product-name">'+scannerEscapeHtml(item.name)+'</div></a><div class="small">'+remaining.toLocaleString()+' remaining to list</div><div class="small">'+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div></div>';
+    }).join("") : '<div class="empty">No unsold purchases in this session yet. Purchased items will appear here automatically.</div>';
     $("sessionActivityRows").innerHTML = txs.map(tx => {
       const sale = tx.type === "sale", net = sale ? Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0) : Number(tx.quantity)*Number(tx.price);
       const result = sale ? (tx.realizedProfit == null ? "Cost unknown" : fmt(tx.realizedProfit)) : fmt(net);
