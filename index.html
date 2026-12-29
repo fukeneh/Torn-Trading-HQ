@@ -66,7 +66,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Tap Track price on an item to begin collecting live observations.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Collection runs while the app is open and pauses when it is closed.</div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
-<div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
+<div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
 <div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
 </section>
 <section id="session" class="tab">
@@ -1814,7 +1814,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const groups = new Map();
     const group = name => {
       const key = String(name).trim().toLowerCase();
-      if (!groups.has(key)) groups.set(key, {item:name,bought:0,spend:0,sold:0,gross:0,fees:0,cost:0,profit:0,totalProfit:0,unknown:0,unpriced:0,d24:0,d7:0,moved24:false});
+      if (!groups.has(key)) groups.set(key, {item:name,bought:0,spend:0,sold:0,gross:0,fees:0,cost:0,profit:0,totalProfit:0,unknown:0,unpriced:0,boughtToday:0,d24:0,d7:0,moved24:false});
       return groups.get(key);
     };
     const now = Date.now();
@@ -1825,7 +1825,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const g=group(tx.item);
       const age=now-new Date(tx.date).getTime();
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.moved24=true;
-      if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; continue;}
+      if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.boughtToday+=q; continue;}
       g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.d24+=q;
       if(age>=0 && age<604800000) g.d7+=q;
@@ -1852,8 +1852,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const factor=saleFees(1).net;
       const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
       const profit=g.totalProfit;
-      return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
-    }).join("") : '<tr><td colspan="12" class="small">No purchases or sales today (TCT).</td></tr>';
+      return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
+    }).join("") : '<tr><td colspan="13" class="small">No purchases or sales today (TCT).</td></tr>';
   }
   function render() {
     renderTradePerformance();
