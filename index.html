@@ -1748,7 +1748,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     return {cost:basis,profit:net-basis,units};
   }
   function totalSaleProfit(tx) { return Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0)-Number(tx.knownCostBasis||0); }
-  function tctDay(d) { return d.toISOString().slice(0,10); }
+  function tctDay(d) { return Number.isFinite(d.getTime()) ? d.toISOString().slice(0,10) : ""; }
   function renderDashboardDaily() {
     renderDashboardDetails();
     const now = new Date();
