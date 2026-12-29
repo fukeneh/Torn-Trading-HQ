@@ -77,14 +77,14 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="section" id="spendingBreakdown">
-  <div class="row"><div><h2>Spending breakdown</h2><div class="small">See where your cash has gone, what remains tied up in stock, and what fees you've paid.</div></div></div>
+  <div class="row"><div><h2>Spending breakdown</h2><div class="small" id="spendingPeriodLabel">Tracking purchases and fees since this app was first used on this device.</div></div><button class="btn" type="button" id="resetSpendingPeriod">Reset tracking period</button></div>
   <div class="grid" style="margin-top:12px">
     <div class="card"><div class="metric-label">Today's purchase spend</div><div class="metric" id="spendToday">$0</div><div class="small">Cash spent buying stock today</div></div>
-    <div class="card"><div class="metric-label">Lifetime purchase spend</div><div class="metric" id="spendLifetime">$0</div><div class="small">All recorded purchases</div></div>
+    <div class="card"><div class="metric-label">Tracked purchase spend</div><div class="metric" id="spendLifetime">$0</div><div class="small">All recorded purchases</div></div>
     <div class="card"><div class="metric-label">Cash tied up in inventory</div><div class="metric" id="spendInventory">$0</div><div class="small">Known cost of stock still held</div></div>
     <div class="card"><div class="metric-label">Accumulated market fees</div><div class="metric" id="spendMarketFees">$0</div><div class="small">Mandatory 5% fee on recorded market sales</div></div>
     <div class="card"><div class="metric-label">Accumulated anonymous fees</div><div class="metric" id="spendAnonymousFees">$0</div><div class="small">Optional anonymous sale fees recorded</div></div>
-    <div class="card"><div class="metric-label">Total lifetime sale fees</div><div class="metric" id="spendFees">$0</div><div class="small">Market fees plus anonymous fees</div></div>
+    <div class="card"><div class="metric-label">Total tracked sale fees</div><div class="metric" id="spendFees">$0</div><div class="small">Market fees plus anonymous fees</div></div>
   </div>
   <h3 style="margin-top:18px">Where your purchase money went</h3>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units bought</th><th>Total spent</th><th>Average paid / item</th><th>Still held</th><th>Cost still held</th></tr></thead><tbody id="spendItemRows"></tbody></table></div>
@@ -1055,6 +1055,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
 (function () {
   const STORAGE_KEY = "tornTradingHQ.inventory.v1";
   let ledger = { inventory: {}, transactions: [] };
+  const SPENDING_PERIOD_KEY = "tornTradingHQ.spendingPeriodStartedAt.v1";
+  if (!localStorage.getItem(SPENDING_PERIOD_KEY)) localStorage.setItem(SPENDING_PERIOD_KEY, new Date().toISOString());
+  let spendingPeriodStartedAt = localStorage.getItem(SPENDING_PERIOD_KEY);
   const LIVE_QTY_KEY = "tornTradingHQ.liveInventoryQuantities.v1";
   const AGE_WARNING_DISABLED_KEY = "tornTradingHQ.ageWarningsDisabled.v1";
   let liveInventoryQuantities = null;
@@ -2232,11 +2235,22 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       return '<tr><td class="'+nameClass+'"><a class="performance-market-link" data-item-name="'+escapeHtml(g.item)+'" href="'+escapeHtml(marketUrl)+'" target="_blank" rel="noopener noreferrer" title="Open in Torn Market">'+escapeHtml(g.item)+'</a></td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td class="green">'+(g.sold?fmt(g.foundProfit):"—")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
     }).join("") : '<tr><td colspan="14" class="small">No purchases or sales in this period.</td></tr>';
   }
+  window.resetSpendingPeriod = function () {
+    if (!window.confirm("Start a new spending tracking period from zero? Your transaction history, inventory and cost basis will remain unchanged.")) return;
+    spendingPeriodStartedAt = new Date().toISOString();
+    localStorage.setItem(SPENDING_PERIOD_KEY, spendingPeriodStartedAt);
+    renderSpendBreakdown();
+  };
   function renderSpendBreakdown() {
     const today=tctDay(new Date());
     let todaySpend=0,lifetimeSpend=0,lifetimeFees=0,lifetimeMarketFees=0,lifetimeAnonymousFees=0;
+    const periodStart = new Date(spendingPeriodStartedAt).getTime();
+    const periodTransactions = ledger.transactions.filter(tx => {
+      const time = new Date(tx.date).getTime();
+      return Number.isFinite(time) && time >= periodStart;
+    });
     const byItem=new Map();
-    for(const tx of ledger.transactions){
+    for(const tx of periodTransactions){
       if(tx.type==="purchase"){
         const qty=Number(tx.quantity)||0, price=Number(tx.price)||0, amount=qty*price;
         lifetimeSpend+=amount;
@@ -2279,6 +2293,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }).join("");
     $("spendItemEmpty").style.display=groups.length?"none":"block";
   }
+  const resetSpendingButton = $("resetSpendingPeriod");
+  if (resetSpendingButton) resetSpendingButton.addEventListener("click", window.resetSpendingPeriod);
   function render() {
     renderSpendBreakdown();
     renderTradingInsights();
