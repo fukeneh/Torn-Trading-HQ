@@ -81,6 +81,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></div>
   </div>
   <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale.</div>
+  <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Recover session from recent Torn activity</button>
 </div>
 <div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Items bought in this session, less any quantities already sold. Tap a picture to open that exact item in Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
 <div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
@@ -1970,6 +1971,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }, {buy:0,bought:0,sold:0,grossSales:0,netSales:0,fees:0,profit:0,cost:0,unknown:0});
   function render() {
     const current = active();
+    const recoveryNotice = $("sessionRecoveryNotice");
+    if (recoveryNotice) {
+      recoveryNotice.textContent = sessions.length
+        ? sessions.length + " saved session record(s) found in this browser. " + (current ? (paused(current) ? "One session is paused." : "One session is active.") : "No session is currently active.")
+        : "No saved session records were found in this browser. Your Torn purchase and sale ledger is separate and has not been changed.";
+      $("recoverRecentSession").style.display = sessions.length ? "none" : "inline-block";
+    }
     const isPaused = paused(current);
     $("sessionStatus").textContent = current ? (isPaused ? "⏸ SESSION PAUSED" : "🟢 SESSION ACTIVE") : "SESSION OFF";
     $("sessionStatus").className = "pill " + (current ? (isPaused ? "yellow" : "green") : "yellow");
@@ -2124,6 +2132,22 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     await sync();
     if (!timer) timer=setInterval(sync,30000);
     $("sessionClock").scrollIntoView({behavior:"smooth",block:"center"});
+  });
+  $("recoverRecentSession").addEventListener("click", async () => {
+    if (sessions.length) { alert("Saved session records already exist. Use the session history below."); return; }
+    const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
+    const cutoff = Date.now() - 24*60*60*1000;
+    const recent = all.filter(tx => ["purchase","sale"].includes(tx.type) && Number.isFinite(new Date(tx.date).getTime()) && new Date(tx.date).getTime() >= cutoff);
+    if (!recent.length) { alert("No purchase or completed-sale transactions from the last 24 hours were found in the imported Torn ledger. No session was created."); return; }
+    const earliest = Math.min(...recent.map(tx => new Date(tx.date).getTime()));
+    const recovered = {id:Date.now(),startedAt:earliest,endedAt:null,recovered:true,recoveryNote:"Reconstructed from Torn ledger activity; original session start and pause times are unavailable."};
+    sessions.push(recovered);
+    if (!save()) { sessions.pop(); alert("Could not save the recovered session in browser storage."); return; }
+    render();
+    if (!clockTimer) clockTimer=setInterval(render,1000);
+    await sync();
+    if (!timer) timer=setInterval(sync,30000);
+    alert("Recovered a session using " + recent.length + " Torn purchase/sale transaction(s) from the last 24 hours. The original session start and pause times could not be recovered, so the start time is estimated from the earliest transaction.");
   });
   $("syncTradingSession").addEventListener("click", sync);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
