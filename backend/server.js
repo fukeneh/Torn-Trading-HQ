@@ -210,7 +210,7 @@ app.get('/api/trades', async (req, res, next) => {
 app.get('/api/trades/:tradeId', async (req, res, next) => {
   try {
     const tradeId = String(req.params.tradeId);
-    if (!/^\\d{1,12}$/.test(tradeId)) return res.status(400).json({error:'Trade ID must be numeric.'});
+    if (!/^\d{1,12}$/.test(tradeId)) return res.status(400).json({error:'Trade ID must be numeric.'});
     const data = await tornGet('user/' + encodeURIComponent(tradeId) + '/trade');
     res.set('Cache-Control','no-store');
     res.json({...data,fetchedAt:new Date().toISOString()});
