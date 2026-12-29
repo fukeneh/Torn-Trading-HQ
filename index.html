@@ -352,10 +352,14 @@ function cityShopSellPrice(item){
   for(const shop of shops){
     if(typeof shop==="number"||typeof shop==="string"){const n=positive(shop);if(n)prices.push(n);continue;}
     if(!shop||typeof shop!=="object")continue;
+    // Torn's shop entries can expose the buy-back amount as a plain
+    // numeric price, not only as a sell_price property.
     const candidates=[
       shop.sell_price,shop.sellPrice,shop.player_sell_price,shop.playerSellPrice,
-      shop.value?.sell_price,shop.value?.sellPrice,shop.prices?.sell_price,
-      shop.prices?.sellPrice,shop.price?.sell_price,shop.price?.sellPrice
+      shop.price,shop.value,shop.cost,
+      shop.value?.sell_price,shop.value?.sellPrice,shop.value?.price,
+      shop.prices?.sell_price,shop.prices?.sellPrice,
+      shop.price?.sell_price,shop.price?.sellPrice
     ];
     for(const candidate of candidates){const n=positive(candidate);if(n)prices.push(n);}
   }
