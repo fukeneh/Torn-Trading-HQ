@@ -952,7 +952,7 @@ function bigMoneyRender() {
       '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer">' + buyLabel +
       '</a> · <a class="inventory-price-link market" href="' + d.marketUrl +
       '" target="_blank" rel="noopener noreferrer">Resell</a></td></tr>';
-  }).join("") : '<tr><td colspan="7" class="empty">No scanned offers currently exceed $100,000 net profit per item. Scanning continues.</td></tr>';
+  }).join("") : '<tr><td colspan="9" class="empty">No scanned offers currently exceed $100,000 net profit per item. Scanning continues.</td></tr>';
   const status = document.getElementById("bigMoneyStatus");
   if (status) status.textContent = "Checked " + top10ScannedCount + " of " + scannerCatalogue.length +
     " catalogue items · " + ranked.length + " qualifying deals · last update " + new Date().toLocaleTimeString();
@@ -972,7 +972,7 @@ function top10Render() {
     const exit=cityExitComparison(d.resalePrice,cityPrice);
     const fees = saleFees(d.resalePrice);
     const netProfit = fees.net - d.buyPrice;
-    return {...d, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
+    return {...d, citySellPrice:cityPrice, exit, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
   }).filter(d => d.roi >= TOP10_MIN_ROI)
     .sort((a,b) => b.roi-a.roi || b.netProfit-a.netProfit)
     .slice(0,10);
@@ -981,12 +981,12 @@ function top10Render() {
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     const safeName = scannerEscapeHtml(d.item);
     return '<tr><td><b>' + safeName + '</b></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
-      '</td><td>' + money(d.resalePrice) + '</td><td>' + (cityPrice?money(cityPrice):'—') + '</td><td>' + exit + '</td><td class="green">' + money(d.netProfit) +
+      '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + d.exit + '</td><td class="green">' + money(d.netProfit) +
       '</td><td class="green">' + pct(d.roi) + '</td><td><a class="inventory-price-link ' +
       (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink +
       '" target="_blank" rel="noopener noreferrer">' + buyLabel + '</a> · <a class="inventory-price-link market" href="' +
       d.marketUrl + '" target="_blank" rel="noopener noreferrer">Resell</a></td></tr>';
-  }).join("") : '<tr><td colspan="7" class="empty">No verified listings currently meet the 25% net ROI minimum. The scan will keep checking.</td></tr>';
+  }).join("") : '<tr><td colspan="9" class="empty">No verified listings currently meet the 25% net ROI minimum. The scan will keep checking.</td></tr>';
   const status = document.getElementById("top10ScanStatus");
   const badge = document.getElementById("top10ScanBadge");
   if (status) status.textContent = "Checked " + top10ScannedCount + " of " + scannerCatalogue.length +
