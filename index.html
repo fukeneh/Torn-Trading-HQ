@@ -340,9 +340,13 @@ function cityShopSellPrice(item){
   const value=item?.value&&typeof item.value==="object"?item.value:{};
   const direct=[value.sell_price,value.sellPrice,item?.sell_price,item?.sellPrice,value.city_sell_price,item?.city_sell_price].map(Number).find(n=>Number.isFinite(n)&&n>0);
   if(direct)return direct;
-  const raw=value.shops??item?.shops??[];
+  // Torn's current /torn/items response puts shop buy-back values inside value.shops.
+  // Keep legacy/root-level shapes as fallbacks for cached or older responses.
+  const raw=value.shops??item?.value?.shops??item?.shops??[];
   const shops=Array.isArray(raw)?raw:Object.values(raw||{});
-  const prices=shops.map(shop=>Number(shop?.sell_price??shop?.sellPrice??shop?.sell??0)).filter(n=>Number.isFinite(n)&&n>0);
+  const prices=shops.map(shop=>Number(
+    shop?.sell_price??shop?.sellPrice??shop?.sell??shop?.player_sell_price??shop?.playerSellPrice??0
+  )).filter(n=>Number.isFinite(n)&&n>0);
   return prices.length?Math.max(...prices):0;
 }
 function cityExitComparison(reference,cityPrice){if(!(Number(cityPrice)>0))return "City price unavailable";return saleFees(Number(reference)).net>Number(cityPrice)?"Market pays more":"City pays more";}
