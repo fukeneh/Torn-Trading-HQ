@@ -67,6 +67,18 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
+<div class="section" id="spendingBreakdown">
+  <div class="row"><div><h2>Spending breakdown</h2><div class="small">See where your cash has gone, what remains tied up in stock, and what fees you've paid.</div></div></div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><div class="metric-label">Today's purchase spend</div><div class="metric" id="spendToday">$0</div><div class="small">Cash spent buying stock today</div></div>
+    <div class="card"><div class="metric-label">Lifetime purchase spend</div><div class="metric" id="spendLifetime">$0</div><div class="small">All recorded purchases</div></div>
+    <div class="card"><div class="metric-label">Cash tied up in inventory</div><div class="metric" id="spendInventory">$0</div><div class="small">Known cost of stock still held</div></div>
+    <div class="card"><div class="metric-label">Lifetime sale fees</div><div class="metric" id="spendFees">$0</div><div class="small">5% market fee plus anonymous fees</div></div>
+  </div>
+  <h3 style="margin-top:18px">Where your purchase money went</h3>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units bought</th><th>Total spent</th><th>Average paid / item</th><th>Still held</th><th>Cost still held</th></tr></thead><tbody id="spendItemRows"></tbody></table></div>
+  <div class="small" id="spendItemEmpty">No purchases recorded yet.</div>
+</div>
 <div class="section" id="dashboardSessionPanel">
 <div class="row"><div><h2>Trading session</h2><div class="small" id="dashSessionStatus">No active session</div></div><button class="btn" onclick="showTab('session')">Open session →</button></div>
 <div class="grid" style="margin-top:12px">
@@ -2065,7 +2077,42 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       return '<tr><td class="'+nameClass+'"><a class="performance-market-link" data-item-name="'+escapeHtml(g.item)+'" href="'+escapeHtml(marketUrl)+'" target="_blank" rel="noopener noreferrer" title="Open in Torn Market">'+escapeHtml(g.item)+'</a></td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td class="green">'+(g.sold?fmt(g.foundProfit):"—")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
     }).join("") : '<tr><td colspan="14" class="small">No purchases or sales in this period.</td></tr>';
   }
+  function renderSpendBreakdown() {
+    const today=tctDay(new Date());
+    let todaySpend=0,lifetimeSpend=0,lifetimeFees=0;
+    const byItem=new Map();
+    for(const tx of ledger.transactions){
+      if(tx.type==="purchase"){
+        const qty=Number(tx.quantity)||0, price=Number(tx.price)||0, amount=qty*price;
+        lifetimeSpend+=amount;
+        if(tctDay(new Date(tx.date))===today) todaySpend+=amount;
+        const key=String(tx.item||"").trim().toLowerCase();
+        if(!byItem.has(key)) byItem.set(key,{item:tx.item||"Unknown item",qty:0,spend:0,records:[]});
+        const g=byItem.get(key); g.qty+=qty; g.spend+=amount; g.records.push(tx);
+      } else if(tx.type==="sale") lifetimeFees+=Number(tx.fees)||0;
+    }
+    let inventoryCost=0;
+    for(const entry of Object.values(ledger.inventory||{})){
+      const q=Number.isFinite(Number(entry.costedQuantity))?Number(entry.costedQuantity):Number(entry.quantity)||0;
+      inventoryCost+=q*(Number(entry.averageCost)||0);
+    }
+    $("spendToday").textContent=fmt(todaySpend);
+    $("spendLifetime").textContent=fmt(lifetimeSpend);
+    $("spendInventory").textContent=fmt(inventoryCost);
+    $("spendFees").textContent=fmt(lifetimeFees);
+    const groups=[...byItem.values()].sort((a,b)=>b.spend-a.spend);
+    $("spendItemRows").innerHTML=groups.map(g=>{
+      const key=String(g.item).trim().toLowerCase();
+      const stock=Object.values(ledger.inventory||{}).find(e=>String(e.item||"").trim().toLowerCase()===key);
+      const held=stock?Number(stock.quantity)||0:0;
+      const heldCost=stock?(Number.isFinite(Number(stock.costedQuantity))?Number(stock.costedQuantity):held)*(Number(stock.averageCost)||0):0;
+      const history=g.records.sort((a,b)=>new Date(b.date)-new Date(a.date)).map(tx=>'<tr><td>'+new Date(tx.date).toLocaleString()+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+fmt(Number(tx.quantity)*Number(tx.price))+'</td></tr>').join("");
+      return '<tr><td><details><summary><b>'+escapeHtml(g.item)+'</b></summary><div class="tablewrap"><table><thead><tr><th>Purchase date</th><th>Qty</th><th>Paid / item</th><th>Total paid</th></tr></thead><tbody>'+history+'</tbody></table></div></details></td><td>'+g.qty.toLocaleString()+'</td><td><b>'+fmt(g.spend)+'</b></td><td>'+fmt(g.qty?g.spend/g.qty:0)+'</td><td>'+held.toLocaleString()+'</td><td>'+fmt(heldCost)+'</td></tr>';
+    }).join("");
+    $("spendItemEmpty").style.display=groups.length?"none":"block";
+  }
   function render() {
+    renderSpendBreakdown();
     renderTradePerformance();
     if (performanceReady) renderTradePerformance(true);
     renderDailyHistory();
