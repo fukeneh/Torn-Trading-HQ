@@ -72,7 +72,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="session" class="tab">
 <div class="section">
   <div class="row"><div><h2>Trading session</h2><div class="small">Start when you begin trading. Torn purchase and completed-sale logs are synced automatically while this session is running.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
-  <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession">Start Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button></div>
+  <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession">Start New Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button></div>
   <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
   <div class="grid">
     <div class="card"><div class="metric-label">Purchases this session</div><div class="metric" id="sessionPurchases">$0</div><div class="small" id="sessionBoughtUnits">0 items bought</div></div>
@@ -80,7 +80,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="sessionProfit">$0</div><div class="small">After 5% market fee and any recorded anonymous fee</div></div>
     <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></div>
   </div>
-  <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale.</div>
+  <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale. Sales count only against quantities purchased during this session, so sales of older listed stock are excluded unless they are indistinguishable from the same item bought during this session.</div>
   <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Build test session from last 15 minutes</button>
 </div>
 <div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Items bought in this session, less any quantities already sold. Tap a picture to open that exact item in Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
@@ -1953,8 +1953,31 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const transactionsFor = session => {
     const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
     const start = Number(session.startedAt), end = session.endedAt ? Number(session.endedAt) : Date.now();
-    return all.filter(tx => { const at = new Date(tx.date).getTime(); if (!["purchase","sale"].includes(tx.type) || at < start || at > end) return false; return !(session.pauses || []).some(p => at >= Number(p.start) && (p.end == null || at <= Number(p.end))); })
+    const inWindow = all.filter(tx => { const at = new Date(tx.date).getTime(); if (!["purchase","sale"].includes(tx.type) || at < start || at > end) return false; return !(session.pauses || []).some(p => at >= Number(p.start) && (p.end == null || at <= Number(p.end))); })
       .sort((a,b) => new Date(a.date)-new Date(b.date));
+    // A session sale is eligible only to the extent it is backed by purchases made in this session.
+    // This excludes ordinary sales of stock that was already listed before the session began.
+    const sessionPurchases = new Map();
+    const eligible = [];
+    for (const tx of inWindow) {
+      const key = String(tx.item || "").toLowerCase();
+      const qty = Math.max(0, Number(tx.quantity) || 0);
+      if (tx.type === "purchase") {
+        sessionPurchases.set(key, (sessionPurchases.get(key) || 0) + qty);
+        eligible.push(tx);
+      } else {
+        const available = sessionPurchases.get(key) || 0;
+        const counted = Math.min(qty, available);
+        if (counted > 0) {
+          const ratio = counted / qty;
+          eligible.push({...tx, quantity:counted, fees:(Number(tx.fees)||0)*ratio,
+            realizedProfit:tx.realizedProfit == null ? null : Number(tx.realizedProfit)*ratio,
+            knownCostBasis:tx.knownCostBasis == null ? tx.knownCostBasis : Number(tx.knownCostBasis)*ratio});
+          sessionPurchases.set(key, available-counted);
+        }
+      }
+    }
+    return eligible;
   };
   const totals = session => transactionsFor(session).reduce((a,tx) => {
     const qty = Number(tx.quantity)||0, gross = qty*(Number(tx.price)||0);
@@ -1981,7 +2004,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const isPaused = paused(current);
     $("sessionStatus").textContent = current ? (isPaused ? "⏸ SESSION PAUSED" : "🟢 SESSION ACTIVE") : "SESSION OFF";
     $("sessionStatus").className = "pill " + (current ? (isPaused ? "yellow" : "green") : "yellow");
-    $("startTradingSession").disabled = !!current;
+    $("startTradingSession").disabled = false;
     $("pauseTradingSession").disabled = !current;
     $("pauseTradingSession").textContent = isPaused ? "Resume Session" : "Pause Session";
     $("stopTradingSession").disabled = !current;
@@ -2059,13 +2082,32 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     finally { busy=false; render(); }
   }
   $("startTradingSession").addEventListener("click", async () => {
-    if (active()) return;
-    sessions.push({id:Date.now(),startedAt:Date.now(),endedAt:null});
-    if (!save()) { sessions.pop(); alert("Could not save this session in browser storage."); return; }
+    const previous = active();
+    const startedAt = Date.now();
+    if (previous) {
+      previous.endedAt = startedAt;
+      if (paused(previous)) {
+        previous.pausedMs = (Number(previous.pausedMs) || 0) + Math.max(0, startedAt - Number(previous.pausedAt));
+        const openPause = [...(previous.pauses || [])].reverse().find(p => p.end == null);
+        if (openPause) openPause.end = startedAt;
+        previous.pausedAt = null;
+      }
+    }
+    const fresh = {id:startedAt,startedAt,endedAt:null};
+    sessions.push(fresh);
+    if (!save()) {
+      sessions.pop();
+      if (previous) { previous.endedAt = null; previous.pausedAt = previous.pausedAt || null; }
+      alert("Could not save this session in browser storage. Your existing session history was left in place.");
+      render();
+      return;
+    }
+    if (timer) { clearInterval(timer); timer = null; }
+    if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
     render();
-    if (!clockTimer) clockTimer=setInterval(render,1000);
+    clockTimer = setInterval(render,1000);
     await sync();
-    if (!timer) timer=setInterval(sync,30000);
+    timer = setInterval(sync,30000);
   });
   $("pauseTradingSession").addEventListener("click", async () => {
     const current = active();
