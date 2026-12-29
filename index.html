@@ -337,16 +337,28 @@ function potential(d){return d.ref-d.offer}
 function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 function cityShopSellPrice(item){
-  const value=item?.value&&typeof item.value==="object"?item.value:{};
-  const direct=[value.sell_price,value.sellPrice,item?.sell_price,item?.sellPrice,value.city_sell_price,item?.city_sell_price].map(Number).find(n=>Number.isFinite(n)&&n>0);
+  if(!item||typeof item!=="object")return 0;
+  const value=item.value&&typeof item.value==="object"?item.value:{};
+  const positive=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:0};
+  // Legacy Torn fields (kept as fallback while the API migration completes).
+  const direct=[value.sell_price,value.sellPrice,item.sell_price,item.sellPrice,value.city_sell_price,item.city_sell_price]
+    .map(positive).find(Boolean);
   if(direct)return direct;
-  // Torn's current /torn/items response puts shop buy-back values inside value.shops.
-  // Keep legacy/root-level shapes as fallbacks for cached or older responses.
-  const raw=value.shops??item?.value?.shops??item?.shops??[];
+  // API v2: value.shops contains one entry per shop/location. A shop's
+  // sell_price is what that shop pays the player for the item.
+  const raw=value.shops??item.shops??[];
   const shops=Array.isArray(raw)?raw:Object.values(raw||{});
-  const prices=shops.map(shop=>Number(
-    shop?.sell_price??shop?.sellPrice??shop?.sell??shop?.player_sell_price??shop?.playerSellPrice??0
-  )).filter(n=>Number.isFinite(n)&&n>0);
+  const prices=[];
+  for(const shop of shops){
+    if(typeof shop==="number"||typeof shop==="string"){const n=positive(shop);if(n)prices.push(n);continue;}
+    if(!shop||typeof shop!=="object")continue;
+    const candidates=[
+      shop.sell_price,shop.sellPrice,shop.player_sell_price,shop.playerSellPrice,
+      shop.value?.sell_price,shop.value?.sellPrice,shop.prices?.sell_price,
+      shop.prices?.sellPrice,shop.price?.sell_price,shop.price?.sellPrice
+    ];
+    for(const candidate of candidates){const n=positive(candidate);if(n)prices.push(n);}
+  }
   return prices.length?Math.max(...prices):0;
 }
 function cityExitComparison(reference,cityPrice){if(!(Number(cityPrice)>0))return "City price unavailable";return saleFees(Number(reference)).net>Number(cityPrice)?"Market pays more":"City pays more";}
