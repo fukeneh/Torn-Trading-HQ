@@ -119,8 +119,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 <div class="section" id="inventoryAgeBreakdown">
   <h2>Inventory age &amp; break-even prices</h2>
-  <p class="small">Age is reconstructed from recorded purchases and sales using oldest-stock-first tracking. Opening/untracked stock is marked as unknown age. Break-even includes the mandatory 5% sale fee; anonymous break-even assumes the additional 10% fee applies to a sale over $1,000,000.</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units held</th><th>Known cost held</th><th>Average age</th><th>Oldest stock</th><th>Age warning</th><th>Standard break-even / item</th><th>Anonymous break-even / item</th></tr></thead><tbody id="inventoryAgeRows"></tbody></table></div>
+  <p class="small">Age is reconstructed from recorded purchases and sales using oldest-stock-first tracking. Opening/untracked stock is marked as unknown age. You can turn age alerts off for individual items. Break-even includes the mandatory 5% sale fee; anonymous break-even assumes the additional 10% fee applies to a sale over $1,000,000.</p>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units held</th><th>Known cost held</th><th>Average age</th><th>Oldest stock</th><th>Age warning</th><th>Age alerts</th><th>Standard break-even / item</th><th>Anonymous break-even / item</th></tr></thead><tbody id="inventoryAgeRows"></tbody></table></div>
   <div class="small" id="inventoryAgeEmpty">No inventory currently held.</div>
 </div>
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
@@ -1046,7 +1046,16 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const STORAGE_KEY = "tornTradingHQ.inventory.v1";
   let ledger = { inventory: {}, transactions: [] };
   const LIVE_QTY_KEY = "tornTradingHQ.liveInventoryQuantities.v1";
+  const AGE_WARNING_DISABLED_KEY = "tornTradingHQ.ageWarningsDisabled.v1";
   let liveInventoryQuantities = null;
+  function loadAgeWarningDisabled() {
+    try { const value = JSON.parse(localStorage.getItem(AGE_WARNING_DISABLED_KEY) || "[]"); return new Set(Array.isArray(value) ? value.map(x => String(x).toLowerCase()) : []); }
+    catch (_) { return new Set(); }
+  }
+  let ageWarningDisabled = loadAgeWarningDisabled();
+  function saveAgeWarningDisabled() {
+    try { localStorage.setItem(AGE_WARNING_DISABLED_KEY, JSON.stringify([...ageWarningDisabled])); } catch (_) {}
+  }
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
   const safeNum = n => Number.isFinite(Number(n)) ? Number(n) : 0;
@@ -1687,6 +1696,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         // and adding those repeated snapshots inflates owned quantities.
         const categoryItems = new Map();
         for (const item of items) {
+          // Torn marks individually equipped inventory rows; never treat these as tradable stock.
+          if (item?.equipped === true || item?.is_equipped === true) continue;
           const id = inventoryItemId(item);
           const key = id ? String(id) : String(item?.name || "").toLowerCase();
           if (!key) continue;
@@ -2137,10 +2148,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const anonymousBreakEven = avgCost == null ? null : Math.ceil(avgCost / 0.85);
       const ageLabel = weightedAge == null ? "Unknown" : weightedAge.toFixed(1) + " days" + (unknownUnits ? " · " + unknownUnits + " unknown" : "");
       const oldestLabel = oldestAge == null ? "Unknown" : Math.floor(oldestAge) + " days";
-      const warning = oldestAge == null ? "Unknown age" : oldestAge >= 14 ? "Aging stock" : oldestAge >= 7 ? "Slow stock" : "Fresh";
-      const warningClass = oldestAge == null ? "yellow" : oldestAge >= 14 ? "red" : oldestAge >= 7 ? "yellow" : "green";
-      return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + targetQty.toLocaleString() + '</td><td>' + fmt(heldCost) + (costedQty < targetQty ? ' <small>· ' + (targetQty-costedQty).toLocaleString() + ' uncosted</small>' : '') + '</td><td>' + ageLabel + '</td><td>' + oldestLabel + '</td><td><span class="pill ' + warningClass + '">' + warning + '</span></td><td>' + (standardBreakEven == null ? "No known cost" : fmt(standardBreakEven)) + '</td><td>' + (anonymousBreakEven == null ? "No known cost" : fmt(anonymousBreakEven)) + '</td></tr>';
-    }).join("") : '<tr><td colspan="8" class="small">No inventory currently held.</td></tr>';
+      const muted = ageWarningDisabled.has(key);
+      const warning = muted ? "Muted" : oldestAge == null ? "Unknown age" : oldestAge >= 14 ? "Aging stock" : oldestAge >= 7 ? "Slow stock" : "Fresh";
+      const warningClass = muted ? "" : oldestAge == null ? "yellow" : oldestAge >= 14 ? "red" : oldestAge >= 7 ? "yellow" : "green";
+      return '<tr><td><b>' + escapeHtml(entry.item) + '</b></td><td>' + targetQty.toLocaleString() + '</td><td>' + fmt(heldCost) + (costedQty < targetQty ? ' <small>· ' + (targetQty-costedQty).toLocaleString() + ' uncosted</small>' : '') + '</td><td>' + ageLabel + '</td><td>' + oldestLabel + '</td><td><span class="pill ' + warningClass + '">' + warning + '</span></td><td><label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" data-age-warning-key="' + escapeHtml(key) + '" ' + (muted ? "" : "checked") + '> <small>' + (muted ? "Off" : "On") + '</small></label></td><td>' + (standardBreakEven == null ? "No known cost" : fmt(standardBreakEven)) + '</td><td>' + (anonymousBreakEven == null ? "No known cost" : fmt(anonymousBreakEven)) + '</td></tr>';
+    }).join("") : '<tr><td colspan="9" class="small">No inventory currently held.</td></tr>';
     $("inventoryAgeEmpty").style.display = ageEntries.length ? "none" : "block";
   }
 
@@ -2290,6 +2302,15 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const a = document.createElement("a"); a.href = url; a.download = "torn-trading-hq-inventory.csv"; a.click();
     URL.revokeObjectURL(url);
   }
+  $("inventoryAgeRows").addEventListener("change", event => {
+    const control = event.target.closest("input[data-age-warning-key]");
+    if (!control) return;
+    const key = String(control.dataset.ageWarningKey || "").toLowerCase();
+    if (!key) return;
+    if (control.checked) ageWarningDisabled.delete(key); else ageWarningDisabled.add(key);
+    saveAgeWarningDisabled();
+    renderTradingInsights();
+  });
   $("refreshTornInventory").addEventListener("click", () => refreshTornInventory(true));
   $("importTornPurchases").addEventListener("click", importTornPurchases);
   $("importTornSales").addEventListener("click", importTornSales);
