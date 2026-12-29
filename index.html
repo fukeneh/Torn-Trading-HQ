@@ -144,7 +144,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Scan a batch of catalogue items to find price gaps. Each scan checks up to 30 items; use Scan next batch to continue through the catalogue.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Units available</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="10" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="small">Calculations use visible listing quantities and prices. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
+  <div class="small">Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -1006,14 +1006,16 @@ let gapScanCursor = 0;
 let gapScanBusy = false;
 let gapOpportunityResults = [];
 function gapListingQuantity(listing) {
-  const n = Number(listing?.quantity ?? listing?.qty ?? listing?.amount ?? listing?.count ?? 1);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+  const raw = listing?.quantity ?? listing?.qty ?? listing?.amount ?? listing?.count;
+  if (raw === undefined || raw === null || raw === "") return 0;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 function analyseMarketGap(item, marketPayload, minJump) {
   const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
   const listings = (Array.isArray(market?.listings) ? market.listings : [])
     .map(x => ({price:Number(x?.price), quantity:gapListingQuantity(x)}))
-    .filter(x => Number.isFinite(x.price) && x.price > 0)
+    .filter(x => Number.isFinite(x.price) && x.price > 0 && x.quantity > 0)
     .sort((a,b) => a.price-b.price);
   if (listings.length < 2) return null;
   const tiers = [];
