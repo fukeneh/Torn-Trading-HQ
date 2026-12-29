@@ -1293,7 +1293,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           const price = Number.isFinite(each) && each > 0 ? each :
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
-          if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0) { skipped++; continue; }
+          if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) { skipped++; continue; }
           purchases.push({ sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price });
           known.add(sourceLogId);
         }
@@ -1930,6 +1930,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
   window.renderInventoryLedger = render;
   window.refreshSessionActivity = async function () {
+    await loadInventoryCatalogue();
     await importTornPurchases();
     await importTornSales();
     render();
