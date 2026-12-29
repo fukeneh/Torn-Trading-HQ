@@ -948,10 +948,15 @@ let actualSalePriceStats = new Map();
 let actualSaleHistoryLoaded = false;
 async function loadActualSalePriceStats(force = false) {
   if (actualSaleHistoryLoaded && !force) return;
-  const response = await fetch(TORN_API_BASE + "/api/sales-history", {cache:"no-store"});
-  if (!response.ok) throw new Error("Saved actual sale prices are unavailable.");
-  const payload = await response.json();
-  actualSalePriceStats = new Map((Array.isArray(payload.items) ? payload.items : []).map(row => [Number(row.itemId),row]));
+  try {
+    const response = await fetch(TORN_API_BASE + "/api/sales-history", {cache:"no-store"});
+    if (!response.ok) throw new Error("Saved actual sale prices are unavailable.");
+    const payload = await response.json();
+    actualSalePriceStats = new Map((Array.isArray(payload.items) ? payload.items : []).map(row => [Number(row.itemId),row]));
+  } catch (error) {
+    actualSalePriceStats = new Map();
+    console.warn("Actual sale history unavailable; using Torn Market averages.", error);
+  }
   actualSaleHistoryLoaded = true;
 }
 function actualSaleStats(itemId) {
