@@ -3680,11 +3680,22 @@ document.addEventListener('click',function(event){
       $("openingLogStatus").textContent=openingPreview?"Previous session and reward preview restored. Press Fetch to continue processing.":"Previous active session restored. Press Fetch opening results from Torn to continue.";
       $("openingLogResults").innerHTML=openingPreview?"<h3>Saved reward preview</h3><ul>"+(openingPreview.items||[]).map(x=>"<li>"+esc(x.name)+" × "+x.quantity+"</li>").join("")+"</ul><p class=small>Prices and pack costs are not confirmed yet.</p>":"";
     }else{
-      opening=null;openingPreview=null;displaySessionId=choice.batch.openingId||"";
-      try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}
+      // Resume from the latest completed batch by creating a continuation segment.
+      // Keep the completed batch untouched; the continuation only fetches logs from now onward.
+      const resumedAt=new Date().toISOString();
+      opening={id:"opening-"+Date.now(),date:resumedAt,parentBatchId:choice.batch.id||choice.batch.openingId||null,continuedFrom:choice.batch.date||null};
+      openingPreview=null;displaySessionId=opening.id;
+      try{
+        localStorage.setItem(OPEN_KEY,JSON.stringify(opening));
+        localStorage.setItem(DISPLAY_KEY,displaySessionId);
+        localStorage.removeItem(PREVIEW_KEY);
+      }catch(_){
+        opening=null;
+        $("openingLogStatus").textContent="Could not save the continued session. Your completed session is unchanged.";
+      }
       showOpening();
-      $("openingLogStatus").textContent="Completed session reopened for review. It is already recorded and won't be imported twice.";
-      $("openingLogResults").innerHTML="<h3>Completed session</h3><p>"+(choice.batch.packs||0)+" packs · "+(choice.batch.items||[]).map(x=>esc(x.name)+" × "+x.quantity).join(", ")+"</p>";
+      $("openingLogStatus").textContent="Session continued. Your previous batch is preserved; Fetch will collect only new pack activity from this point onward.";
+      $("openingLogResults").innerHTML="<h3>Continuing from previous session</h3><p>Previous batch: "+(choice.batch.packs||0)+" packs opened · "+(choice.batch.items||[]).map(x=>esc(x.name)+" × "+x.quantity).join(", ")+"</p><p>New activity will be recorded separately so nothing is counted twice.</p>";
     }
     $("retrievedSessionPanel").hidden=true;renderBatches();
   });
