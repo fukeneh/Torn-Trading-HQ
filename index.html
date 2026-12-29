@@ -137,12 +137,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="market-opportunities" class="tab">
 <div class="section">
-  <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Scan next batch</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
+  <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Start auto scan</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
     <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent listing price levels</div></div>
     <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
   </div>
-  <p class="small" id="gapScanStatus" aria-live="polite">Scan a batch of catalogue items to find price gaps. Each scan checks up to 30 items; use Scan next batch to continue through the catalogue.</p>
+  <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Units available</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="10" class="empty">No scan completed yet.</td></tr></tbody></table></div>
   <div class="small">Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
@@ -372,7 +372,7 @@ const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
 function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
 function potential(d){return d.ref-d.offer}
-function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id));if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}}
+function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id));if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}if(id==="market-opportunities"&&!gapScanAutoStarted){gapScanAutoStarted=true;gapScanAuto=true;scanMarketGapBatch();}}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
@@ -1037,6 +1037,8 @@ document.getElementById("scanFastMovers")?.addEventListener("click",()=>{
 // Market gap scanner: scans small batches to respect Torn API rate limits.
 let gapScanCursor = 0;
 let gapScanBusy = false;
+let gapScanAuto = false;
+let gapScanAutoStarted = false;
 let gapOpportunityResults = [];
 function gapListingQuantity(listing) {
   const raw = listing?.quantity ?? listing?.qty ?? listing?.amount ?? listing?.count;
@@ -1085,7 +1087,7 @@ async function scanMarketGapBatch() {
   if(gapScanBusy)return;
   gapScanBusy=true;
   const button=document.getElementById("scanMarketGaps"),badge=document.getElementById("gapScanBadge"),status=document.getElementById("gapScanStatus");
-  if(button)button.disabled=true;
+  if(button){button.disabled=true;button.textContent=gapScanAuto?"Pause auto scan":"Scanning…";}
   if(badge){badge.textContent="SCANNING";badge.className="pill yellow";}
   try {
     if(!scannerCatalogue.length)await loadScannerCatalogue();
@@ -1110,13 +1112,25 @@ async function scanMarketGapBatch() {
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
     }
     gapScanCursor=start+batch.length;
-    if(gapScanCursor>=scannerCatalogue.length)gapScanCursor=0;
-    if(status)status.textContent="Checked "+batch.length+" items in this batch · "+gapOpportunityResults.length+" opportunities currently found · "+(found?"new gaps added.":"no new gaps this batch.");
-    if(badge){badge.textContent="READY";badge.className="pill green";}
-  }catch(error){if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
-  finally{gapScanBusy=false;if(button)button.disabled=false;}
+    const complete=gapScanCursor>=scannerCatalogue.length;
+    if(complete){
+      gapScanCursor=0;
+      gapScanAuto=false;
+      if(status)status.textContent="Full catalogue scan complete: "+scannerCatalogue.length+" items checked · "+gapOpportunityResults.length+" opportunities found.";
+    } else if(status) status.textContent="Checked "+Math.min(gapScanCursor,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
+    if(badge){badge.textContent=gapScanAuto?"AUTO SCAN":(complete?"COMPLETE":"PAUSED");badge.className=gapScanAuto?"pill yellow":"pill green";}
+  }catch(error){gapScanAuto=false;if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
+  finally{
+    gapScanBusy=false;
+    if(button){button.disabled=false;button.textContent=gapScanAuto?"Pause auto scan":"Start auto scan";}
+    if(gapScanAuto)setTimeout(scanMarketGapBatch,1200);
+  }
 }
-document.getElementById("scanMarketGaps")?.addEventListener("click",scanMarketGapBatch);
+document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
+  if(gapScanAuto){gapScanAuto=false;const button=document.getElementById("scanMarketGaps");if(button)button.textContent="Start auto scan";const badge=document.getElementById("gapScanBadge");if(badge)badge.textContent="PAUSED";const status=document.getElementById("gapScanStatus");if(status)status.textContent="Auto scan paused. Press Start auto scan to resume from the next batch.";return;}
+  if(gapScanCursor===0 && gapOpportunityResults.length){gapOpportunityResults=[];renderGapOpportunities();}
+  gapScanAuto=true;scanMarketGapBatch();
+});
 function activeDeals() { return liveDeals; }
 function renderDeals() {
   const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
@@ -1936,6 +1950,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     } finally { if (button) button.disabled = false; }
   }
 
+  function normalizeLedgerItemName(name) {
+    return String(name || "").trim().toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\\s+/g," ").replace(/ies$/,"y").replace(/s$/,"");
+  }
   function resolveLedgerCatalogueItem(name, itemId) {
     const id = Number(itemId);
     if (id > 0) {
@@ -1946,12 +1963,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (!normalized) return null;
     const exact = inventoryCatalogue.find(item => String(item.name || "").trim().toLowerCase() === normalized);
     if (exact) return exact;
-    // Supply-pack entries are typed manually; tolerate a pluralized item name.
-    const singular = normalized.endsWith("s") ? normalized.slice(0, -1) : normalized;
-    return inventoryCatalogue.find(item => {
-      const candidate = String(item.name || "").trim().toLowerCase();
-      return candidate === singular || (candidate.endsWith("s") && candidate.slice(0, -1) === normalized);
-    }) || null;
+    const target = normalizeLedgerItemName(normalized);
+    return inventoryCatalogue.find(item => normalizeLedgerItemName(item.name) === target) || null;
   }
 
   function rebuildLedgerFromTransactions() {
@@ -2159,7 +2172,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           const name = inventoryItemName(item);
           const quantity = inventoryItemQuantity(item);
           const id = inventoryItemId(item);
-          if (name && quantity !== null) refreshedQuantities[name.toLowerCase()] = quantity;
+          if (name && quantity !== null) {
+            refreshedQuantities[name.toLowerCase()] = quantity;
+            refreshedQuantities[normalizeLedgerItemName(name)] = quantity;
+          }
           if (id && quantity !== null) refreshedQuantities[String(id)] = quantity;
         }
         liveInventoryQuantities = refreshedQuantities;
@@ -2204,9 +2220,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (!liveInventoryQuantities) return;
     const catalogueByName = new Map((inventoryCatalogue || []).map(item => [String(item.name || "").trim().toLowerCase(), Number(item.id)]));
     for (const [key, entry] of Object.entries(ledger.inventory || {})) {
-      const itemId = Number(entry.itemId) || catalogueByName.get(String(entry.item || key).trim().toLowerCase()) || 0;
+      const catalogueItem = resolveLedgerCatalogueItem(entry.item || key, entry.itemId);
+      const itemId = Number(entry.itemId) || Number(catalogueItem?.id) || catalogueByName.get(String(entry.item || key).trim().toLowerCase()) || 0;
       const nameKey = String(entry.item || key).trim().toLowerCase();
-      const liveValue = liveInventoryQuantities[nameKey] ?? (itemId ? liveInventoryQuantities[String(itemId)] : undefined);
+      const liveValue = liveInventoryQuantities[nameKey] ?? liveInventoryQuantities[normalizeLedgerItemName(nameKey)] ?? (itemId ? liveInventoryQuantities[String(itemId)] : undefined);
       const liveQty = Math.max(0, Number(liveValue ?? 0));
       const priorCosted = Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : Number(entry.quantity || 0);
       entry.quantity = liveQty;
@@ -2777,7 +2794,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const estimatedMarketValue=market?market*entry.quantity:0;
         const estimate=market?estimatedMarketValue*0.95-itemCost:0;
         units+=entry.quantity;cost+=itemCost;potential+=estimate;
-        const catalogueMatch=inventoryCatalogue.find(item=>String(item.name).toLowerCase()===String(entry.item).toLowerCase());
+        const catalogueMatch=resolveLedgerCatalogueItem(entry.item,entry.itemId);
         const itemId=catalogueMatch?Number(catalogueMatch.id):0;
         const image=itemId?'<img src="https://www.torn.com/images/items/'+itemId+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">':'';
         return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
