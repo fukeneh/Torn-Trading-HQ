@@ -60,7 +60,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
-<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
@@ -121,6 +121,18 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <p class="small" id="bigMoneyStatus" aria-live="polite">Waiting for live market data…</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="bigMoneyRows"><tr><td colspan="9" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Ranked by estimated profit per item, highest first. Uses the same live scan and fee settings as Top 10 Best Deals. Prices may change before purchase or sale.</div>
+</div>
+</section>
+<section id="fast-movers" class="tab">
+<div class="section">
+  <div class="row"><div><h2>Fast Movers</h2><div class="small">Explore items with the most visible market listing activity and potentially worthwhile resale spreads.</div></div><div class="controls"><button class="btn" type="button" id="scanFastMovers">Scan next batch</button><span class="pill yellow" id="fastMoverBadge">READY</span></div></div>
+  <div class="grid" style="margin:12px 0">
+    <div class="card"><div class="metric-label">Minimum estimated net ROI</div><input id="fastMoverMinRoi" type="number" min="0" max="500" value="10" style="width:100%"><div class="small">After the mandatory 5% sale fee</div></div>
+    <div class="card"><div class="metric-label">Market activity</div><div class="metric">Live listings</div><div class="small">Listing count/depth is a proxy, not confirmed completed sales.</div></div>
+  </div>
+  <p class="small" id="fastMoverStatus" aria-live="polite">Scan batches of 30 items to rank visible listing activity. Press again to continue through the catalogue.</p>
+  <div class="tablewrap"><table><thead><tr><th>Rank</th><th>Item</th><th>Visible listings</th><th>Known units</th><th>Lowest ask</th><th>Next price tier</th><th>Market reference</th><th>Est. net ROI</th><th>Open</th></tr></thead><tbody id="fastMoverRows"><tr><td colspan="9" class="empty">No live scan completed yet.</td></tr></tbody></table></div>
+  <div class="small">This ranks current listing activity, not sales velocity. Torn's endpoint does not provide a verified feed of completed sales here. Unit counts are shown only when the listing data includes a quantity. Estimates use Torn's market average when available and deduct the 5% sale fee; they are not guaranteed sale prices. Scanning does not buy, sell, or change your inventory.</div>
 </div>
 </section>
 <section id="market-opportunities" class="tab">
@@ -931,6 +943,64 @@ async function fetchLiveDeals() {
     if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
+// Fast Movers: rank current visible listing activity, not completed sales.
+let fastMoverCursor=0, fastMoverBusy=false, fastMoverResults=[];
+function fastMoverQuantity(listing){
+  for(const key of ["quantity","qty","amount","count"]){
+    const value=Number(listing?.[key]);
+    if(Number.isFinite(value)&&value>0)return Math.floor(value);
+  }
+  return null;
+}
+function analyseFastMover(item,payload,minRoi){
+  const market=payload?.itemmarket??payload?.market?.itemmarket??payload;
+  const details=market?.item??{};
+  const listings=(Array.isArray(market?.listings)?market.listings:[])
+    .map(x=>({price:Number(x?.price),quantity:fastMoverQuantity(x)}))
+    .filter(x=>Number.isFinite(x.price)&&x.price>0).sort((a,b)=>a.price-b.price);
+  if(!listings.length)return null;
+  const lowest=listings[0].price;
+  const next=listings.find(x=>x.price>lowest)?.price||0;
+  const reference=Number(details.average_price??details.market_value??market?.average_price??item.market_value??0);
+  const netRoi=reference>0&&lowest>0?((reference*.95-lowest)/lowest)*100:null;
+  const units=listings.every(x=>x.quantity!==null)?listings.reduce((n,x)=>n+x.quantity,0):null;
+  if(netRoi!==null&&netRoi<minRoi)return null;
+  return {name:details.name||item.name,id:Number(item.id),count:listings.length,units,lowest,next,reference,netRoi,url:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)};
+}
+function renderFastMovers(){
+  const body=document.getElementById("fastMoverRows");if(!body)return;
+  const rows=[...fastMoverResults].sort((a,b)=>b.count-a.count||(b.units||0)-(a.units||0));
+  body.innerHTML=rows.length?rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(x.name)+'</a></td><td>'+x.count.toLocaleString("en-CA")+'</td><td>'+(x.units===null?'—':x.units.toLocaleString("en-CA"))+'</td><td>'+money(x.lowest)+'</td><td>'+(x.next?money(x.next):'—')+'</td><td>'+(x.reference?money(x.reference):'—')+'</td><td>'+(x.netRoi===null?'—':pct(x.netRoi))+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="9" class="empty">No qualifying live listings found in the scanned items.</td></tr>';
+}
+async function scanFastMoverBatch(){
+  if(fastMoverBusy)return;fastMoverBusy=true;
+  const button=document.getElementById("scanFastMovers"),badge=document.getElementById("fastMoverBadge"),status=document.getElementById("fastMoverStatus");
+  if(button)button.disabled=true;if(badge)badge.textContent="SCANNING";
+  try{
+    if(!scannerCatalogue.length)await loadScannerCatalogue();
+    if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
+    const minRoi=Math.max(0,Math.min(500,Number(document.getElementById("fastMoverMinRoi")?.value)||0));
+    const start=fastMoverCursor;let batch=scannerCatalogue.slice(start,start+30);
+    if(!batch.length){fastMoverCursor=0;batch=scannerCatalogue.slice(0,30);}
+    let checked=0;
+    for(let i=0;i<batch.length;i+=3){
+      const group=batch.slice(i,i+3);
+      const results=await Promise.all(group.map(async item=>{
+        try{const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(item.id));if(!response.ok)return null;return analyseFastMover(item,await response.json(),minRoi);}catch(_){return null;}
+      }));
+      checked+=group.length;
+      for(const result of results){if(result){fastMoverResults=fastMoverResults.filter(x=>x.id!==result.id);fastMoverResults.push(result);}}
+      if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+fastMoverResults.length+" qualifying items ranked.";
+      renderFastMovers();
+      if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
+    }
+    fastMoverCursor=start+batch.length;if(fastMoverCursor>=scannerCatalogue.length)fastMoverCursor=0;
+    if(status)status.textContent="Batch complete: "+batch.length+" items checked · "+fastMoverResults.length+" ranked results. Scan next batch to continue.";
+    if(badge)badge.textContent="READY";
+  }catch(error){if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
+  finally{fastMoverBusy=false;if(button)button.disabled=false;}
+}
+document.getElementById("scanFastMovers")?.addEventListener("click",scanFastMoverBatch);
 // Market gap scanner: scans small batches to respect Torn API rate limits.
 let gapScanCursor = 0;
 let gapScanBusy = false;
