@@ -1926,15 +1926,39 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     } finally { if (button) button.disabled = false; }
   }
 
+  function resolveLedgerCatalogueItem(name, itemId) {
+    const id = Number(itemId);
+    if (id > 0) {
+      const byId = inventoryCatalogue.find(item => Number(item.id) === id);
+      if (byId) return byId;
+    }
+    const normalized = String(name || "").trim().toLowerCase();
+    if (!normalized) return null;
+    const exact = inventoryCatalogue.find(item => String(item.name || "").trim().toLowerCase() === normalized);
+    if (exact) return exact;
+    // Supply-pack entries are typed manually; tolerate a pluralized item name.
+    const singular = normalized.endsWith("s") ? normalized.slice(0, -1) : normalized;
+    return inventoryCatalogue.find(item => {
+      const candidate = String(item.name || "").trim().toLowerCase();
+      return candidate === singular || (candidate.endsWith("s") && candidate.slice(0, -1) === normalized);
+    }) || null;
+  }
+
   function rebuildLedgerFromTransactions() {
     const rebuilt = {};
     const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && ["Torn activity log", "Torn inventory snapshot", "Torn player trade", "Supply pack opening"].includes(tx.source))
       .sort((a,b) => new Date(a.date) - new Date(b.date));
     for (const tx of kept) {
-      const key = String(tx.item || "").toLowerCase();
+      const catalogueItem = resolveLedgerCatalogueItem(tx.item, tx.itemId);
+      if (catalogueItem) {
+        tx.itemId = Number(catalogueItem.id);
+        tx.item = catalogueItem.name;
+      }
+      const key = String(tx.item || "").trim().toLowerCase();
       const qty = Number(tx.quantity), price = Number(tx.price);
       if (!key || !Number.isSafeInteger(qty) || qty < 1) continue;
-      const current = rebuilt[key] || { item:tx.item, quantity:0, costedQuantity:0, unknownCostQuantity:0, averageCost:0 };
+      const current = rebuilt[key] || { itemId:Number(tx.itemId)||0, item:tx.item, quantity:0, costedQuantity:0, unknownCostQuantity:0, averageCost:0 };
+      if (!current.itemId && Number(tx.itemId) > 0) current.itemId = Number(tx.itemId);
       if (tx.source === "Torn inventory snapshot") {
         const snapshotQty = Number.isSafeInteger(Number(tx.snapshotQuantity)) ? Number(tx.snapshotQuantity) : qty;
         const openingQty = Math.max(0, snapshotQty - current.quantity);
@@ -2728,7 +2752,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     let units = 0, cost = 0, potential = 0;
     const groupedEntries = new Map();
     entries.forEach(entry => {
-      const match = inventoryCatalogue.find(item => String(item.name).toLowerCase() === String(entry.item).toLowerCase());
+      const match = resolveLedgerCatalogueItem(entry.item, entry.itemId);
       const category = match ? categoryOf(match) : "Other / Uncategorised";
       if (!groupedEntries.has(category)) groupedEntries.set(category, []);
       groupedEntries.get(category).push(entry);
