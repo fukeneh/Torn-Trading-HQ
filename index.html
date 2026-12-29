@@ -347,6 +347,7 @@ function cityShopSellPrice(item){
 }
 function cityExitComparison(reference,cityPrice){if(!(Number(cityPrice)>0))return "City price unavailable";return saleFees(Number(reference)).net>Number(cityPrice)?"Market pays more":"City pays more";}
 function dealMarkup(d,scanner=false){
+  const showPrice=value=>Number.isFinite(Number(value))&&Number(value)>0?money(value):"—";
   let s=signal(d),p=potential(d);
   let itemCell='<b class="'+s+'">'+scannerEscapeHtml(d.item)+'</b>';
   if(scanner&&d.itemId){
@@ -364,12 +365,12 @@ function dealMarkup(d,scanner=false){
       ? '<a class="inventory-price-link bazaar '+bazaarSignal+'" href="'+d.bazaarUrl+'" target="_blank" rel="noopener noreferrer" title="Open this seller’s Bazaar listing">'+money(d.bazaarPrice)+'</a>'
       : '<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span>')+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>'
     : '—';
-  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td><td>'+(Number(d.citySellPrice)>0?money(d.citySellPrice):"—")+'</td><td>'+cityExitComparison(d.ref,d.citySellPrice)+'</td>':'')+
-    (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td class="'+(p>=0?'green':'red')+'">'+money(p)+'</td>')+
+  return '<tr><td>'+itemCell+'</td><td>'+showPrice(d.ref)+'</td><td>'+showPrice(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td><td>'+showPrice(d.citySellPrice)+'</td><td>'+(Number(d.citySellPrice)>0?cityExitComparison(d.ref,d.citySellPrice):"—")+'</td>':'')+
+    (scanner?'<td class="'+(p>=0?'green':'red')+'">'+(Number(d.ref)>0&&Number(d.offer)>0?pct(p/d.ref*100):"—")+'</td><td>'+(Number(d.ref)>0&&Number(d.offer)>0?money(p):"—")+'</td>':'<td class="'+(p>=0?'green':'red')+'">'+(Number(d.ref)>0&&Number(d.offer)>0?money(p):"—")+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
 }
-function renderDeals(){let q=(document.getElementById("searchItem")?.value||"").toLowerCase(),f=document.getElementById("signalFilter")?.value||"all";let ds=emptyDeals.filter(d=>d.item.toLowerCase().includes(q)&&(f==="all"||signal(d)===f));document.getElementById("dealRows").innerHTML=ds.map(d=>dealMarkup(d,true)).join("")||'<tr><td colspan="7" class="empty">No live opportunities match this search.</td></tr>';document.getElementById("topDeals").innerHTML=[...emptyDeals].sort((a,b)=>potential(b)-potential(a)).slice(0,4).map(d=>dealMarkup(d)).join("");document.getElementById("metricDeals").textContent=emptyDeals.filter(d=>signal(d)==="green").length}
+function renderDeals(){let q=(document.getElementById("searchItem")?.value||"").toLowerCase(),f=document.getElementById("signalFilter")?.value||"all";let ds=emptyDeals.filter(d=>d.item.toLowerCase().includes(q)&&(f==="all"||signal(d)===f));document.getElementById("dealRows").innerHTML=ds.map(d=>dealMarkup(d,true)).join("")||'<tr><td colspan="10" class="empty">No live opportunities match this search.</td></tr>';document.getElementById("topDeals").innerHTML=[...emptyDeals].sort((a,b)=>potential(b)-potential(a)).slice(0,4).map(d=>dealMarkup(d)).join("");document.getElementById("metricDeals").textContent=emptyDeals.filter(d=>signal(d)==="green").length}
 document.getElementById("searchItem").addEventListener("input",renderDeals);document.getElementById("signalFilter").addEventListener("change",renderDeals);
 function calculate(){let b=+document.getElementById("calcBuy").value||0,s=+document.getElementById("calcSell").value||0,q=Math.max(0,+document.getElementById("calcQty").value||0),f=Math.min(100,Math.max(0,+document.getElementById("calcFee").value||0))/100,c=b*q,n=s*q*(1-f),p=n-c;document.getElementById("calcCost").textContent=money(c);document.getElementById("calcNet").textContent=money(n);document.getElementById("calcProfit").textContent=money(p);document.getElementById("calcProfit").className="metric "+(p>=0?"green":"red");document.getElementById("calcRoi").textContent=pct(c?p/c*100:0)}
 function addTrade(){let item=document.getElementById("tradeItem").value.trim(),q=+document.getElementById("tradeQty").value,b=+document.getElementById("tradeBuy").value,s=+document.getElementById("tradeSell").value,f=Math.min(100,Math.max(0,+document.getElementById("tradeFee").value||0))/100;if(!item||q<1||b<0||s<0||!Number.isFinite(q)){alert("Enter an item, quantity, and valid prices.");return}trades.unshift({item,q,b,s,f});renderTrades();["tradeItem","tradeBuy","tradeSell"].forEach(id=>document.getElementById(id).value="")}
@@ -989,7 +990,7 @@ function top10Render() {
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     const safeName = scannerEscapeHtml(d.item);
     return '<tr><td><a class="inventory-price-link ' + (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer" title="Open this exact deal: ' + buyLabel + '">' + safeName + '</a></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
-      '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + d.exit + '</td><td class="green">' + money(d.netProfit) +
+      '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + (d.citySellPrice>0?d.exit:"—") + '</td><td class="green">' + money(d.netProfit) +
       '</td><td class="green">' + pct(d.roi) + '</td><td><a class="inventory-price-link ' +
       (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink +
       '" target="_blank" rel="noopener noreferrer">' + buyLabel + '</a> · <a class="inventory-price-link market" href="' +
