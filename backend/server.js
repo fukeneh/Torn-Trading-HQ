@@ -190,7 +190,8 @@ app.get('/api/trades', async (req, res, next) => {
   try {
     const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({error:'Trade limit must be between 1 and 100.'});
-    const query = new URLSearchParams({cat:'finished', limit:String(limit), sort:'desc'});
+    const thirtyDaysAgo = Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60;
+    const query = new URLSearchParams({cat:'finished', limit:String(limit), sort:'desc', from:String(thirtyDaysAgo)});
     if (req.query.from !== undefined) {
       const from = Number(req.query.from);
       if (!Number.isSafeInteger(from) || from < 0) return res.status(400).json({error:'Invalid trade start timestamp.'});
