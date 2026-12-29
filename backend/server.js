@@ -84,7 +84,7 @@ async function tornGet(path) {
 app.get('/api/market/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
-    if (!/^\\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `market:${itemId}`;
     const cacheKey = `price_cache:${key}`;
     const ttl = 5 * 60_000;
@@ -115,7 +115,7 @@ app.get('/api/market/:itemId', async (req, res, next) => {
 app.get('/api/bazaar/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
-    if (!/^\\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `bazaar:${itemId}`;
     const cacheKey = `price_cache:${key}`;
     const ttl = 60_000;
