@@ -186,7 +186,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     <div class="grid">
       <div class="card"><div class="metric-label">Financial units remaining</div><div class="metric" id="invUnits">0</div></div>
       <div class="card"><div class="metric-label">Known inventory cost</div><div class="metric" id="invCost">$0</div></div>
-      <div class="card"><div class="metric-label">Known realized profit</div><div class="metric" id="invRealized">$0</div></div>
+      <div class="card"><div class="metric-label">Known realized profit</div><div class="metric" id="invRealized">$0</div><div class="metric-label">Realized ROI: <span id="invRealizedRoi">—</span></div></div>
       <div class="card"><div class="metric-label">Potential profit (costed stock)</div><div class="metric" id="invPotential">$0</div></div>
     </div>
   </div>
@@ -1687,6 +1687,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("invCost").textContent = fmt(cost);
     $("invRealized").textContent = fmt(realized);
     $("invRealized").className = "metric " + (realized >= 0 ? "green" : "red");
+    const costedSales = ledger.transactions.filter(tx => tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) && Number(tx.knownCostBasis) >= 0);
+    const soldCost = costedSales.reduce((sum, tx) => sum + Number(tx.knownCostBasis), 0);
+    const soldProfit = costedSales.reduce((sum, tx) => sum + Number(tx.realizedProfit), 0);
+    $("invRealizedRoi").textContent = soldCost > 0 ? pct(soldProfit / soldCost * 100) : "—";
+    $("invRealizedRoi").className = soldCost > 0 ? (soldProfit >= 0 ? "green" : "red") : "";
     $("invPotential").textContent = fmt(potential);
     $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
     $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td class="' + (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
