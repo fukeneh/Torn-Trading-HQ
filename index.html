@@ -1957,6 +1957,25 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
   let sessions = [];
   let sessionCatalogue = [];
+  const sessionMarketPrices = new Map();
+  const sessionMarketRequests = new Map();
+  const sessionMarketRetryAt = new Map();
+  function requestSessionMarketPrice(itemId) {
+    const key = String(itemId);
+    if (!key || sessionMarketPrices.has(key) || sessionMarketRequests.has(key) || Date.now() < (sessionMarketRetryAt.get(key) || 0)) return;
+    const request = fetch("https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(key), {cache:"no-store"})
+      .then(response => { if (!response.ok) throw new Error("Market lookup HTTP " + response.status); return response.json(); })
+      .then(payload => {
+        const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
+        const listings = Array.isArray(market?.listings) ? market.listings : [];
+        const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
+        if (prices.length) sessionMarketPrices.set(key, Math.min(...prices));
+        else sessionMarketRetryAt.set(key, Date.now() + 30_000);
+      })
+      .catch(() => { sessionMarketRetryAt.set(key, Date.now() + 30_000); })
+      .finally(() => { sessionMarketRequests.delete(key); if (typeof window.renderTradingSession === "function") window.renderTradingSession(); });
+    sessionMarketRequests.set(key, request);
+  }
   fetch("https://torn-trading-hq-api.onrender.com/api/items")
     .then(response => { if (!response.ok) throw new Error("Torn catalogue unavailable"); return response.json(); })
     .then(payload => {
@@ -2070,7 +2089,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const liveQuantity = liveQuantityKnown ? Math.max(0, Number(liveQuantities[item.name.toLowerCase()] || 0)) : null;
       const needsListing = liveQuantityKnown && liveQuantity > 0;
       const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0;
-      const currentMarket = typeof window.getTradingCurrentMarketPrice === "function" ? window.getTradingCurrentMarketPrice(item.name, itemId) : 0;
+      let currentMarket = typeof window.getTradingCurrentMarketPrice === "function" ? window.getTradingCurrentMarketPrice(item.name, itemId) : 0;
+      if (!(currentMarket > 0) && Number.isSafeInteger(itemId) && itemId > 0) requestSessionMarketPrice(itemId);
+      if (!(currentMarket > 0)) currentMarket = sessionMarketPrices.get(String(itemId)) || 0;
       // Suggested ask targets 25% ROI after the mandatory 5% market sale fee.
       const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0;
       const priceLine = '<div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+ (averagePurchase > 0 ? fmt(averagePurchase) : '$0 · found/free') +'</b></div><div><span class="small">Recommended list</span><b class="recommended-price">'+(recommendedList > 0 ? fmt(recommendedList) : '—')+'</b></div><div><span class="small">Current market</span><b class="market-price">'+(currentMarket > 0 ? fmt(currentMarket) : 'Unavailable')+'</b></div></div>';
