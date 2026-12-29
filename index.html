@@ -2343,6 +2343,7 @@ function startPriceTracking(id, name) {
   if (!Array.isArray(priceHistory[id])) priceHistory[id] = [];
   savePriceHistory();
   renderPriceTracker();
+  void restorePriceHistory();
   collectTrackedPrices();
   if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
   document.getElementById("priceTrackerPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
@@ -2409,6 +2410,25 @@ function renderPriceTracker() {
   graph.className = "";
   graph.innerHTML = '<svg class="price-chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Observed lowest listing prices for '+scannerEscapeHtml(item.name)+'"><line x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+(h-bottom)+'" stroke="#40536c"/><line x1="'+left+'" y1="'+(h-bottom)+'" x2="'+(w-right)+'" y2="'+(h-bottom)+'" stroke="#40536c"/>'+yLabels+'<polyline points="'+polyline+'" fill="none" stroke="#39d98a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="'+left+'" y="'+(h-10)+'">'+firstTime+'</text><text x="'+(w-right-55)+'" y="'+(h-10)+'">'+lastTime+'</text></svg><div class="row" style="margin-top:10px"><span>Latest: <b>'+money(values[values.length-1])+'</b></span><span>Low: <b>'+money(min)+'</b></span><span>High: <b>'+money(max)+'</b></span></div>';
 }
+// Restore server-side observations for tracked items after a reload.
+async function restorePriceHistory() {
+  for (const item of trackedPriceItems.slice()) {
+    try {
+      const response = await fetch(TORN_API_BASE + "/api/price-history/" + encodeURIComponent(item.id) + "?minutes=10080", {cache:"no-store"});
+      if (!response.ok) continue;
+      const data = await response.json();
+      const rows = Array.isArray(data.observations) ? data.observations : [];
+      const incoming = rows.filter(row => row.source === "market").map(row => ({
+        time: new Date(row.observed_at).getTime(), price: Number(row.price)
+      })).filter(row => Number.isFinite(row.time) && row.price > 0);
+      const existing = Array.isArray(priceHistory[item.id]) ? priceHistory[item.id] : [];
+      const merged = new Map([...existing, ...incoming].map(row => [Number(row.time), row]));
+      priceHistory[item.id] = [...merged.values()].sort((a,b) => a.time-b.time).slice(-10080);
+    } catch (_) { /* Local history remains available if the database is offline. */ }
+  }
+  savePriceHistory();
+  renderPriceTracker();
+}
 async function collectTrackedPrices() {
   if (priceSampleBusy || !trackedPriceItems.length || document.hidden) return;
   priceSampleBusy = true;
@@ -2443,6 +2463,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (trackedPriceItems.length) {
     selectedPriceItemId = Number(trackedPriceItems[0].id);
     renderPriceTracker();
+    void restorePriceHistory();
     collectTrackedPrices();
     priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
   } else renderPriceTracker();
