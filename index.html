@@ -943,6 +943,20 @@ async function fetchLiveDeals() {
     if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
+// Actual completed sales are the preferred resale signal when available.
+let actualSalePriceStats = new Map();
+let actualSaleHistoryLoaded = false;
+async function loadActualSalePriceStats(force = false) {
+  if (actualSaleHistoryLoaded && !force) return;
+  const response = await fetch(TORN_API_BASE + "/api/sales-history", {cache:"no-store"});
+  if (!response.ok) throw new Error("Saved actual sale prices are unavailable.");
+  const payload = await response.json();
+  actualSalePriceStats = new Map((Array.isArray(payload.items) ? payload.items : []).map(row => [Number(row.itemId),row]));
+  actualSaleHistoryLoaded = true;
+}
+function actualSaleStats(itemId) {
+  return actualSalePriceStats.get(Number(itemId)) || null;
+}
 // Fast Movers: rank current visible listing activity, not completed sales.
 let fastMoverCursor=0, fastMoverBusy=false, fastMoverResults=[];
 function fastMoverQuantity(listing){
@@ -961,8 +975,11 @@ function analyseFastMover(item,payload,minRoi){
   if(!listings.length)return null;
   const lowest=listings[0].price;
   const next=listings.find(x=>x.price>lowest)?.price||0;
-  const reference=Number(details.average_price??details.market_value??market?.average_price??item.market_value??0);
-  const netRoi=reference>0&&lowest>0?((reference*.95-lowest)/lowest)*100:null;
+  const marketReference=Number(details.average_price??details.market_value??market?.average_price??item.market_value??0);
+  const actual=actualSaleStats(item.id);
+  const reference=Number(actual?.averageSalePrice)||marketReference;
+  const netExit=Number(actual?.averageNetSalePrice)||reference*.95;
+  const netRoi=reference>0&&lowest>0?((netExit-lowest)/lowest)*100:null;
   const units=listings.every(x=>x.quantity!==null)?listings.reduce((n,x)=>n+x.quantity,0):null;
   if(netRoi!==null&&netRoi<minRoi)return null;
   return {name:details.name||item.name,id:Number(item.id),count:listings.length,units,lowest,next,reference,netRoi,url:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)};
@@ -977,6 +994,7 @@ async function scanFastMoverBatch(){
   const button=document.getElementById("scanFastMovers"),badge=document.getElementById("fastMoverBadge"),status=document.getElementById("fastMoverStatus");
   if(button)button.disabled=true;if(badge)badge.textContent="SCANNING";
   try{
+    if(!actualSaleHistoryLoaded)await loadActualSalePriceStats();
     if(!scannerCatalogue.length)await loadScannerCatalogue();
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
     const minRoi=Math.max(0,Math.min(500,Number(document.getElementById("fastMoverMinRoi")?.value)||0));
@@ -1154,7 +1172,7 @@ function bigMoneyRender() {
   const body = document.getElementById("bigMoneyRows");
   if (!body) return;
   const ranked = top10Candidates.filter(d => d.buySource !== "Bazaar" || (bazaarFreshnessRank(d.bazaarObservedAt) < 2 && Date.now() - Number(d.checkedAt || 0) < BAZAAR_FRESH_MS)).map(d => {
-    const netProfit = saleFees(d.resalePrice).net - d.buyPrice;
+    const netProfit = (Number(d.actualNetSalePrice) || saleFees(d.resalePrice).net) - d.buyPrice;
     const catalogueItem=scannerCatalogue.find(item=>Number(item.id)===Number(d.itemId));
     const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem)||cityShopSellPrice(d.itemData);
     return {...d, citySellPrice:cityPrice, exit:cityExitComparison(d.resalePrice,cityPrice), netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
@@ -1190,7 +1208,7 @@ function top10Render() {
     const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem);
     const exit=cityExitComparison(d.resalePrice,cityPrice);
     const fees = saleFees(d.resalePrice);
-    const netProfit = fees.net - d.buyPrice;
+    const netProfit = (Number(d.actualNetSalePrice) || fees.net) - d.buyPrice;
     return {...d, citySellPrice:cityPrice, exit, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
   }).filter(d => d.roi >= TOP10_MIN_ROI)
     .sort((a,b) => b.roi-a.roi || b.netProfit-a.netProfit)
@@ -1265,7 +1283,9 @@ async function top10CheckItem(item) {
   if (!choices.length) { top10Candidates = top10Candidates.filter(x => Number(x.itemId) !== Number(item.id)); return; }
   choices.sort((a,b) => a.price-b.price);
   const best = choices[0];
-  const net = saleFees(reference).net;
+  const actual = actualSaleStats(item.id);
+  const resalePrice = Number(actual?.averageSalePrice) || reference;
+  const net = Number(actual?.averageNetSalePrice) || saleFees(reference).net;
   const roi = (net-best.price)/best.price*100;
   if (roi < TOP10_MIN_ROI && net - best.price <= BIG_MONEY_MIN_PROFIT) {
     top10Candidates = top10Candidates.filter(x => Number(x.itemId) !== Number(item.id));
@@ -1273,7 +1293,7 @@ async function top10CheckItem(item) {
   }
   const candidate = {
     item:item.name, itemId:Number(item.id), buySource:best.source,
-    buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl, citySellPrice:cityShopSellPrice(details)||cityShopSellPrice(market?.item)||cityShopSellPrice(item),
+    buyPrice:best.price, buyUrl:best.url, resalePrice, actualNetSalePrice:actual?.averageNetSalePrice || null, actualSaleCount:actual?.salesCount || 0, actualUnitsSold:actual?.unitsSold || 0, resaleSource:actual?.salesCount ? "Your actual sales" : "Torn Market average", marketUrl, citySellPrice:cityShopSellPrice(details)||cityShopSellPrice(market?.item)||cityShopSellPrice(item),
     checkedAt:Date.now(), bazaarObservedAt:best.source === "Bazaar" ? best.observedAt : null
   };
   const oldIndex = top10Candidates.findIndex(x => Number(x.itemId) === Number(item.id));
@@ -1313,6 +1333,7 @@ async function top10ScanNext() {
 }
 async function startTop10Scanner() {
   try {
+    if (!actualSaleHistoryLoaded) await loadActualSalePriceStats();
     if (!scannerCatalogue.length) await loadScannerCatalogue();
     if (top10ScanCursor >= scannerCatalogue.length) top10ScanCursor = 0;
     top10Render();
