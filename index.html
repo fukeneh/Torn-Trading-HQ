@@ -1128,7 +1128,11 @@ function top10Render() {
     const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
     const safeName = scannerEscapeHtml(d.item);
     return '<tr><td><a class="inventory-price-link ' + (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer" title="Open this exact deal: ' + buyLabel + '">' + safeName + '</a></td><td>' + d.buySource + '</td><td>' + money(d.buyPrice) +
-      '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + (d.citySellPrice>0?d.exit:"—") + '</td><td class="green">' + money(d.netProfit) +
+      '</td><td>' + money(d.resalePrice) + '</td><td>' + (d.citySellPrice?money(d.citySellPrice):'—') + '</td><td>' + (d.citySellPrice>0
+      ? (d.exit === "City pays more"
+        ? '<a class="inventory-price-link" href="https://www.torn.com/city.php" target="_blank" rel="noopener noreferrer" title="Open Torn City to sell this item to a city shop">City pays more · Sell in City</a>'
+        : '<a class="inventory-price-link market" href="' + d.marketUrl + '" target="_blank" rel="noopener noreferrer" title="Open this item in Torn Market">Market pays more · Open Market</a>')
+      : '<a class="inventory-price-link market" href="' + d.marketUrl + '" target="_blank" rel="noopener noreferrer" title="Open this item in Torn Market">Open Market</a>') + '</td><td class="green">' + money(d.netProfit) +
       '</td><td class="green">' + pct(d.roi) + '</td><td><a class="inventory-price-link ' +
       (d.buySource === "Bazaar" ? "bazaar" : "market") + '" href="' + buyLink +
       '" target="_blank" rel="noopener noreferrer">' + buyLabel + '</a> · <a class="inventory-price-link market" href="' +
