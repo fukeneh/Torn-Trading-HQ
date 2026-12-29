@@ -125,7 +125,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="fast-movers" class="tab">
 <div class="section">
-  <div class="row"><div><h2>Fast Movers</h2><div class="small">Explore items with the most visible market listing activity and potentially worthwhile resale spreads.</div></div><div class="controls"><button class="btn" type="button" id="scanFastMovers">Scan next batch</button><span class="pill yellow" id="fastMoverBadge">READY</span></div></div>
+  <div class="row"><div><h2>Fast Movers</h2><div class="small">Explore items with the most visible market listing activity and potentially worthwhile resale spreads.</div></div><div class="controls"><button class="btn" type="button" id="scanFastMovers">Start auto scan</button><span class="pill yellow" id="fastMoverBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
     <div class="card"><div class="metric-label">Minimum estimated net ROI</div><input id="fastMoverMinRoi" type="number" min="0" max="500" value="10" style="width:100%"><div class="small">After the mandatory 5% sale fee</div></div>
     <div class="card"><div class="metric-label">Market activity</div><div class="metric">Live listings</div><div class="small">Listing count/depth is a proxy, not confirmed completed sales.</div></div>
@@ -372,7 +372,7 @@ const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
 function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
 function potential(d){return d.ref-d.offer}
-function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id))}
+function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id));if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}}
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
@@ -963,7 +963,7 @@ function actualSaleStats(itemId) {
   return actualSalePriceStats.get(Number(itemId)) || null;
 }
 // Fast Movers: rank current visible listing activity, not completed sales.
-let fastMoverCursor=0, fastMoverBusy=false, fastMoverResults=[];
+let fastMoverCursor=0, fastMoverBusy=false, fastMoverResults=[], fastMoverAuto=false, fastMoverAutoStarted=false;
 function fastMoverQuantity(listing){
   for(const key of ["quantity","qty","amount","count"]){
     const value=Number(listing?.[key]);
@@ -997,7 +997,7 @@ function renderFastMovers(){
 async function scanFastMoverBatch(){
   if(fastMoverBusy)return;fastMoverBusy=true;
   const button=document.getElementById("scanFastMovers"),badge=document.getElementById("fastMoverBadge"),status=document.getElementById("fastMoverStatus");
-  if(button)button.disabled=true;if(badge)badge.textContent="SCANNING";
+  if(button){button.disabled=true;button.textContent=fastMoverAuto?"Pause auto scan":"Scanning…";}if(badge)badge.textContent="SCANNING";
   try{
     if(!actualSaleHistoryLoaded)await loadActualSalePriceStats();
     if(!scannerCatalogue.length)await loadScannerCatalogue();
@@ -1018,12 +1018,22 @@ async function scanFastMoverBatch(){
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
     }
     fastMoverCursor=start+batch.length;if(fastMoverCursor>=scannerCatalogue.length)fastMoverCursor=0;
-    if(status)status.textContent="Batch complete: "+batch.length+" items checked · "+fastMoverResults.length+" ranked results. Scan next batch to continue.";
-    if(badge)badge.textContent="READY";
-  }catch(error){if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
-  finally{fastMoverBusy=false;if(button)button.disabled=false;}
+    if(fastMoverAuto && fastMoverCursor===0){
+      fastMoverAuto=false;
+      if(status)status.textContent="Full catalogue scan complete: "+scannerCatalogue.length+" items checked · "+fastMoverResults.length+" qualifying items ranked.";
+    } else if(status) status.textContent="Batch complete: "+batch.length+" items checked · "+fastMoverResults.length+" ranked results."+(fastMoverAuto?" Continuing automatically…":" Start auto scan to continue through the catalogue.");
+    if(badge)badge.textContent=fastMoverAuto?"AUTO SCAN":"READY";
+  }catch(error){fastMoverAuto=false;if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
+  finally{
+    fastMoverBusy=false;
+    if(button){button.disabled=false;button.textContent=fastMoverAuto?"Pause auto scan":"Start auto scan";}
+    if(fastMoverAuto)setTimeout(scanFastMoverBatch,1200);
+  }
 }
-document.getElementById("scanFastMovers")?.addEventListener("click",scanFastMoverBatch);
+document.getElementById("scanFastMovers")?.addEventListener("click",()=>{
+  if(fastMoverAuto){fastMoverAuto=false;const button=document.getElementById("scanFastMovers");if(button)button.textContent="Start auto scan";const badge=document.getElementById("fastMoverBadge");if(badge)badge.textContent="PAUSED";const status=document.getElementById("fastMoverStatus");if(status)status.textContent="Auto scan paused. Press Start auto scan to continue from the next batch.";return;}
+  fastMoverAuto=true;scanFastMoverBatch();
+});
 // Market gap scanner: scans small batches to respect Torn API rate limits.
 let gapScanCursor = 0;
 let gapScanBusy = false;
