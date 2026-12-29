@@ -1879,7 +1879,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       ? "<th>Time</th><th>Item</th><th>Quantity</th><th>Paid per item</th><th>Total cost</th><th>Recommended sale / item</th><th>Potential net profit</th>"
       : (profitView || costView)
         ? "<th>Time</th><th>Item</th><th>Costed qty</th><th>Sale price / item</th><th>Gross proceeds</th><th>Allocated fees</th><th>Cost of items sold</th><th>Realized profit</th><th>ROI</th>"
-        : "<th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th><th>ROI</th>";
+        : "<th>Time</th><th>Item</th><th>Quantity</th><th>Purchase price / item</th><th>Sale price / item</th><th>Gross total</th><th>Fees</th><th>Profit</th><th>ROI</th>";
     $("dashboardDetailRows").innerHTML = rows.map(tx => {
       const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
       const fees = Number(tx.fees || 0);
@@ -1897,7 +1897,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tracked.units.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(allocatedGross) + '</td><td>' + fmt(allocatedFees) + '</td><td>' + fmt(tracked.cost) + '</td><td class="' + (tracked.profit >= 0 ? "green" : "red") + '">' + fmt(tracked.profit) + '</td><td>' + (tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—") + '</td></tr>';
       }
       const tracked = trackedSale(tx);
-      return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + (tx.channel === "Abroad" ? ' <small>· Abroad</small>' : "") + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + fmt(fees) + '</td><td>' + fmt(totalSaleProfit(tx)) + '</td><td>' + (tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—") + '</td></tr>';
+      const purchasePrice = tracked.units > 0 ? tracked.cost / tracked.units : 0;
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + (tx.channel === "Abroad" ? ' <small>· Abroad</small>' : "") + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(purchasePrice) + (tracked.units < qty ? ' <small>(' + tracked.units.toLocaleString() + ' costed)</small>' : '') + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + fmt(fees) + '</td><td>' + fmt(totalSaleProfit(tx)) + '</td><td>' + (tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—") + '</td></tr>';
     }).join("");
     $("dashboardDetailEmpty").textContent = rows.length ? ((profitView || costView) ? "Each row shows the known-cost quantity sold, its sale price, allocated fees, cost basis, realized profit and ROI. Found/$0-cost units are excluded." : purchaseView ? "Recommended prices target 25% net ROI after sale fees, using the current anonymous-fee setting. Estimates are not guaranteed market prices." : "") : (profitView || costView) ? "No known-cost sales contributed to today's cost of items sold." : purchaseView ? "No purchases recorded today." : "No sales recorded today.";
   }
