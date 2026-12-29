@@ -223,7 +223,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <p class="small" id="openingLogStatus" aria-live="polite">Start an opening session, open the wallets in Torn, then fetch the results.</p>
 <div id="openingLogResults"></div>
 </div>
-<p class="small">Press Start, buy and open any mix of supply packs in Torn, then press Fetch. Pack types and purchase costs are identified from Torn logs.</p><button class="btn primary" type="button" id="startOpening">Start</button><button class="btn" type="button" id="retrieveOpening">Retrieve session</button><div id="retrievedSessionPanel" class="card" hidden style="margin-top:12px"><div class="row"><div><h3 style="margin:0 0 5px">Previous session</h3><p class="small" id="retrievedSessionSummary" style="margin:0"></p></div></div><div class="controls" style="margin-top:12px"><button class="btn primary" type="button" id="continueRetrievedSession">Continue</button><button class="btn" type="button" id="closeRetrievedSession">Close</button></div></div><button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button><p id="openingStatus" class="small" aria-live="polite"></p>
+<p class="small">Press Start, buy and open any mix of supply packs in Torn, then press Fetch. Pack types and purchase costs are identified from Torn logs.</p><button class="btn primary" type="button" id="startOpening">Start</button><button class="btn" type="button" id="retrieveOpening">Retrieve session</button><button class="btn" type="button" id="closeSupplySession">Close session</button><div id="retrievedSessionPanel" class="card" hidden style="margin-top:12px"><div class="row"><div><h3 style="margin:0 0 5px">Previous session</h3><p class="small" id="retrievedSessionSummary" style="margin:0"></p></div></div><div class="controls" style="margin-top:12px"><button class="btn primary" type="button" id="continueRetrievedSession">Continue</button><button class="btn" type="button" id="closeRetrievedSession">Close</button></div></div><button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button><p id="openingStatus" class="small" aria-live="polite"></p>
     <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
@@ -3645,6 +3645,7 @@ document.addEventListener('click',function(event){
   function showOpening(){ $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening; $("openingStatus").textContent=opening?"Session active since "+new Date(opening.date).toLocaleString()+". Buy and open any mix of packs, then press Fetch.":"Press Start before buying or opening supply packs in Torn."; }
   $("startOpening").addEventListener("click",()=>{if(opening)return;opening={id:"opening-"+Date.now(),date:new Date().toISOString()};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
   $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();});
+  $("closeSupplySession").addEventListener("click",()=>{if(!confirm("Close this supply pack session? Its results will remain in history, and the current-session metrics will reset to zero."))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);localStorage.removeItem(DISPLAY_KEY);opening=null;openingPreview=null;displaySessionId="";retrievedSessionChoice=null;$("retrievedSessionPanel").hidden=true;$("openingLogResults").innerHTML="";$("openingLogStatus").textContent="Session closed. Start a new session when you are ready; previous results remain in history.";showOpening();renderBatches();});
   $("retrieveOpening").addEventListener("click",()=>{
     const panel=$("retrievedSessionPanel"),summary=$("retrievedSessionSummary");
     try{
@@ -3773,12 +3774,12 @@ document.addEventListener('click',function(event){
     const itemValue=currentItems.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
     const averageUnitCost=currentPacks>0?currentSpend/currentPacks:0;
     const potentialRoi=currentNet>0?(itemValue-currentNet)/currentNet*100:null;
-    $("supplyPackSpend").textContent=currentPacks?cash(currentSpend):"—";
-    $("supplyNetCost").textContent=currentPacks?cash(currentNet):"—";
-    $("supplyCashRecovered").textContent=currentPacks?cash(currentCash):"—";
-    $("supplyAverageUnitCost").textContent=currentPacks?cash(averageUnitCost):"—";
-    $("supplyItemsValue").textContent=currentPacks?cash(itemValue):"—";
-    $("supplyPotentialRoi").textContent=potentialRoi===null?"—":potentialRoi.toFixed(1)+"%";
+    $("supplyPackSpend").textContent=cash(currentSpend);
+    $("supplyNetCost").textContent=cash(currentNet);
+    $("supplyCashRecovered").textContent=cash(currentCash);
+    $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
+    $("supplyItemsValue").textContent=cash(itemValue);
+    $("supplyPotentialRoi").textContent=potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
     const savedRows=batches.slice().reverse().map(b=>{
       const value=(b.items||[]).reduce((n,x)=>n+x.quantity*(x.marketValue??x.marketPrice??0),0);
       const profit=value-b.netCost;
