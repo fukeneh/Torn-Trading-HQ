@@ -45,6 +45,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .roi-unsold{color:#eef4fb}
 .performance-market-link{color:inherit;text-decoration:underline;text-underline-offset:3px}.performance-market-link:hover{filter:brightness(1.2)}
 .deal-item-name.green,.pill.green{color:var(--green)}.deal-item-name.yellow,.pill.yellow{color:var(--yellow)}.deal-item-name.red,.pill.red{color:var(--red)}
+.deal-item-link{text-decoration:none}.deal-item-link:hover,.deal-item-link:focus-visible{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -564,15 +565,19 @@ function dealMarkup(d, scanner = false) {
   const p = potential(d);
   const spread = (d.ref - d.offer) / d.ref * 100;
   const safeItem = scannerEscapeHtml(d.item);
+  const marketUrl = Number(d.itemId) > 0
+    ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(d.itemId)
+    : "https://www.torn.com/page.php?sid=ItemMarket";
+  const itemLink = `<a class="deal-item-link deal-item-name ${s}" href="${marketUrl}" target="_blank" rel="noopener noreferrer" title="Open item in Torn Market"><b>${safeItem}</b></a>`;
   const itemCell = scanner && d.itemId
     ? `<span style="display:inline-flex;align-items:center;gap:9px">
         <img src="https://www.torn.com/images/items/${encodeURIComponent(d.itemId)}/large.png"
           alt="${safeItem}" loading="lazy" referrerpolicy="no-referrer"
           style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625"
           onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://api.lazerpent.com/item/${encodeURIComponent(d.itemId)}.png'}else{this.style.display='none'}">
-        <b class="deal-item-name ${s}">${safeItem}</b>
+        ${itemLink}
       </span>`
-    : `<b class="deal-item-name ${s}">${safeItem}</b>`;
+    : itemLink;
 
   return `<tr>
     <td>${itemCell}</td>
