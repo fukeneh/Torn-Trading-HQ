@@ -1840,7 +1840,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }
   }
   function removeManualLedgerEntries() {
-    const imported = ledger.transactions.filter(tx => tx && ["Torn activity log", "Torn inventory snapshot"].includes(tx.source) && tx.sourceLogId);
+    const preservedSources = ["Torn activity log", "Torn inventory snapshot", "Torn player trade", "Supply pack opening"];
+    const imported = ledger.transactions.filter(tx => tx && preservedSources.includes(tx.source) && tx.sourceLogId);
     const removed = ledger.transactions.length - imported.length;
     ledger.transactions = imported;
     rebuildLedgerFromTransactions();
@@ -3086,50 +3087,105 @@ document.addEventListener('click',function(event){
     $("supplyPackCount").value="";$("supplyPackTotalCost").value="";$("supplyCashBack").value="0";$("supplyPackItems").value="";
     renderBatches();
   });
-  function tradeList(payload){return payload?.trades?.trades||payload?.trades||payload?.data?.trades||payload?.data||[];}
+  function tradeList(payload){const value=payload?.trades?.trades||payload?.trades||payload?.data?.trades||payload?.data||[];return Array.isArray(value)?value:[];}
   function tradeId(t){return t?.id??t?.trade_id??t?.tradeId??t?.ID;}
-  function tradeDate(t){const v=t?.timestamp??t?.time??t?.date;const n=Number(v);return Number.isFinite(n)&&n>0?new Date(n*1000):new Date(v||0);}
+  function tradeDate(t){const v=t?.completed_at??t?.timestamp??t?.time??t?.date;const n=Number(v);return Number.isFinite(n)&&n>0?new Date(n*1000):new Date(v||0);}
   function tradePlayer(t){return t?.user?.name??t?.player?.name??t?.partner?.name??t?.name??"Player trade";}
+  function tradeItems(detail){return Array.isArray(detail?.items)?detail.items:[];}
+  let tradeCataloguePromise=null;
+  async function getTradeCatalogue(){
+    if(!tradeCataloguePromise)tradeCataloguePromise=fetch(API+"/api/items",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("Torn item catalogue unavailable.");return r.json();}).then(p=>{const raw=p?.items??p?.torn?.items??[];const list=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({id:x?.id??Number(id),...(x||{})}));return new Map(list.filter(x=>x?.id&&x?.name).map(x=>[String(x.id),x]));}).catch(e=>{tradeCataloguePromise=null;throw e;});
+    return tradeCataloguePromise;
+  }
+  async function tradeItemPrice(itemId){
+    const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
+    if(!response.ok)throw new Error("Market lookup failed for item "+itemId+".");
+    const payload=await response.json(), market=payload?.itemmarket??payload?.market?.itemmarket??payload;
+    const marketPrices=(Array.isArray(market?.listings)?market.listings:[]).map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
+    if(marketPrices.length)return {price:Math.min(...marketPrices),source:"Torn Market"};
+    const bazaarResponse=await fetch(API+"/api/bazaar/"+encodeURIComponent(itemId),{cache:"no-store"});
+    if(!bazaarResponse.ok)throw new Error("No Torn Market listing; player-market fallback lookup failed for item "+itemId+".");
+    const bazaarPayload=await bazaarResponse.json();
+    const bazaarPrices=(Array.isArray(bazaarPayload?.listings)?bazaarPayload.listings:[]).map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
+    if(bazaarPrices.length)return {price:Math.min(...bazaarPrices),source:"Lowest player-market listing"};
+    throw new Error("No valid market or player-market listing price for item "+itemId+".");
+  }
+  async function buildTradePreview(detail,id){
+    const currentUserId=Number(detail?.trader?.id);
+    if(!Number.isSafeInteger(currentUserId)||currentUserId<=0)throw new Error("Torn did not identify your account in this trade; import is blocked for safety.");
+    const catalogue=await getTradeCatalogue(), lines=tradeItems(detail);
+    const given=[],received=[];let cashGiven=0,cashReceived=0;
+    for(let index=0;index<lines.length;index++){
+      const line=lines[index], owner=Number(line?.user_id), type=String(line?.type||"").toLowerCase(), amount=Number(line?.details?.amount??line?.amount??1);
+      if(type==="money"){if(owner===currentUserId)cashGiven+=Number(line?.details?.amount??0)||0;else cashReceived+=Number(line?.details?.amount??0)||0;continue;}
+      if(type!=="item")continue;
+      const itemId=Number(line?.details?.id??line?.item_id??line?.id), qty=Number.isSafeInteger(amount)&&amount>0?amount:0, item=catalogue.get(String(itemId));
+      if(!Number.isSafeInteger(itemId)||!qty||!item)throw new Error("An item in trade "+id+" could not be matched to Torn's item catalogue. Nothing was imported.");
+      const entry={itemId,uid:line?.details?.uid??line?.uid??null,quantity:qty,name:item.name,index};
+      (owner===currentUserId?given:received).push(entry);
+    }
+    if(!received.length)return {id,detail,given,received,cashGiven,cashReceived,transactions:[],totalCost:0,totalReceivedValue:0,ready:true,noItems:true};
+    const ids=[...new Set([...given,...received].map(x=>x.itemId))];
+    const prices=new Map(await Promise.all(ids.map(async itemId=>[itemId,await tradeItemPrice(itemId)])));
+    for(const item of [...given,...received]){const p=prices.get(item.itemId);item.marketPrice=p.price;item.priceSource=p.source;item.marketValue=p.price*item.quantity;}
+    const totalCost=cashGiven+given.reduce((n,x)=>n+x.marketValue,0);
+    const totalReceivedValue=received.reduce((n,x)=>n+x.marketValue,0);
+    if(!(totalCost>0)||!(totalReceivedValue>0))throw new Error("Trade cost or received-item market value is zero; import is blocked.");
+    const completed=Number(detail?.completed_at??detail?.timestamp)||Math.floor(Date.now()/1000);
+    const date=new Date(completed*1000).toISOString();
+    const transactions=received.map(item=>{
+      const unitCost=totalCost*item.marketPrice/totalReceivedValue;
+      const uid=item.uid!=null?String(item.uid):"item-"+item.itemId+"-"+item.index;
+      return {id:"trade-"+id+":"+uid,sourceLogId:"trade-"+id+":"+uid,date,type:"purchase",item:item.name,quantity:item.quantity,price:unitCost,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Torn player trade",tradeId:id,tradePlayer:detail?.user?.name??tradePlayer({}),cashGiven,cashReceived,totalTradeCost:totalCost,marketPrice:item.marketPrice,marketPriceSource:item.priceSource,itemUid:item.uid??null};
+    });
+    const existing=new Set((window.getTradingLedgerTransactions?.()||[]).map(x=>String(x.sourceLogId||"")));
+    const duplicates=transactions.filter(x=>existing.has(String(x.sourceLogId)));
+    if(duplicates.length)throw new Error("This trade has already been imported (or partially imported). Duplicate protection blocked the entire import.");
+    return {id,detail,given,received,cashGiven,cashReceived,totalCost,totalReceivedValue,transactions,ready:true,noItems:false};
+  }
+  function tradeItemsText(items){return items.length?items.map(x=>x.quantity+" × "+x.name).join(", "):"—";}
   function renderPlayerTrades(){
     $("playerTradeRows").innerHTML=playerTrades.map(t=>{
-      const date=tradeDate(t), id=tradeId(t);
-      return '<tr><td>'+(Number.isFinite(date.getTime())?date.toLocaleString():"—")+'</td><td>'+esc(tradePlayer(t))+'</td><td>'+esc(id??"—")+'</td><td colspan="5" class="small">'+esc(t?.summary??t?.description??"Trade details load when selected.")+'</td><td><button class="btn" type="button" data-trade-id="'+esc(id??"")+'">View details</button></td></tr>';
+      const date=tradeDate(t),id=tradeId(t),p=t._preview;
+      const received=p?tradeItemsText(p.received):"—",given=p?tradeItemsText(p.given):"—";
+      const cost=p?(p.noItems?"No items received":cash(p.totalCost)):"Load details to calculate";
+      const action=p?.ready?(p.noItems?'<span class="small">No inventory import</span>':'<button class="btn primary" type="button" data-trade-action="import" data-trade-id="'+esc(id)+'">Import items</button>'):'<button class="btn" type="button" data-trade-action="load" data-trade-id="'+esc(id)+'">'+(t._loading?"Loading…":"Preview / calculate")+'</button>';
+      return '<tr><td>'+(Number.isFinite(date.getTime())?date.toLocaleString():"—")+'</td><td>'+esc(tradePlayer(t))+'</td><td>'+esc(id??"—")+'</td><td>'+esc(received)+'</td><td>'+esc(given)+'</td><td>'+esc(p?cash(p.cashReceived):"—")+'</td><td>'+esc(p?cash(p.cashGiven):"—")+'</td><td>'+esc(cost)+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("playerTradesEmpty").style.display=playerTrades.length?"none":"block";
   }
   async function refreshPlayerTrades(){
-    const status=$("playerTradesStatus"), button=$("refreshPlayerTrades");
-    button.disabled=true;status.textContent="Loading completed trades from Torn…";
-    try{
-      const response=await fetch(API+"/api/trades?limit=100",{cache:"no-store"});
-      const payload=await response.json();
-      if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade list request failed.");
-      playerTrades=tradeList(payload).filter(t=>tradeId(t)!=null);
-      renderPlayerTrades();
-      status.textContent="Loaded "+playerTrades.length+" completed trade(s). Open a trade to inspect its item and cash details before importing.";
-    }catch(error){status.textContent="Could not load player trades: "+error.message;}
+    const status=$("playerTradesStatus"),button=$("refreshPlayerTrades");
+    button.disabled=true;status.textContent="Loading completed trades from the past 30 days…";
+    try{const response=await fetch(API+"/api/trades?limit=100",{cache:"no-store"}),payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade list request failed.");playerTrades=tradeList(payload).filter(t=>tradeId(t)!=null);renderPlayerTrades();status.textContent="Loaded "+playerTrades.length+" completed trade(s) from the past 30 days. Preview a trade to calculate its cost; nothing changes until you import."; }
+    catch(error){status.textContent="Could not load player trades: "+error.message;}
     finally{button.disabled=false;}
   }
   $("refreshPlayerTrades").addEventListener("click",refreshPlayerTrades);
   $("playerTradeRows").addEventListener("click",async event=>{
-    const button=event.target.closest("button[data-trade-id]");if(!button)return;
-    const id=button.dataset.tradeId, status=$("playerTradesStatus");
-    button.disabled=true;status.textContent="Loading full details for trade "+id+"…";
+    const button=event.target.closest("button[data-trade-action]");if(!button)return;
+    const id=button.dataset.tradeId,action=button.dataset.tradeAction,trade=playerTrades.find(t=>String(tradeId(t))===String(id)),status=$("playerTradesStatus");
+    if(!trade)return;
+    if(action==="import"){
+      const preview=trade._preview;
+      if(!preview?.ready||preview.noItems||!preview.transactions?.length){status.textContent="A complete cost preview is required before import.";return;}
+      button.disabled=true;
+      const result=window.addExternalLedgerTransactions?.(preview.transactions);
+      if(!result||result.added!==preview.transactions.length){status.textContent=result?.error||"Import failed. Existing inventory was not changed.";button.disabled=false;return;}
+      trade._imported=true;trade._preview=null;renderPlayerTrades();
+      status.textContent="Imported "+result.added+" received item stack(s) into your existing weighted-average inventory. No 5% market fee was applied. Refreshing Torn inventory will reconcile owned quantities.";
+      return;
+    }
+    button.disabled=true;trade._loading=true;renderPlayerTrades();status.textContent="Loading trade details and checking the lowest available prices…";
     try{
-      const response=await fetch(API+"/api/trades/"+encodeURIComponent(id),{cache:"no-store"});
-      const payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade detail request failed.");
-      const detail=payload?.trade??payload?.data?.trade??payload?.data??payload;
-      const trade=playerTrades.find(t=>String(tradeId(t))===String(id));
-      if(trade)trade._details=detail;
-      status.textContent="Trade "+id+" details loaded. Inspecting raw trade fields for cost allocation; no inventory changes have been made.";
-      button.textContent="Details loaded";
-      const pre=document.getElementById("playerTradeDetail");
-      if(pre)pre.textContent=JSON.stringify(detail,null,2);
-      else {const el=document.createElement("pre");el.id="playerTradeDetail";el.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1625;padding:12px;border-radius:8px;font-size:11px";el.textContent=JSON.stringify(detail,null,2);$("playerTradesStatus").after(el);}
-      let copyButton=document.getElementById("copyPlayerTradeDetail");
-      if(!copyButton){copyButton=document.createElement("button");copyButton.id="copyPlayerTradeDetail";copyButton.type="button";copyButton.className="btn";copyButton.textContent="Copy trade data";$("playerTradeDetail").before(copyButton);}
-      copyButton.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(detail,null,2));copyButton.textContent="Copied";}catch(_){copyButton.textContent="Copy unavailable";}};
-    }catch(error){status.textContent="Could not load trade details: "+error.message;button.disabled=false;}
+      let detail=trade._details;
+      if(!detail){const response=await fetch(API+"/api/trades/"+encodeURIComponent(id),{cache:"no-store"}),payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade detail request failed.");detail=payload?.trade??payload?.data?.trade??payload?.data??payload;trade._details=detail;}
+      trade._preview=await buildTradePreview(detail,id);
+      const p=trade._preview;
+      const priceSummary=[...p.given,...p.received].map(x=>x.name+": "+cash(x.marketPrice)+" ("+x.priceSource+")").join(" · ");
+      status.textContent=p.noItems?"Trade "+id+" returned cash or other value but no items to add to inventory. No import is needed.":"Preview ready for trade "+id+". Total consideration: "+cash(p.totalCost)+"; received-item market value: "+cash(p.totalReceivedValue)+". Allocation is proportional to item market value. "+priceSummary;
+    }catch(error){trade._preview=null;status.textContent="Trade "+id+" cannot be imported yet: "+error.message;}
+    finally{trade._loading=false;renderPlayerTrades();}
   });
   renderBatches();
 })();
