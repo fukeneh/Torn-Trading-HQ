@@ -698,6 +698,12 @@ function dealMarkup(d, scanner = false) {
 
   const cityPrice = Number(d.citySellPrice) > 0 ? Number(d.citySellPrice) : 0;
   const cityExit = cityPrice > 0 ? cityExitComparison(d.ref, cityPrice) : "—";
+  const cityShopUrl = "https://www.torn.com/city.php";
+  const cityExitLink = cityPrice > 0
+    ? (cityExit === "City pays more"
+      ? '<a class="inventory-price-link" href="' + cityShopUrl + '" target="_blank" rel="noopener noreferrer" title="Open Torn City to sell this item to a city shop">City pays more · Sell in City</a>'
+      : '<a class="inventory-price-link market" href="' + marketUrl + '" target="_blank" rel="noopener noreferrer" title="Open this exact item in Torn Item Market">Market pays more · Open Market</a>')
+    : "—";
   const showPrice = value => Number.isFinite(Number(value)) && Number(value) > 0 ? money(value) : "—";
   return `<tr>
     <td class="sticky-item">${itemCell}</td>
@@ -706,7 +712,7 @@ function dealMarkup(d, scanner = false) {
     ${scanner
       ? `<td>${showPrice(d.bazaarPrice)}${Number(d.bazaarPrice) > 0 ? '<br><small class="small">' + bazaarAgeLabel(d.bazaarObservedAt) + '</small>' : ""}</td>
          <td>${showPrice(cityPrice)}</td>
-         <td>${cityExit}</td>
+         <td>${cityExitLink}</td>
          <td class="${spread >= 0 ? "green" : "red"}">${Number.isFinite(spread) ? pct(spread) : "—"}</td>
          <td class="${Number.isFinite(p) ? (p >= 0 ? "green" : "red") : ""}">${Number.isFinite(p) ? money(p) : "—"}</td>`
       : `<td>${Number.isFinite(p) ? money(p) : "—"}</td>`}
