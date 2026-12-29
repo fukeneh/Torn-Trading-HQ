@@ -82,7 +82,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="card"><div class="metric-label">Today's purchase spend</div><div class="metric" id="spendToday">$0</div><div class="small">Cash spent buying stock today</div></div>
     <div class="card"><div class="metric-label">Lifetime purchase spend</div><div class="metric" id="spendLifetime">$0</div><div class="small">All recorded purchases</div></div>
     <div class="card"><div class="metric-label">Cash tied up in inventory</div><div class="metric" id="spendInventory">$0</div><div class="small">Known cost of stock still held</div></div>
-    <div class="card"><div class="metric-label">Lifetime sale fees</div><div class="metric" id="spendFees">$0</div><div class="small">5% market fee plus anonymous fees</div></div>
+    <div class="card"><div class="metric-label">Accumulated market fees</div><div class="metric" id="spendMarketFees">$0</div><div class="small">Mandatory 5% fee on recorded market sales</div></div>
+    <div class="card"><div class="metric-label">Accumulated anonymous fees</div><div class="metric" id="spendAnonymousFees">$0</div><div class="small">Optional anonymous sale fees recorded</div></div>
+    <div class="card"><div class="metric-label">Total lifetime sale fees</div><div class="metric" id="spendFees">$0</div><div class="small">Market fees plus anonymous fees</div></div>
   </div>
   <h3 style="margin-top:18px">Where your purchase money went</h3>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units bought</th><th>Total spent</th><th>Average paid / item</th><th>Still held</th><th>Cost still held</th></tr></thead><tbody id="spendItemRows"></tbody></table></div>
@@ -2232,7 +2234,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
   function renderSpendBreakdown() {
     const today=tctDay(new Date());
-    let todaySpend=0,lifetimeSpend=0,lifetimeFees=0;
+    let todaySpend=0,lifetimeSpend=0,lifetimeFees=0,lifetimeMarketFees=0,lifetimeAnonymousFees=0;
     const byItem=new Map();
     for(const tx of ledger.transactions){
       if(tx.type==="purchase"){
@@ -2242,7 +2244,18 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const key=String(tx.item||"").trim().toLowerCase();
         if(!byItem.has(key)) byItem.set(key,{item:tx.item||"Unknown item",qty:0,spend:0,records:[]});
         const g=byItem.get(key); g.qty+=qty; g.spend+=amount; g.records.push(tx);
-      } else if(tx.type==="sale") lifetimeFees+=Number(tx.fees)||0;
+      } else if(tx.type==="sale") {
+        const gross=(Number(tx.quantity)||0)*(Number(tx.price)||0);
+        const marketFee=tx.marketFee!=null && Number.isFinite(Number(tx.marketFee))
+          ? Number(tx.marketFee)
+          : (tx.channel==="Abroad" ? 0 : gross*0.05);
+        const anonymousFee=tx.anonymousFee!=null && Number.isFinite(Number(tx.anonymousFee))
+          ? Number(tx.anonymousFee)
+          : Math.max(0,(Number(tx.fees)||0)-marketFee);
+        lifetimeMarketFees+=marketFee;
+        lifetimeAnonymousFees+=anonymousFee;
+        lifetimeFees+=Number(tx.fees)||marketFee+anonymousFee;
+      }
     }
     let inventoryCost=0;
     for(const entry of Object.values(ledger.inventory||{})){
@@ -2252,6 +2265,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("spendToday").textContent=fmt(todaySpend);
     $("spendLifetime").textContent=fmt(lifetimeSpend);
     $("spendInventory").textContent=fmt(inventoryCost);
+    $("spendMarketFees").textContent=fmt(lifetimeMarketFees);
+    $("spendAnonymousFees").textContent=fmt(lifetimeAnonymousFees);
     $("spendFees").textContent=fmt(lifetimeFees);
     const groups=[...byItem.values()].sort((a,b)=>b.spend-a.spend);
     $("spendItemRows").innerHTML=groups.map(g=>{
