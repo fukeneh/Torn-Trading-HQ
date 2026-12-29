@@ -53,7 +53,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
-<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
@@ -114,6 +114,18 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <p class="small" id="bigMoneyStatus" aria-live="polite">Waiting for live market data…</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="bigMoneyRows"><tr><td colspan="9" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Ranked by estimated profit per item, highest first. Uses the same live scan and fee settings as Top 10 Best Deals. Prices may change before purchase or sale.</div>
+</div>
+</section>
+<section id="market-opportunities" class="tab">
+<div class="section">
+  <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Scan next batch</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
+  <div class="grid" style="margin:12px 0">
+    <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent listing price levels</div></div>
+    <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
+  </div>
+  <p class="small" id="gapScanStatus" aria-live="polite">Scan a batch of catalogue items to find price gaps. Each scan checks up to 30 items; use Scan next batch to continue through the catalogue.</p>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Units available</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="10" class="empty">No scan completed yet.</td></tr></tbody></table></div>
+  <div class="small">Calculations use visible listing quantities and prices. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -905,6 +917,87 @@ async function fetchLiveDeals() {
     if (badge) badge.textContent = "LIVE DATA ONLY";
   }
 }
+// Market gap scanner: scans small batches to respect Torn API rate limits.
+let gapScanCursor = 0;
+let gapScanBusy = false;
+let gapOpportunityResults = [];
+function gapListingQuantity(listing) {
+  const n = Number(listing?.quantity ?? listing?.qty ?? listing?.amount ?? listing?.count ?? 1);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+}
+function analyseMarketGap(item, marketPayload, minJump) {
+  const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
+  const listings = (Array.isArray(market?.listings) ? market.listings : [])
+    .map(x => ({price:Number(x?.price), quantity:gapListingQuantity(x)}))
+    .filter(x => Number.isFinite(x.price) && x.price > 0)
+    .sort((a,b) => a.price-b.price);
+  if (listings.length < 2) return null;
+  const tiers = [];
+  for (const listing of listings) {
+    const last = tiers[tiers.length-1];
+    if (last && last.price === listing.price) last.quantity += listing.quantity;
+    else tiers.push({...listing});
+  }
+  const candidates = [];
+  for (let i=0;i<tiers.length-1;i++) {
+    const low=tiers[i], high=tiers[i+1];
+    const jump=(high.price-low.price)/low.price*100;
+    if (jump < minJump) continue;
+    const sellNet=high.price*0.95;
+    let units=0,total=0,maxBuy=0;
+    for (const tier of tiers.slice(0,i+1)) {
+      if (tier.price > sellNet) break;
+      const take=tier.quantity;
+      units+=take; total+=take*tier.price; maxBuy=tier.price;
+    }
+    if (!units || !(sellNet > total/units)) continue;
+    const profit=units*sellNet-total;
+    candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:low.price,highPrice:high.price,units,total,average:total/units,maxBuy,profit,roi:total>0?profit/total*100:0,marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
+  }
+  return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
+}
+function renderGapOpportunities() {
+  const body=document.getElementById("gapOpportunityRows");
+  if(!body)return;
+  const rows=[...gapOpportunityResults].sort((a,b)=>b.profit-a.profit);
+  body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="10" class="empty">No qualifying profitable gaps found in the scanned items yet.</td></tr>';
+}
+async function scanMarketGapBatch() {
+  if(gapScanBusy)return;
+  gapScanBusy=true;
+  const button=document.getElementById("scanMarketGaps"),badge=document.getElementById("gapScanBadge"),status=document.getElementById("gapScanStatus");
+  if(button)button.disabled=true;
+  if(badge){badge.textContent="SCANNING";badge.className="pill yellow";}
+  try {
+    if(!scannerCatalogue.length)await loadScannerCatalogue();
+    if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
+    const minJump=Math.max(5,Math.min(500,Number(document.getElementById("gapMinJump")?.value)||20));
+    const start=gapScanCursor, batch=scannerCatalogue.slice(start,start+30);
+    if(!batch.length){gapScanCursor=0;batch=scannerCatalogue.slice(0,30);}
+    let checked=0,found=0;
+    for(let i=0;i<batch.length;i+=3){
+      const group=batch.slice(i,i+3);
+      const results=await Promise.all(group.map(async item=>{
+        try{
+          const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(item.id));
+          if(!response.ok)throw new Error("Market request failed");
+          return analyseMarketGap(item,await response.json(),minJump);
+        }catch(_){return null;}
+      }));
+      checked+=group.length;
+      for(const result of results)if(result){gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==result.itemId);gapOpportunityResults.push(result);found++;}
+      if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found. Scan next batch to continue.";
+      renderGapOpportunities();
+      if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
+    }
+    gapScanCursor=start+batch.length;
+    if(gapScanCursor>=scannerCatalogue.length)gapScanCursor=0;
+    if(status)status.textContent="Checked "+batch.length+" items in this batch · "+gapOpportunityResults.length+" opportunities currently found · "+(found?"new gaps added.":"no new gaps this batch.");
+    if(badge){badge.textContent="READY";badge.className="pill green";}
+  }catch(error){if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
+  finally{gapScanBusy=false;if(button)button.disabled=false;}
+}
+document.getElementById("scanMarketGaps")?.addEventListener("click",scanMarketGapBatch);
 function activeDeals() { return liveDeals; }
 function renderDeals() {
   const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
