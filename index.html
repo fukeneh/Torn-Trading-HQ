@@ -83,6 +83,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="trades" class="tab">
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
+<div class="section" id="periodPerformance"><div class="row"><h2>Resettable trading performance</h2><button class="btn" type="button" id="resetPerformance">Reset period</button></div><p class="small" id="periodSince">Loading reporting period…</p><div class="formgrid" id="periodTotals"></div><p class="small">Totals since the last reset. Inventory and historical records are preserved.</p><p class="small" id="periodNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="periodRows"></tbody></table></div></div>
 <div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
 </section>
 <section id="session" class="tab">
@@ -1881,7 +1882,39 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }).join("") + (graphDays.some(([,d])=>d.unknown) ? '<div class="small">* Untracked acquisition costs are assumed $0.</div>' : '') : '<div class="small">No sales available to graph yet.</div>';
     $("dailyHistoryEmpty").style.display = days.size ? "none" : "block";
   }
-  function renderTradePerformance() {
+  let performanceSince = null;
+  let performanceReady = false;
+  async function loadPerformancePeriod() {
+    try {
+      const r = await fetch(TORN_API_BASE + "/api/performance-period");
+      if (!r.ok) throw new Error("Database unavailable");
+      const data = await r.json();
+      performanceSince = data.since || null;
+      performanceReady = true;
+      $("periodSince").textContent = performanceSince ? "Reporting since " + new Date(performanceSince).toLocaleString() : "Reporting all imported history until first reset.";
+      $("resetPerformance").disabled = false;
+      renderTradePerformance(true);
+    } catch {
+      $("periodSince").textContent = "Database unavailable. Refresh to load the reporting period.";
+      $("resetPerformance").disabled = true;
+    }
+  }
+  async function resetPerformancePeriod() {
+    if (!performanceReady || !confirm("Start a new performance period now? Lifetime totals, inventory costs and trade history will be preserved.")) return;
+    $("resetPerformance").disabled = true;
+    try {
+      const r = await fetch(TORN_API_BASE + "/api/performance-period", {method:"POST"});
+      if (!r.ok) throw new Error("Reset failed");
+      const data = await r.json();
+      performanceSince = data.since;
+      $("periodSince").textContent = "Reporting since " + new Date(performanceSince).toLocaleString();
+      renderTradePerformance(true);
+    } catch { $("periodSince").textContent = "Reset failed. Refresh to check the saved period."; }
+    finally { $("resetPerformance").disabled = false; }
+  }
+  function renderTradePerformance(period = false) {
+    const cutoff = period && performanceSince ? Date.parse(performanceSince) : 0;
+    const ids = period ? ["periodTotals","periodNote","periodRows"] : ["tradeTotals","tradePerformanceNote","tradePerformanceRows"];
     const groups = new Map();
     const group = name => {
       const key = String(name).trim().toLowerCase();
@@ -1891,6 +1924,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const now = Date.now();
     for (const tx of ledger.transactions) {
       if (tx.type !== "purchase" && tx.type !== "sale") continue;
+      if (period && (!Number.isFinite(Date.parse(tx.date)) || Date.parse(tx.date) < cutoff)) continue;
       const q=Number(tx.quantity), p=Number(tx.price);
       if (!Number.isFinite(q) || q<=0 || !Number.isFinite(p) || p<0) continue;
       const g=group(tx.item);
@@ -1912,11 +1946,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     for(const g of groups.values()) for(const k of Object.keys(total)) total[k]+=g[k];
     const roi=(p,c,unknown=0)=>c>0?pct(p/c*100):"—";
     const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
-    $("tradeTotals").innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized profit",fmt(total.totalProfit),total.totalProfit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees));
-    const note=$("tradePerformanceNote");
+    $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized profit",fmt(total.totalProfit),total.totalProfit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees));
+    const note=$ (ids[1]);
     if(note) note.textContent=total.unknown||total.unpriced?"Profit includes unknown-cost sales at $0 acquisition cost after fees. ROI excludes those units and uses only tracked-cost sales.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
-    const recentGroups=[...groups.entries()].filter(([,g])=>g.moved24);
-    $("tradePerformanceRows").innerHTML=recentGroups.length ? recentGroups.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
+    const recentGroups=[...groups.entries()].filter(([,g])=>period ? (g.bought || g.sold) : g.moved24);
+    $ (ids[2]).innerHTML=recentGroups.length ? recentGroups.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
       const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
       const stock=entry?Number(entry.quantity)||0:0;
       const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
@@ -1924,10 +1958,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
       const profit=g.totalProfit;
       return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
-    }).join("") : '<tr><td colspan="13" class="small">No purchases or sales today (TCT).</td></tr>';
+    }).join("") : '<tr><td colspan="13" class="small">No purchases or sales in this period.</td></tr>';
   }
   function render() {
     renderTradePerformance();
+    if (performanceReady) renderTradePerformance(true);
     renderDailyHistory();
     const entries = Object.values(ledger.inventory).filter(x => x.quantity > 0).sort((a,b) => a.item.localeCompare(b.item));
     let units = 0, cost = 0, potential = 0;
@@ -2006,6 +2041,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   $("invUseMarketValue").addEventListener("click", fillTornMarketValue);
   $("invSubmit").addEventListener("click", recordTransaction);
   $("invExport").addEventListener("click", exportCsv);
+  $("resetPerformance").disabled = true;
+  $("resetPerformance").addEventListener("click", resetPerformancePeriod);
+  void loadPerformancePeriod();
   loadLedger();
   removeManualLedgerEntries();
   refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
