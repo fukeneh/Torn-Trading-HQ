@@ -83,7 +83,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale. Sales count only against quantities purchased during this session, so sales of older listed stock are excluded unless they are indistinguishable from the same item bought during this session.</div>
   <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Build test session from last 15 minutes</button>
 </div>
-<div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Items bought in this session, less any quantities already sold. Tap a picture to open that exact item in Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
+<div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Session purchases checked against your latest live Torn inventory. Missing from inventory = marked already listed. Items still in inventory show pricing and a clickable picture to open Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
 <div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
 <div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th><th>Actions</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed sessions will appear here.</div></div>
 </section>
@@ -1938,6 +1938,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   };
   window.getTradingLedgerTransactions = () => ledger.transactions.slice();
   window.getTradingLedgerInventory = () => JSON.parse(JSON.stringify(ledger.inventory || {}));
+  window.getTradingLiveInventoryQuantities = () => liveInventoryQuantities ? JSON.parse(JSON.stringify(liveInventoryQuantities)) : null;
   window.getTradingCurrentMarketPrice = (item, itemId) => Number(inventoryLivePrices.get(String(itemId))?.marketPrice) || activeMarketPrice(item) || 0;
   const originalRenderDeals = window.renderDeals;
   window.renderDeals = function () {
@@ -2061,14 +2062,18 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!Number.isSafeInteger(itemId) || itemId <= 0) return '<div class="session-product"><div class="session-product-name">'+escapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining</div><div class="small">Torn item link unavailable</div></div>';
       const marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(itemId);
       const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
-      const ledgerInventory = typeof window.getTradingLedgerInventory === "function" ? window.getTradingLedgerInventory() : {};
-      const ledgerEntry = ledgerInventory?.[item.name.toLowerCase()];
+      const liveQuantities = typeof window.getTradingLiveInventoryQuantities === "function" ? window.getTradingLiveInventoryQuantities() : null;
+      const liveQuantityKnown = liveQuantities !== null;
+      const liveQuantity = liveQuantityKnown ? Math.max(0, Number(liveQuantities[item.name.toLowerCase()] || 0)) : null;
+      const needsListing = liveQuantityKnown && liveQuantity > 0;
       const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0;
       const currentMarket = typeof window.getTradingCurrentMarketPrice === "function" ? window.getTradingCurrentMarketPrice(item.name, itemId) : 0;
       // Suggested ask targets 25% ROI after the mandatory 5% market sale fee.
       const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0;
       const priceLine = '<div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+ (averagePurchase > 0 ? fmt(averagePurchase) : '$0 · found/free') +'</b></div><div><span class="small">Recommended list</span><b class="recommended-price">'+(recommendedList > 0 ? fmt(recommendedList) : '—')+'</b></div><div><span class="small">Current market</span><b class="market-price">'+(currentMarket > 0 ? fmt(currentMarket) : 'Unavailable')+'</b></div></div>';
-      return '<div class="session-product"><a href="'+marketUrl+'" target="_blank" rel="noopener noreferrer" aria-label="Open '+escapeHtml(item.name)+' in Torn Market"><img src="'+imageUrl+'" alt="'+escapeHtml(item.name)+'" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(itemId)+'.png\'}else{this.style.visibility=\'hidden\'}"><div class="session-product-name">'+escapeHtml(item.name)+'</div></a><div class="small">'+(remaining > 0 ? remaining.toLocaleString()+' remaining to list' : 'SOLD OUT')+'</div><div class="small">'+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div>'+priceLine+'</div>';
+      const listingStatus = !liveQuantityKnown ? 'Inventory status unavailable · sync inventory' : (needsListing ? 'NEEDS LISTING · '+liveQuantity.toLocaleString()+' in inventory' : 'ALREADY LISTED · not found in inventory');
+      const cardPrices = needsListing ? priceLine : '';
+      return '<div class="session-product"><a href="'+marketUrl+'" target="_blank" rel="noopener noreferrer" aria-label="Open '+escapeHtml(item.name)+' in Torn Market"><img src="'+imageUrl+'" alt="'+escapeHtml(item.name)+'" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(itemId)+'.png\'}else{this.style.visibility=\'hidden\'}"><div class="session-product-name">'+escapeHtml(item.name)+'</div></a><div class="small">'+listingStatus+'</div><div class="small">'+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold this session</div>'+cardPrices+'</div>';
     }).join("") : '<div class="empty">No unsold purchases in this session yet. Purchased items will appear here automatically.</div>';
     $("sessionActivityRows").innerHTML = txs.map(tx => {
       const sale = tx.type === "sale", net = sale ? Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0) : Number(tx.quantity)*Number(tx.price);
