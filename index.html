@@ -278,7 +278,7 @@ function dealMarkup(d,scanner=false){
       : '<span class="'+bazaarSignal+'">'+money(d.bazaarPrice)+'</span>')+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>'
     : '—';
   return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+(scanner?'<td>'+bazaarPriceCell+'</td>':'')+
-    (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td>'+money(p)+'</td>')+
+    (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td class="'+(p>=0?'green':'red')+'">'+money(p)+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
 }
