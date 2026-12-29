@@ -3726,10 +3726,19 @@ document.addEventListener('click',function(event){
           totals.set(item.itemId,old);
         }
       }
-      const results=await Promise.all([...totals.values()].map(async item=>{
-        try{const price=await tradeItemPrice(item.itemId);return {...item,marketPrice:price.price,priceSource:price.source};}
-        catch(_){return {...item,marketPrice:null,priceSource:"Unavailable"};}
-      }));
+      const results=[];
+      const rewardItems=[...totals.values()];
+      for(let index=0;index<rewardItems.length;index++){
+        const item=rewardItems[index];
+        status.textContent="Checking reward prices "+(index+1)+" of "+rewardItems.length+"…";
+        try{
+          const price=await tradeItemPrice(item.itemId);
+          results.push({...item,marketPrice:price.price,priceSource:price.source});
+        }catch(error){
+          results.push({...item,marketPrice:null,priceSource:error.message||"Price lookup failed"});
+        }
+        if(index<rewardItems.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
+      }
       const opened=matching.length;
       openingPreview={logs:matching,items:results,money,opened};
       output.innerHTML='<h3>Opening results and live market values</h3><p><strong>'+opened+'</strong> matching opening log(s) · Cash recovered: <strong>'+cash(money)+'</strong></p>'+
