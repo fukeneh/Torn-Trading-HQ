@@ -1,3 +1,4 @@
+import { initStorage, saveSnapshot, readSnapshots } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -185,6 +186,54 @@ app.get('/api/items', async (_req, res, next) => {
     res.json(result);
   } catch (error) { next(error); }
 });
+
+// Public market observations only; no personal trading data is exposed here.
+app.get('/api/price-history/:itemId', async (req, res, next) => {
+  try {
+    const id = Number(req.params.itemId);
+    const minutes = Number(req.query.minutes || 60);
+    if (!Number.isSafeInteger(id) || id < 1 || ![60,360,1440,10080].includes(minutes))
+      return res.status(400).json({error:'Invalid item or time range.'});
+    if (!await initStorage()) return res.status(503).json({error:'Database not configured.'});
+    res.json({observations: await readSnapshots(id, minutes)});
+  } catch (error) { next(error); }
+});
+
+// Server-side sampling continues while the service is running, even with the browser closed.
+const trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
+  .map(x => Number(x.trim())).filter(x => Number.isSafeInteger(x) && x > 0))].slice(0, 8);
+let sampling = false;
+async function samplePrices() {
+  if (sampling || !trackedIds.length || !process.env.DATABASE_URL) return;
+  sampling = true;
+  try {
+    await initStorage();
+    for (const id of trackedIds) {
+      try {
+        const data = await tornGet('market/' + id + '/itemmarket');
+        const market = data.itemmarket ?? data.market?.itemmarket ?? data;
+        const prices = (Array.isArray(market.listings) ? market.listings : [])
+          .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
+        if (prices.length) await saveSnapshot(id, 'market', Math.min(...prices));
+      } catch { console.warn('[price-sampler] Market observation unavailable for item ' + id); }
+      try {
+        const response = await fetch('https://weav3r.dev/api/marketplace/' + id + '?limit=10', {
+          headers: {accept:'application/json'}, signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) continue;
+        const data = await response.json();
+        const prices = (Array.isArray(data.listings) ? data.listings : [])
+          .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
+        if (prices.length) await saveSnapshot(id, 'bazaar', Math.min(...prices));
+      } catch { console.warn('[price-sampler] Bazaar observation unavailable for item ' + id); }
+    }
+  } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
+  finally { sampling = false; }
+}
+if (process.env.DATABASE_URL && trackedIds.length) {
+  setInterval(samplePrices, 60_000).unref();
+  void samplePrices();
+}
 
 app.use((error, req, res, _next) => {
   const status = Number(error.status) || 500;
