@@ -31,6 +31,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .inventory-category-list{display:grid;gap:9px}.inventory-category{border:1px solid var(--line);border-radius:10px;background:#0e1929;overflow:hidden}.inventory-category summary{cursor:pointer;list-style:none;padding:12px 14px;font-weight:750;display:flex;align-items:center;justify-content:space-between;gap:10px}.inventory-category summary::-webkit-details-marker{display:none}.inventory-category summary:after{content:"＋";color:var(--green);font-size:17px}.inventory-category[open] summary:after{content:"−"}.inventory-category summary .small{font-weight:500}.inventory-category .tablewrap{padding:0 10px 8px}.inventory-category table{min-width:700px}.inventory-category[open] summary{border-bottom:1px solid var(--line)}.price-chart{width:100%;height:230px;background:#0c1625;border:1px solid var(--line);border-radius:10px;display:block}.price-chart text{fill:var(--muted);font-size:11px}.price-range.active{background:#1c553e;border-color:#267d58}.price-history-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
 @media(max-width:430px){.formgrid{grid-template-columns:1fr}.metric{font-size:21px}}
+.dashboard-drill{color:var(--text);font:inherit;text-align:left;cursor:pointer}.dashboard-drill:hover,.dashboard-drill:focus-visible,.dashboard-drill[aria-expanded="true"]{border-color:var(--blue);background:var(--panel2)}#dashboardDetails[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -44,11 +45,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="row"><h2>Today's trading summary</h2><span class="small" id="dashboardDay"></span></div>
 <div class="grid">
-<div class="card"><div class="metric-label">Today's purchases</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></div>
-<div class="card"><div class="metric-label">Today's gross sales</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></div>
+<button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
 <div class="card"><div class="metric-label">Today's realized profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
+<div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
   <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market and Bazaar listings. Only estimated net ROI of 25% or higher is shown.</div></div><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div>
@@ -1672,7 +1674,33 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
     render();
   }
+  let dashboardDetailType = null;
+  function renderDashboardDetails() {
+    const panel = $("dashboardDetails");
+    if (!panel) return;
+    panel.hidden = !dashboardDetailType;
+    document.querySelectorAll("[data-daily-detail]").forEach(b => b.setAttribute("aria-expanded", String(b.dataset.dailyDetail === dashboardDetailType)));
+    if (!dashboardDetailType) return;
+    const now = new Date();
+    const rows = ledger.transactions.filter(tx => {
+      const d = new Date(tx.date);
+      return tx.type === dashboardDetailType && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    }).sort((a,b) => new Date(b.date)-new Date(a.date));
+    $("dashboardDetailsTitle").textContent = dashboardDetailType === "purchase" ? "Today's purchases" : "Today's sales";
+    $("dashboardDetailRows").innerHTML = rows.map(tx => {
+      const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
+      const fees = Number(tx.fees || 0), profit = gross - fees - Number(tx.knownCostBasis || 0);
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(profit) : "—") + '</td></tr>';
+    }).join("");
+    $("dashboardDetailEmpty").textContent = rows.length ? "" : "No " + (dashboardDetailType === "purchase" ? "purchases" : "sales") + " recorded today.";
+  }
+  document.querySelectorAll("[data-daily-detail]").forEach(b => b.addEventListener("click", () => {
+    dashboardDetailType = dashboardDetailType === b.dataset.dailyDetail ? null : b.dataset.dailyDetail;
+    renderDashboardDetails();
+  }));
+  $("dashboardDetailsClose").addEventListener("click", () => { dashboardDetailType = null; renderDashboardDetails(); });
   function renderDashboardDaily() {
+    renderDashboardDetails();
     const now = new Date();
     const sameDay = d => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     let spend=0, sales=0, fees=0, cost=0, profit=0, bought=0, sold=0, assumed=0;
