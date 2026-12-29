@@ -1942,7 +1942,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       sessionCatalogue = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([id,item]) => ({id:item?.id ?? Number(id),...(item||{})}));
       render();
     }).catch(() => { sessionCatalogue = []; });
-  let timer = null, busy = false;
+  let timer = null, clockTimer = null, busy = false;
   try { const saved = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(saved)) sessions = saved; } catch (_) {}
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
@@ -1969,7 +1969,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }, {buy:0,bought:0,sold:0,netSales:0,fees:0,profit:0,cost:0,unknown:0});
   function render() {
     const current = active();
-    $("sessionStatus").textContent = current ? "SESSION ACTIVE" : "SESSION OFF";
+    $("sessionStatus").textContent = current ? "🟢 SESSION ACTIVE" : "SESSION OFF";
     $("sessionStatus").className = "pill " + (current ? "green" : "yellow");
     $("startTradingSession").disabled = !!current;
     $("stopTradingSession").disabled = !current;
@@ -1984,7 +1984,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
-    $("sessionClock").textContent = shown ? (current ? "Started " : "Last session · ") + new Date(shown.startedAt).toLocaleString() + (current ? " · running" : " · ended " + new Date(shown.endedAt).toLocaleString()) : "No active session. Start one when you're ready to trade.");
+    if (shown) {
+      const elapsedMs = Math.max(0, (current ? Date.now() : Number(shown.endedAt)) - Number(shown.startedAt));
+      const elapsedSeconds = Math.floor(elapsedMs / 1000);
+      const elapsed = [Math.floor(elapsedSeconds / 3600), Math.floor((elapsedSeconds % 3600) / 60), elapsedSeconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+      $("sessionClock").textContent = (current ? "⏱ LIVE · " + elapsed + " elapsed · Started " : "Last session · " + elapsed + " duration · Started ") + new Date(shown.startedAt).toLocaleString() + (current ? "" : " · Ended " + new Date(shown.endedAt).toLocaleString());
+    } else $("sessionClock").textContent = "No active session. Start one when you're ready to trade.";
     const itemTotals = new Map();
     txs.forEach(tx => {
       const key = String(tx.item || "").toLowerCase();
@@ -2030,18 +2035,20 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (active()) return;
     sessions.push({id:Date.now(),startedAt:Date.now(),endedAt:null});
     if (!save()) { sessions.pop(); alert("Could not save this session in browser storage."); return; }
-    render(); await sync();
+    render();
+    if (!clockTimer) clockTimer=setInterval(render,1000);
+    await sync();
     if (!timer) timer=setInterval(sync,30000);
   });
   $("stopTradingSession").addEventListener("click", async () => {
     if (!active()) return;
     await sync();
     const current=active(); if(current) current.endedAt=Date.now();
-    save(); if(timer){clearInterval(timer);timer=null;} render();
+    save(); if(timer){clearInterval(timer);timer=null;} if(clockTimer){clearInterval(clockTimer);clockTimer=null;} render();
   });
   $("syncTradingSession").addEventListener("click", sync);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
-  if (active()) timer=setInterval(sync,30000);
+  if (active()) { timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
   render();
 })();
 </script>
