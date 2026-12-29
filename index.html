@@ -69,7 +69,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Tap Track price on an item to begin collecting live observations.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Collection runs while the app is open and pauses when it is closed.</div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Tap Track price on an item to begin collecting live observations.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
@@ -240,8 +240,9 @@ function dealMarkup(d,scanner=false){
   let itemCell='<b>'+scannerEscapeHtml(d.item)+'</b>';
   if(scanner&&d.itemId){
     itemCell='<span style="display:inline-flex;align-items:center;gap:9px">'+
+      '<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&amp;itemID='+encodeURIComponent(d.itemId)+'" target="_blank" rel="noopener noreferrer" title="Open item in Torn Market" aria-label="Open '+scannerEscapeHtml(d.item)+' in Torn Market" style="display:inline-flex"> '+
       '<img src="https://www.torn.com/images/items/'+encodeURIComponent(d.itemId)+'/large.png" alt="'+scannerEscapeHtml(d.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(d.itemId)+'.png\'}else{this.style.display=\'none\'}">'+
-      '<b>'+scannerEscapeHtml(d.item)+'</b></span>';
+      '</a><b>'+scannerEscapeHtml(d.item)+'</b></span>';
   }
   return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+
     (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td>'+money(p)+'</td>')+
@@ -592,8 +593,32 @@ try {
   if (Array.isArray(savedWatchlist)) scannerWatchlist = savedWatchlist.filter(item => item && Number.isFinite(Number(item.id)) && item.name);
 } catch (_) {}
 
+let scannerSyncQueue = Promise.resolve();
+function syncScannerTracking() {
+  const selected = scannerWatchlist.map(item => ({id:Number(item.id), name:item.name}));
+  // Mirror the scanner selection in the price-history panel.
+  if (typeof trackedPriceItems !== 'undefined') {
+    trackedPriceItems = selected;
+    if (!selected.some(item => Number(item.id) === Number(selectedPriceItemId)))
+      selectedPriceItemId = selected.length ? selected[0].id : null;
+    savePriceHistory();
+    renderPriceTracker();
+    if (selected.length) {
+      void restorePriceHistory();
+      if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
+    } else if (priceSampleTimer) { clearInterval(priceSampleTimer); priceSampleTimer = null; }
+  }
+  const ids = selected.map(item => item.id);
+  scannerSyncQueue = scannerSyncQueue.catch(() => {}).then(async () => {
+    const response = await fetch(TORN_API_BASE + "/api/scanner-watchlist", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids})
+    });
+    if (!response.ok) throw new Error("Scanner tracking sync failed (HTTP " + response.status + ").");
+  }).catch(error => setPriceTrackerStatus(error.message + " Please reload to retry."));
+}
 function saveScannerWatchlist() {
   localStorage.setItem(SCANNER_STORAGE_KEY, JSON.stringify(scannerWatchlist));
+  syncScannerTracking();
 }
 function setScannerNotice(message, isLive = false) {
   const heading = document.querySelector("#scanner .section .small");
@@ -2460,6 +2485,7 @@ async function collectTrackedPrices() {
 setInterval(() => { if (typeof renderDashboardDaily === "function") renderDashboardDaily(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && trackedPriceItems.length) collectTrackedPrices(); });
 document.addEventListener("DOMContentLoaded", () => {
+  syncScannerTracking();
   if (trackedPriceItems.length) {
     selectedPriceItemId = Number(trackedPriceItems[0].id);
     renderPriceTracker();
