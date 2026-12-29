@@ -3173,7 +3173,7 @@ document.addEventListener('click',function(event){
       button.disabled=true;
       const result=window.addExternalLedgerTransactions?.(preview.transactions);
       if(!result||result.added!==preview.transactions.length){status.textContent=result?.error||"Import failed. Existing inventory was not changed.";button.disabled=false;return;}
-      trade._imported=true;trade._preview=null;renderPlayerTrades();
+      trade._imported=true;renderPlayerTrades();
       status.textContent="Imported "+result.added+" received item stack(s) into your existing weighted-average inventory. No 5% market fee was applied. Refreshing Torn inventory will reconcile owned quantities.";
       return;
     }
