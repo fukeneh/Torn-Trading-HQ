@@ -22,6 +22,17 @@ const CACHE_MS = 30_000;
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'Torn Trading HQ API', tornKeyConfigured: Boolean(TORN_API_KEY), time: new Date().toISOString() });
 });
+app.get('/api/cash', async (_req, res, next) => {
+  try {
+    const data = await tornGet('user/money');
+    const money = data.money ?? data;
+    const wallet = money.wallet ?? money.money_onhand ?? money.cash_onhand ?? money.onhand;
+    if (typeof wallet !== 'number' || !Number.isFinite(wallet)) return res.status(502).json({error:'Torn did not return a usable wallet balance.'});
+    res.set('Cache-Control', 'no-store');
+    res.json({cash:wallet, fetchedAt:new Date().toISOString()});
+  } catch (error) { next(error); }
+});
+
 app.get('/api/connection-test', async (_req, res, next) => {
   try {
     const data = await tornGet('user/basic');
