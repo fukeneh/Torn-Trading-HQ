@@ -243,7 +243,7 @@ const inventorySnapshotCategories = new Set([
   'Alcohol', 'Artifact', 'Booster', 'Candy', 'Car', 'Clothing', 'Collectible',
   'Defensive', 'Drug', 'Energy Drink', 'Enhancer', 'Flower', 'Jewelry',
   'Material', 'Medical', 'Melee', 'Other', 'Plushie', 'Primary', 'Secondary',
-  'Special', 'Supply Pack', 'Temporary'
+  'Special', 'Supply Pack', 'Temporary', 'Tool'
 ]);
 
 app.get('/api/inventory-snapshot', async (_req, res, next) => {
