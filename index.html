@@ -3636,42 +3636,73 @@ document.addEventListener('click',function(event){
     localStorage.removeItem(OPEN_KEY);opening=null;$("supplyPackCount").value="";$("supplyPackTotalCost").value="";showOpening();
   });
 
+  const OPEN_LOG_IDS=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
+  let openingPreview=null;
   $("syncOpeningLogs").addEventListener("click",async()=>{
     const button=$("syncOpeningLogs"), status=$("openingLogStatus"), output=$("openingLogResults");
-    button.disabled=true; status.textContent="Reading Torn supply-pack logs…";
+    if(!opening){status.textContent="Start an opening session first so the app knows which pack and time window to track.";return;}
+    button.disabled=true; status.textContent="Checking Torn's supply-pack opening logs…";
     try{
-      const from=opening?Math.floor(new Date(opening.date).getTime()/1000):Math.floor(Date.now()/1000)-86400;
-      const response=await fetch(API+"/api/logs?cat=75&limit=100&from="+from,{cache:"no-store"});
-      const payload=await response.json();
-      if(!response.ok||payload.error)throw new Error(payload.details||payload.error||"Unable to load logs.");
-      const logs=Array.isArray(payload.log)?payload.log:[];
-      const catalogue=await getTradeCatalogue();
-      const totals=new Map(); let money=0, recognized=0;
-      const rows=[];
-      for(const entry of logs){
-        const d=entry.data||{}, details=entry.details||{};
-        const description=String(details.title||details.description||entry.title||"Supply pack log");
-        const lines=Array.isArray(d.items)?d.items:[];
-        let found=false;
-        for(const line of lines){
-          const id=Number(line.id??line.item_id), qty=Number(line.qty??line.quantity??line.amount);
-          const item=catalogue.get(String(id));
-          if(!item||!Number.isSafeInteger(qty)||qty<=0)continue;
-          const old=totals.get(id)||{name:item.name,quantity:0};
-          old.quantity+=qty;totals.set(id,old);found=true;
-        }
-        const cashAmount=Number(d.money??d.cash??d.money_gained??0);
-        if(Number.isFinite(cashAmount)&&cashAmount>0){money+=cashAmount;found=true;}
-        if(found)recognized++;
-        rows.push('<details><summary>'+esc(description)+' — '+esc(new Date(Number(entry.timestamp)*1000).toLocaleString())+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(d,null,2))+'</pre></details>');
+      const from=Math.floor(new Date(opening.date).getTime()/1000);
+      const chunks=[];
+      for(let i=0;i<OPEN_LOG_IDS.length;i+=10)chunks.push(OPEN_LOG_IDS.slice(i,i+10));
+      const allLogs=[];
+      for(const ids of chunks){
+        const response=await fetch(API+"/api/logs?log="+ids.join(",")+"&limit=100&from="+from,{cache:"no-store"});
+        const payload=await response.json();
+        if(!response.ok||payload.error)throw new Error(payload.details||payload.error||"Unable to load Torn opening logs.");
+        if(Array.isArray(payload.log))allLogs.push(...payload.log);
       }
-      output.innerHTML='<h3>Results from Torn logs</h3><p>Cash detected: '+cash(money)+'</p>'+
-        [...totals.values()].map(x=>'<p>'+esc(x.name)+' × '+x.quantity+'</p>').join("")+
-        '<p class="small">Raw log entries (expand to verify):</p>'+rows.join("");
-      status.textContent=logs.length+" supply-pack log entries fetched; "+recognized+" contained recognizable rewards. Verify the raw entries before recording. Only the latest 100 entries are shown. No inventory or costs were changed.";
+      const catalogue=await getTradeCatalogue();
+      const seen=new Set(), matching=[];
+      for(const log of allLogs){
+        const logId=String(log.id??log.log??"");
+        if(!logId||seen.has(logId))continue; seen.add(logId);
+        const d=log.data||{}, packId=Number(d.item);
+        if(packId!==Number(opening.itemId))continue;
+        const items=[];
+        const add=(id,qty)=>{
+          const item=catalogue.get(String(id)), count=Number(qty)||1;
+          if(item&&Number.isSafeInteger(count)&&count>0){
+            const old=items.find(x=>x.itemId===Number(id));
+            if(old)old.quantity+=count;else items.push({itemId:Number(id),name:item.name,quantity:count});
+          }
+        };
+        if(Array.isArray(d.items))for(const x of d.items)add(x.id,x.qty);
+        for(const key of Object.keys(d)){
+          const m=key.match(/^item(\\d+)$/); if(!m)continue;
+          const value=d[key];
+          if(Array.isArray(value))for(const x of value)add(x.id,x.qty);
+          else if(typeof value==="number")add(value,d["qty"+m[1]]??d.quantity??1);
+        }
+        matching.push({id:logId,timestamp:Number(log.timestamp)||from,items,money:Number(d.money)||0});
+      }
+      matching.sort((x,y)=>x.timestamp-y.timestamp);
+      const totals=new Map();let money=0;
+      for(const log of matching){
+        money+=log.money;
+        for(const item of log.items){
+          const old=totals.get(item.itemId)||{...item};
+          old.quantity+=totals.has(item.itemId)?item.quantity:0;
+          totals.set(item.itemId,old);
+        }
+      }
+      const results=await Promise.all([...totals.values()].map(async item=>{
+        try{const price=await tradeItemPrice(item.itemId);return {...item,marketPrice:price.price,priceSource:price.source};}
+        catch(_){return {...item,marketPrice:null,priceSource:"Unavailable"};}
+      }));
+      const opened=matching.length;
+      openingPreview={logs:matching,items:results,money,opened};
+      output.innerHTML='<h3>Opening results and live market values</h3><p><strong>'+opened+'</strong> matching opening log(s) · Cash recovered: <strong>'+cash(money)+'</strong></p>'+
+        '<div class="tablewrap"><table><thead><tr><th>Item received</th><th>Qty</th><th>Market price each</th><th>Total market value</th><th>Price source</th></tr></thead><tbody>'+
+        results.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+'</td><td>'+(x.marketPrice?cash(x.marketPrice):"Unavailable")+'</td><td>'+(x.marketPrice?cash(x.marketPrice*x.quantity):"Unavailable")+'</td><td>'+esc(x.priceSource)+'</td></tr>').join("")+
+        '</tbody></table></div><p><strong>Total reward market value:</strong> '+cash(results.reduce((n,x)=>n+(x.marketPrice||0)*x.quantity,0))+'</p>'+
+        '<p class="small">Prices are current lowest Torn Market listings, with the existing player-market fallback when no Torn Market listing is available.</p>';
+      status.textContent="Fetched "+allLogs.length+" log records; "+opened+" match this "+opening.item+" session. Review the item-by-item market values above.";
     }catch(e){status.textContent=e.message||"Could not fetch opening results.";}
     finally{button.disabled=false;}
   });
+
   function renderBatches() {
     const totals=batches.reduce((a,b)=>{a.packs+=b.packs;a.spend+=b.totalCost;a.cash+=b.cashRecovered;a.net+=b.netCost;return a;},{packs:0,spend:0,cash:0,net:0});
     $("supplyPacksOpened").textContent=totals.packs.toLocaleString();
