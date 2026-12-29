@@ -1766,7 +1766,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailyProfit").textContent = fmt(profit);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
     $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + " units at assumed $0 cost" : "");
-    $("dailyRoi").textContent = cost > 0 ? pct(profit / cost * 100) : sold && assumed ? "100% net proceeds" : "—";
+    $("dailyRoi").textContent = assumed ? "Unknown cost" : cost > 0 ? pct(profit / cost * 100) : "—";
   }
   function renderDailyHistory() {
     renderDashboardDaily();
@@ -1782,12 +1782,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       else {
         d.sold += qty; d.gross += qty * price; d.fees += Number(tx.fees || 0);
         if (tx.realizedProfit != null && tx.knownCostBasis != null && Number.isFinite(Number(tx.realizedProfit)) && Number.isFinite(Number(tx.knownCostBasis))) {
-          d.cost += Number(tx.knownCostBasis); d.profit += Number(tx.realizedProfit); d.known += qty;
+          d.cost += Number(tx.knownCostBasis); d.profit += Number(tx.realizedProfit); d.known += qty; d.unknown += Number(tx.unknownCostSold || 0);
         } else { d.unknown += qty; }
       }
     }
     $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
-      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.known ? fmt(d.profit) : "—") + (d.unknown ? " (basis unavailable)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.profit/d.cost*100) : "—") + '</td></tr>'
+      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.known ? fmt(d.profit) : "—") + (d.unknown ? " (basis unavailable)" : "") + '</td><td>' + (d.unknown ? "Unknown cost" : d.cost > 0 ? pct(d.profit/d.cost*100) : "—") + '</td></tr>'
     ).join("");
     const graphDays = [...days.entries()].filter(([,d]) => d.known > 0).sort((a,b)=>a[0].localeCompare(b[0]));
     const maxAbs = Math.max(1, ...graphDays.map(([,d])=>Math.abs(d.profit)));
@@ -1876,13 +1876,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("invRealized").textContent = fmt(realized);
     $("invRealized").className = "metric " + (realized >= 0 ? "green" : "red");
     const costedSales = ledger.transactions.filter(tx => tx.type === "sale" && tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) && Number(tx.knownCostBasis) >= 0);
+    const hasUnknownSoldCost = ledger.transactions.some(tx => tx.type === "sale" && (Number(tx.unknownCostSold || 0) > 0 || tx.knownCostBasis == null || tx.realizedProfit == null));
     const soldCost = costedSales.reduce((sum, tx) => sum + Number(tx.knownCostBasis), 0);
     const soldProfit = costedSales.reduce((sum, tx) => sum + Number(tx.realizedProfit), 0);
-    $("invRealizedRoi").textContent = soldCost > 0 ? pct(soldProfit / soldCost * 100) : "—";
+    $("invRealizedRoi").textContent = hasUnknownSoldCost ? "Unknown cost" : soldCost > 0 ? pct(soldProfit / soldCost * 100) : "—";
     $("invRealizedRoi").className = soldCost > 0 ? (soldProfit >= 0 ? "green" : "red") : "";
     $("invPotential").textContent = fmt(potential);
     $("invPotential").className = "metric " + (potential >= 0 ? "green" : "red");
-    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td>' + (tx.type === "purchase" ? fmt(tx.price) : tx.type === "sale" && tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) && Number(tx.quantity) - Number(tx.unknownCostSold || 0) > 0 ? fmt(Number(tx.knownCostBasis) / (Number(tx.quantity) - Number(tx.unknownCostSold || 0))) + (Number(tx.unknownCostSold || 0) > 0 ? " (partial)" : "") : "Unknown") + '</td><td>' + (tx.type === "sale" ? (tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) ? fmt(tx.knownCostBasis) + (Number(tx.unknownCostSold || 0) > 0 ? " (partial)" : "") : "Unknown") : tx.type === "purchase" ? fmt(tx.quantity * tx.price) : "—") + '</td><td class="' + (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td class="' + (tx.realizedProfit != null && Number(tx.realizedProfit) < 0 ? "red" : "green") + '">' + (tx.type === "sale" && Number(tx.unknownCostSold || 0) > 0 ? "Unknown cost" : tx.type === "sale" && tx.realizedProfit != null && tx.knownCostBasis != null && Number(tx.knownCostBasis) > 0 ? pct(Number(tx.realizedProfit) / Number(tx.knownCostBasis) * 100) : tx.type === "sale" && tx.realizedProfit != null && Number(tx.knownCostBasis) === 0 ? "100% of net proceeds" : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
+    $("invHistoryRows").innerHTML = ledger.transactions.map(tx => '<tr><td>' + new Date(tx.date).toLocaleString() + '</td><td>' + (tx.type === "purchase" ? "Purchase" : tx.type === "opening" ? "Opening stock" : "Sale") + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tx.quantity.toLocaleString() + '</td><td>' + (tx.type === "opening" ? "Unknown" : fmt(tx.price)) + '</td><td>' + (tx.type === "sale" ? fmt(tx.fees) + (tx.anonymous ? " (incl. anonymous)" : "") : "—") + '</td><td>' + (tx.type === "purchase" ? fmt(tx.price) : tx.type === "sale" && tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) && Number(tx.quantity) - Number(tx.unknownCostSold || 0) > 0 ? fmt(Number(tx.knownCostBasis) / (Number(tx.quantity) - Number(tx.unknownCostSold || 0))) + (Number(tx.unknownCostSold || 0) > 0 ? " (partial)" : "") : "Unknown") + '</td><td>' + (tx.type === "sale" ? (tx.knownCostBasis != null && Number.isFinite(Number(tx.knownCostBasis)) ? fmt(tx.knownCostBasis) + (Number(tx.unknownCostSold || 0) > 0 ? " (partial)" : "") : "Unknown") : tx.type === "purchase" ? fmt(tx.quantity * tx.price) : "—") + '</td><td class="' + (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && Number(tx.realizedProfit) >= 0 ? "green" : "red") + '">' + (tx.type === "sale" ? (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) ? fmt(tx.realizedProfit) : "Unknown basis (" + Number(tx.unknownCostSold || 0) + " uncosted)") : "—") + '</td><td class="' + (tx.realizedProfit != null && Number(tx.realizedProfit) < 0 ? "red" : "green") + '">' + (tx.type === "sale" && Number(tx.unknownCostSold || 0) > 0 ? "Unknown cost" : tx.type === "sale" && tx.realizedProfit != null && tx.knownCostBasis != null && Number(tx.knownCostBasis) > 0 ? pct(Number(tx.realizedProfit) / Number(tx.knownCostBasis) * 100) : tx.type === "sale" && tx.realizedProfit != null && Number(tx.knownCostBasis) === 0 ? "—" : "—") + '</td><td>' + (tx.averageCostAfter == null ? "—" : fmt(tx.averageCostAfter)) + '</td></tr>').join("");
     $("invHistoryEmpty").style.display = ledger.transactions.length ? "none" : "block";
   }
   function escapeHtml(value) {
