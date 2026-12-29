@@ -1107,7 +1107,7 @@ async function scanMarketGapBatch() {
       }));
       checked+=group.length;
       for(const result of results)if(result){gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==result.itemId);gapOpportunityResults.push(result);found++;}
-      if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found. Scan next batch to continue.";
+      if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
       renderGapOpportunities();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
     }
@@ -1951,7 +1951,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
 
   function normalizeLedgerItemName(name) {
-    return String(name || "").trim().toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\\s+/g," ").replace(/ies$/,"y").replace(/s$/,"");
+    return String(name || "").trim().toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").replace(/ies$/,"y").replace(/s$/,"");
   }
   function resolveLedgerCatalogueItem(name, itemId) {
     const id = Number(itemId);
