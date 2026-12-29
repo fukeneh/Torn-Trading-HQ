@@ -61,7 +61,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
-<div class="card"><div class="metric-label">Today's realized profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees</div></div>
+<div class="card"><div class="metric-label">Today's realized trading profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></div>
+<div class="card"><div class="metric-label">Today's found item profit</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Net proceeds from $0-cost items, after fees</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
@@ -1897,7 +1898,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     renderDashboardDetails();
     const now = new Date();
     const sameDay = d => tctDay(d) === tctDay(now);
-    let spend=0, sales=0, fees=0, cost=0, profit=0, roiProfit=0, bought=0, sold=0, assumed=0;
+    let spend=0, sales=0, fees=0, cost=0, profit=0, foundProfit=0, roiProfit=0, bought=0, sold=0, assumed=0;
     for (const tx of ledger.transactions) {
       const date = new Date(tx.date);
       if (!Number.isFinite(date.getTime()) || !sameDay(date)) continue;
@@ -1908,8 +1909,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const gross = qty * price, fee = Number(tx.fees || 0);
         const tracked = trackedSale(tx);
         sales += gross; sold += qty; fees += fee; cost += tracked.cost;
-        profit += totalSaleProfit(tx); roiProfit += tracked.profit;
-        assumed += Number(tx.unknownCostSold || 0);
+        const foundUnits = tx.knownCostBasis == null ? qty : Math.min(qty, Math.max(0, Number(tx.unknownCostSold) || 0));
+        foundProfit += (gross - fee) * foundUnits / qty;
+        profit += tracked.profit; roiProfit += tracked.profit;
+        assumed += foundUnits;
       }
     }
     $("dashboardDay").textContent = tctDay(now) + " · TCT (00:00–23:59)";
@@ -1919,7 +1922,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
-    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + "  units excluded from ROI" : "");
+    $("dailyFoundProfit").textContent = fmt(foundProfit);
+    $("dailyFoundProfit").className = "metric " + (foundProfit >= 0 ? "green" : "red");
+    $("dailyFees").textContent = "Fees: " + fmt(fees) + " · excludes found items";
     $("dailyRoi").textContent = cost > 0 ? pct(roiProfit / cost * 100) : "—";
   }
   function renderDailyHistory() {
