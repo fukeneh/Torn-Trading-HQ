@@ -792,6 +792,23 @@ function top10Save() {
     }));
   } catch (_) {}
 }
+// Provider timestamps describe observations, not a guarantee of stock.
+const BAZAAR_FRESH_MS = 15 * 60 * 1000;
+function bazaarObservedAt(listing, payload) {
+  const raw = listing?.updated ?? listing?.last_checked ?? listing?.lastChecked ?? payload?.dataTime;
+  if (raw == null || raw === "") return null;
+  let n = typeof raw === "number" || /^\\d+$/.test(String(raw)) ? Number(raw) : Date.parse(String(raw));
+  if (n > 0 && n < 1e12) n *= 1000;
+  return Number.isFinite(n) && n > 0 && n <= Date.now() + 60000 ? n : null;
+}
+function bazaarAgeLabel(at) {
+  if (!at) return "Age unknown";
+  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  return (minutes >= 15 ? "Stale · " : "Observed · ") + (minutes < 1 ? "<1m ago" : minutes < 60 ? minutes + "m ago" : Math.floor(minutes / 60) + "h " + minutes % 60 + "m ago");
+}
+function bazaarFreshnessRank(at) {
+  return !at ? 1 : Date.now() - at < BAZAAR_FRESH_MS ? 0 : 2;
+}
 function top10ListingLink(itemId, listing) {
   const params = new URLSearchParams({
     userId: String(listing.playerId),
@@ -803,7 +820,7 @@ function top10ListingLink(itemId, listing) {
 function bigMoneyRender() {
   const body = document.getElementById("bigMoneyRows");
   if (!body) return;
-  const ranked = top10Candidates.map(d => {
+  const ranked = top10Candidates.filter(d => d.buySource !== "Bazaar" || (bazaarFreshnessRank(d.bazaarObservedAt) < 2 && Date.now() - Number(d.checkedAt || 0) < BAZAAR_FRESH_MS)).map(d => {
     const netProfit = saleFees(d.resalePrice).net - d.buyPrice;
     return {...d, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
   }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT)
@@ -890,16 +907,18 @@ async function top10CheckItem(item) {
       price:Number(x?.price),
       playerId:Number(x?.player_id ?? x?.playerId ?? x?.user_id),
       player:String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller"),
+      observedAt:bazaarObservedAt(x, bazaarResult.value),
       updated:String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? "")
     })).filter(x => Number.isFinite(x.price) && x.price > 0 &&
       Number.isSafeInteger(x.playerId) && x.playerId > 0)
-      .sort((a,b) => a.price-b.price);
+      .filter(x => bazaarFreshnessRank(x.observedAt) < 2)
+      .sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
     if (valid.length) bazaarBest = valid[0];
   }
   if (!(reference > 0)) return;
   const choices = [];
   if (marketPrice > 0) choices.push({source:"Market", price:marketPrice, url:marketUrl});
-  if (bazaarBest) choices.push({source:"Bazaar", price:bazaarBest.price, url:top10ListingLink(item.id,bazaarBest)});
+  if (bazaarBest) choices.push({source:"Bazaar", price:bazaarBest.price, observedAt:bazaarBest.observedAt, url:top10ListingLink(item.id,bazaarBest)});
   if (!choices.length) return;
   choices.sort((a,b) => a.price-b.price);
   const best = choices[0];
@@ -912,7 +931,7 @@ async function top10CheckItem(item) {
   const candidate = {
     item:item.name, itemId:Number(item.id), buySource:best.source,
     buyPrice:best.price, buyUrl:best.url, resalePrice:reference, marketUrl,
-    checkedAt:Date.now()
+    checkedAt:Date.now(), bazaarObservedAt:best.source === "Bazaar" ? best.observedAt : null
   };
   const oldIndex = top10Candidates.findIndex(x => Number(x.itemId) === Number(item.id));
   if (oldIndex >= 0) top10Candidates[oldIndex] = candidate;
@@ -1100,7 +1119,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           ? '<a class="inventory-price-link market" href="' + live.marketUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.marketPrice) + '</a>'
           : (live?.checked ? (live.marketError || "No active listings") : "Checking…");
         const bazaarCell = live?.bazaarUrl
-          ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a>'
+          ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a><br><small class="' + (bazaarFreshnessRank(live.bazaarObservedAt) === 2 ? "red" : "small") + '">' + bazaarAgeLabel(live.bazaarObservedAt) + '</small>'
           : (live?.checked ? (live.bazaarError || "No Bazaar listings") : "Checking…");
         return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
       }).join("") + '</tbody></table></div></details>').join("");
@@ -1202,11 +1221,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
               Number.isSafeInteger(x.playerId) && x.playerId > 0 &&
               Number.isSafeInteger(x.itemId) && x.itemId > 0
             );
-            valid.sort((a,b) => a.price-b.price);
+            valid.forEach(x => { x.observedAt = bazaarObservedAt(x, payload); });
+            valid.sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
             if (valid.length) {
               const listing = valid[0];
               result.bazaarPrice = listing.price;
               result.bazaarSeller = listing.player;
+              result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
               const params = new URLSearchParams({
                 userId: String(listing.playerId),
