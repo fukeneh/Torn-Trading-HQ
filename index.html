@@ -60,6 +60,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="small">Estimates use Torn's item-market average price as the resale benchmark, less sale fees. Listings and prices can change; this is a shortlist, not a profit guarantee. Scan continues while this page is open.</div>
 </div>
 
+<div class="section" id="bigMoneyDealSection">
+  <div class="row"><div><h2>Big Money Deal Finder</h2><div class="small">Live Market and Bazaar offers with more than $100,000 estimated net profit per item, after sale fees. No minimum ROI.</div></div><span class="pill yellow" id="bigMoneyBadge">SCANNING</span></div>
+  <p class="small" id="bigMoneyStatus" aria-live="polite">Waiting for live market data…</p>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="bigMoneyRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
+  <div class="small">Ranked by estimated profit per item, highest first. Uses the same live scan and fee settings as Top 10 Best Deals. Prices may change before purchase or sale.</div>
+</div>
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
@@ -707,6 +713,7 @@ function renderDeals() {
 
 const TOP10_STORAGE_KEY = "tornTradingHQ.top10Deals.v1";
 const TOP10_MIN_ROI = 25;
+const BIG_MONEY_MIN_PROFIT = 100000;
 let top10ScanCursor = 0;
 let top10ScanBusy = false;
 let top10ScanTimer = null;
@@ -725,7 +732,7 @@ try {
 function top10Save() {
   try {
     localStorage.setItem(TOP10_STORAGE_KEY, JSON.stringify({
-      candidates: top10Candidates.slice(-300),
+      candidates: top10Candidates,
       cursor: top10ScanCursor,
       scanned: top10ScannedCount,
       savedAt: Date.now()
@@ -740,7 +747,36 @@ function top10ListingLink(itemId, listing) {
   if (listing.updated) params.set("v", listing.updated);
   return "https://www.torn.com/bazaar.php?" + params.toString() + "#/";
 }
+function bigMoneyRender() {
+  const body = document.getElementById("bigMoneyRows");
+  if (!body) return;
+  const ranked = top10Candidates.map(d => {
+    const netProfit = saleFees(d.resalePrice).net - d.buyPrice;
+    return {...d, netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
+  }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT)
+    .sort((a,b) => b.netProfit-a.netProfit || b.roi-a.roi).slice(0,10);
+  body.innerHTML = ranked.length ? ranked.map(d => {
+    const buyLink = d.buySource === "Bazaar" ? d.buyUrl : d.marketUrl;
+    const buyLabel = d.buySource === "Bazaar" ? "Open Bazaar" : "Open Market";
+    return '<tr><td><b>' + scannerEscapeHtml(d.item) + '</b></td><td>' + d.buySource +
+      '</td><td>' + money(d.buyPrice) + '</td><td>' + money(d.resalePrice) +
+      '</td><td class="green">' + money(d.netProfit) + '</td><td class="green">' + pct(d.roi) +
+      '</td><td><a class="inventory-price-link ' + (d.buySource === "Bazaar" ? "bazaar" : "market") +
+      '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer">' + buyLabel +
+      '</a> · <a class="inventory-price-link market" href="' + d.marketUrl +
+      '" target="_blank" rel="noopener noreferrer">Resell</a></td></tr>';
+  }).join("") : '<tr><td colspan="7" class="empty">No scanned offers currently exceed $100,000 net profit per item. Scanning continues.</td></tr>';
+  const status = document.getElementById("bigMoneyStatus");
+  if (status) status.textContent = "Checked " + top10ScannedCount + " of " + scannerCatalogue.length +
+    " catalogue items · " + ranked.length + " qualifying deals · last update " + new Date().toLocaleTimeString();
+  const badge = document.getElementById("bigMoneyBadge");
+  if (badge) {
+    badge.textContent = top10ScanBusy ? "SCANNING" : "LIVE";
+    badge.className = "pill " + (ranked.length ? "green" : "yellow");
+  }
+}
 function top10Render() {
+  bigMoneyRender();
   const body = document.getElementById("top10DealRows");
   if (!body) return;
   const ranked = top10Candidates.map(d => {
@@ -816,7 +852,7 @@ async function top10CheckItem(item) {
   const best = choices[0];
   const net = saleFees(reference).net;
   const roi = (net-best.price)/best.price*100;
-  if (roi < TOP10_MIN_ROI) {
+  if (roi < TOP10_MIN_ROI && net - best.price <= BIG_MONEY_MIN_PROFIT) {
     top10Candidates = top10Candidates.filter(x => Number(x.itemId) !== Number(item.id));
     return;
   }
@@ -828,7 +864,7 @@ async function top10CheckItem(item) {
   const oldIndex = top10Candidates.findIndex(x => Number(x.itemId) === Number(item.id));
   if (oldIndex >= 0) top10Candidates[oldIndex] = candidate;
   else top10Candidates.push(candidate);
-  top10Candidates = top10Candidates.slice(-300);
+  // Keep all qualifying items so high-profit, low-ROI deals are not evicted.
 }
 async function top10ScanNext() {
   if (top10ScanBusy || !scannerCatalogue.length) return;
