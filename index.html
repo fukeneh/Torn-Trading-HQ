@@ -2362,7 +2362,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const remainingSessionCost = Math.max(0, t.buy - t.cost);
     const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
-    $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition >= 0 ? "green" : "red");
+    $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition > 0 ? "green" : sessionPosition < 0 ? "red" : "");
     $("sessionPositionNote").textContent = sessionPosition == null ? "Start a session with wallet data available" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
     // Mirror the same session calculations on the dashboard; never recompute costs separately.
     $("dashSessionStatus").textContent = current ? (isPaused ? "Session paused" : "Session active") : (shown ? "Last completed session" : "No active session");
@@ -2374,7 +2374,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dashSessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("dashSessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
     $("dashSessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
-    $("dashSessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition >= 0 ? "green" : "red");
+    $("dashSessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition > 0 ? "green" : sessionPosition < 0 ? "red" : "");
     const completed = sessions.filter(s => s.endedAt).map(s => ({session:s, value:totals(s)})).filter(x => x.value.sold > 0 && x.value.cost > 0);
     completed.sort((a,b) => b.value.profit-a.value.profit);
     const best = completed[0];
