@@ -105,7 +105,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section" id="top10DealSection">
   <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market and Bazaar listings. Only estimated net ROI of 25% or higher is shown.</div></div><div class="controls"><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div></div>
   <p class="small" id="top10ScanStatus" aria-live="polite">Loading Torn item catalogue…</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="top10DealRows"><tr><td colspan="7" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="top10DealRows"><tr><td colspan="9" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Estimates use Torn's item-market average price as the resale benchmark, less sale fees. Listings and prices can change; this is a shortlist, not a profit guarantee. Scan continues while this page is open.</div>
 </div>
 
@@ -794,7 +794,7 @@ function removeScannerItem(id) {
 }
 async function fetchLiveDeals() {
   const body = document.getElementById("dealRows");
-  if (body) body.innerHTML = '<tr><td colspan="8" class="empty">Loading live Torn market and Bazaar data…</td></tr>';
+  if (body) body.innerHTML = '<tr><td colspan="10" class="empty">Loading live Torn market and Bazaar data…</td></tr>';
   try {
     if (!scannerCatalogue.length) await loadScannerCatalogue();
     renderScannerWatchlist();
