@@ -118,7 +118,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><button class="btn" type="button" id="refreshScanner">Refresh market</button><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>City sell price</th><th>Better exit</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th class="sticky-item">Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>City sell price</th><th>Better exit</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section" id="itemInsights">
@@ -696,15 +696,20 @@ function dealMarkup(d, scanner = false) {
       </span>`
     : itemLink;
 
+  const cityPrice = Number(d.citySellPrice) > 0 ? Number(d.citySellPrice) : 0;
+  const cityExit = cityPrice > 0 ? cityExitComparison(d.ref, cityPrice) : "—";
+  const showPrice = value => Number.isFinite(Number(value)) && Number(value) > 0 ? money(value) : "—";
   return `<tr>
-    <td>${itemCell}</td>
-    <td>${money(d.ref)}</td>
-    <td>${money(d.offer)}</td>
+    <td class="sticky-item">${itemCell}</td>
+    <td>${showPrice(d.ref)}</td>
+    <td>${showPrice(d.offer)}</td>
     ${scanner
-      ? `<td>${Number(d.bazaarPrice) > 0 ? money(d.bazaarPrice) + '<br><small class="small">' + bazaarAgeLabel(d.bazaarObservedAt) + '</small>' : "—"}</td>
-         <td class="${spread >= 0 ? "green" : "red"}">${pct(spread)}</td>
-         <td class="${p >= 0 ? "green" : "red"}">${money(p)}</td>`
-      : `<td>${money(p)}</td>`}
+      ? `<td>${showPrice(d.bazaarPrice)}${Number(d.bazaarPrice) > 0 ? '<br><small class="small">' + bazaarAgeLabel(d.bazaarObservedAt) + '</small>' : ""}</td>
+         <td>${showPrice(cityPrice)}</td>
+         <td>${cityExit}</td>
+         <td class="${spread >= 0 ? "green" : "red"}">${Number.isFinite(spread) ? pct(spread) : "—"}</td>
+         <td class="${Number.isFinite(p) ? (p >= 0 ? "green" : "red") : ""}">${Number.isFinite(p) ? money(p) : "—"}</td>`
+      : `<td>${Number.isFinite(p) ? money(p) : "—"}</td>`}
     <td><span class="pill ${s}">
       ${s === "green" ? "STRONG DEAL" :
         s === "yellow" ? "WATCH" : "PASS"}
