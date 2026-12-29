@@ -170,7 +170,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="session" class="tab">
 <div class="section">
   <div class="row"><div><h2>Trading session</h2><div class="small">Start when you begin trading. Torn purchase and completed-sale logs are synced automatically while this session is running.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
-  <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession" onclick="window.startTradingSessionNow && window.startTradingSessionNow()">Start New Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button></div>
+  <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession" onclick="window.startTradingSessionNow && window.startTradingSessionNow()">Start New Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button><button class="btn" type="button" id="refreshSessionInventory">Refresh inventory &amp; sales</button></div>
   <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
   <div class="session-cash-strip" aria-label="Session cash overview">
     <div><span>Started with</span><b id="sessionHeaderStarting">$—</b></div>
@@ -2960,6 +2960,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     saveAgeWarningDisabled();
     renderTradingInsights();
   });
+  window.refreshTornInventoryNow = () => refreshTornInventory(true);
   $("refreshTornInventory").addEventListener("click", () => refreshTornInventory(true));
   $("importTornPurchases").addEventListener("click", importTornPurchases);
   $("importTornSales").addEventListener("click", importTornSales);
@@ -3294,6 +3295,26 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   document.querySelectorAll(".session-drill").forEach(b=>b.addEventListener("click",()=>showSessionDetail(b.dataset.sessionDetail)));
   $("closeSessionDetail").addEventListener("click",()=>{$("sessionDetailPanel").hidden=true;document.querySelectorAll(".session-drill").forEach(b=>b.setAttribute("aria-expanded","false"));});
   window.renderTradingSession = render;
+  const refreshSessionButton = $("refreshSessionInventory");
+  if (refreshSessionButton) refreshSessionButton.addEventListener("click", async () => {
+    if (refreshSessionButton.disabled) return;
+    refreshSessionButton.disabled = true;
+    const originalLabel = refreshSessionButton.textContent;
+    refreshSessionButton.textContent = "Refreshing…";
+    $("sessionLastSync").textContent = "Refreshing Torn inventory and completed sales…";
+    try {
+      if (typeof window.refreshTornInventoryNow === "function") await window.refreshTornInventoryNow();
+      if (typeof window.refreshSessionActivity === "function") await window.refreshSessionActivity();
+      if (typeof window.refreshTornCash === "function") await window.refreshTornCash();
+      render();
+      $("sessionLastSync").textContent = "Inventory and sales refreshed · " + new Date().toLocaleTimeString();
+    } catch (error) {
+      $("sessionLastSync").textContent = "Refresh incomplete: " + (error?.message || String(error));
+    } finally {
+      refreshSessionButton.disabled = false;
+      refreshSessionButton.textContent = originalLabel;
+    }
+  });
   async function sync() {
     if (busy || !active() || paused(active()) || typeof window.refreshSessionActivity !== "function") return;
     busy = true; $("sessionLastSync").textContent = "Syncing Torn logs…";
