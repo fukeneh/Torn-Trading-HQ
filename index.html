@@ -44,7 +44,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="row"><h2>Today's trading summary</h2><span class="small" id="dashboardDay"></span></div>
+<div class="row"><h2>Today's trading summary (TCT)</h2><span class="small" id="dashboardDay"></span></div>
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
@@ -66,7 +66,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Tap Track price on an item to begin collecting live observations.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Collection runs while the app is open and pauses when it is closed.</div></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Reference price</th><th>Offer price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
-<div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Sold 24h</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
+<div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
 <div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
 </section>
 <section id="session" class="tab">
@@ -1707,7 +1707,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const now = new Date();
     const rows = ledger.transactions.filter(tx => {
       const d = new Date(tx.date);
-      return tx.type === dashboardDetailType && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+      return tx.type === dashboardDetailType && tctDay(d) === tctDay(now);
     }).sort((a,b) => new Date(b.date)-new Date(a.date));
     $("dashboardDetailsTitle").textContent = dashboardDetailType === "purchase" ? "Today's purchases" : "Today's sales";
     const purchaseView = dashboardDetailType === "purchase";
@@ -1723,9 +1723,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const netFactor = saleFees(1).net;
         const recommended = Math.ceil(price * 1.25 / netFactor);
         const projected = saleFees(recommended * qty).net - gross;
-        return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
+        return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
       }
-      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(totalSaleProfit(tx)) : "—") + '</td><td>' + (() => {
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(totalSaleProfit(tx)) : "—") + '</td><td>' + (() => {
         const basis = Number(tx.knownCostBasis);
         const tracked = trackedSale(tx);
         return tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—";
@@ -1748,10 +1748,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     return {cost:basis,profit:net-basis,units};
   }
   function totalSaleProfit(tx) { return Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0)-Number(tx.knownCostBasis||0); }
+  function tctDay(d) { return d.toISOString().slice(0,10); }
   function renderDashboardDaily() {
     renderDashboardDetails();
     const now = new Date();
-    const sameDay = d => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const sameDay = d => tctDay(d) === tctDay(now);
     let spend=0, sales=0, fees=0, cost=0, profit=0, roiProfit=0, bought=0, sold=0, assumed=0;
     for (const tx of ledger.transactions) {
       const date = new Date(tx.date);
@@ -1767,7 +1768,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         assumed += Number(tx.unknownCostSold || 0);
       }
     }
-    $("dashboardDay").textContent = now.toLocaleDateString();
+    $("dashboardDay").textContent = tctDay(now) + " · TCT (00:00–23:59)";
     $("dailyPurchases").textContent = fmt(spend);
     $("dailyBoughtUnits").textContent = bought.toLocaleString() + " units bought";
     $("dailySales").textContent = fmt(sales);
@@ -1784,7 +1785,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (tx.type !== "purchase" && tx.type !== "sale") continue;
       const date = new Date(tx.date);
       if (!Number.isFinite(date.getTime())) continue;
-      const key = date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+      const key = tctDay(date);
       if (!days.has(key)) days.set(key, { bought:0, spend:0, sold:0, gross:0, fees:0, cost:0, profit:0, roiProfit:0, known:0, unknown:0 });
       const d = days.get(key), qty = Number(tx.quantity), price = Number(tx.price);
       if (tx.type === "purchase") { d.bought += qty; d.spend += qty * price; }
@@ -1823,10 +1824,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!Number.isFinite(q) || q<=0 || !Number.isFinite(p) || p<0) continue;
       const g=group(tx.item);
       const age=now-new Date(tx.date).getTime();
-      if(age>=0 && age<86400000) g.moved24=true;
+      if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.moved24=true;
       if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; continue;}
       g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
-      if(age>=0 && age<86400000) g.d24+=q;
+      if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.d24+=q;
       if(age>=0 && age<604800000) g.d7+=q;
       if(tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis))) {
         const tracked=trackedSale(tx);
@@ -1852,7 +1853,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
       const profit=g.totalProfit;
       return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
-    }).join("") : '<tr><td colspan="12" class="small">No purchases or sales in the last 24 hours.</td></tr>';
+    }).join("") : '<tr><td colspan="12" class="small">No purchases or sales today (TCT).</td></tr>';
   }
   function render() {
     renderTradePerformance();
@@ -2110,7 +2111,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionActivityRows").innerHTML = txs.map(tx => {
       const sale = tx.type === "sale", net = sale ? Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0) : Number(tx.quantity)*Number(tx.price);
       const result = sale ? (tx.realizedProfit == null ? "Cost unknown" : fmt(tx.realizedProfit)) : fmt(net);
-      return '<tr><td>'+new Date(tx.date).toLocaleTimeString()+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+escapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
+      return '<tr><td>'+new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false})+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+escapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
     }).join("");
     $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
     const history = sessions.slice().reverse();
