@@ -584,7 +584,8 @@ function dealMarkup(d, scanner = false) {
     <td>${money(d.ref)}</td>
     <td>${money(d.offer)}</td>
     ${scanner
-      ? `<td>${pct(spread)}</td>
+      ? `<td>${Number(d.bazaarPrice) > 0 ? money(d.bazaarPrice) + '<br><small class="small">' + bazaarAgeLabel(d.bazaarObservedAt) + '</small>' : "—"}</td>
+         <td>${pct(spread)}</td>
          <td class="${p >= 0 ? "green" : "red"}">${money(p)}</td>`
       : `<td>${money(p)}</td>`}
     <td><span class="pill ${s}">
