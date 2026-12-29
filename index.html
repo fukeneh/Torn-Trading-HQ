@@ -2377,14 +2377,26 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("spendMarketFees").textContent=fmt(lifetimeMarketFees);
     $("spendAnonymousFees").textContent=fmt(lifetimeAnonymousFees);
     $("spendFees").textContent=fmt(lifetimeFees);
+
     const groups=[...byItem.values()].sort((a,b)=>b.spend-a.spend);
-    $("spendItemRows").innerHTML=groups.map(g=>{
-      const key=String(g.item).trim().toLowerCase();
-      const stock=Object.values(ledger.inventory||{}).find(e=>String(e.item||"").trim().toLowerCase()===key);
-      const held=stock?Number(stock.quantity)||0:0;
-      const heldCost=stock?(Number.isFinite(Number(stock.costedQuantity))?Number(stock.costedQuantity):held)*(Number(stock.averageCost)||0):0;
-      const history=g.records.sort((a,b)=>new Date(b.date)-new Date(a.date)).map(tx=>'<tr><td>'+new Date(tx.date).toLocaleString()+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+fmt(Number(tx.quantity)*Number(tx.price))+'</td></tr>').join("");
-      return '<tr><td><details><summary><b>'+escapeHtml(g.item)+'</b></summary><div class="tablewrap"><table><thead><tr><th>Purchase date</th><th>Qty</th><th>Paid / item</th><th>Total paid</th></tr></thead><tbody>'+history+'</tbody></table></div></details></td><td>'+g.qty.toLocaleString()+'</td><td><b>'+fmt(g.spend)+'</b></td><td>'+fmt(g.qty?g.spend/g.qty:0)+'</td><td>'+held.toLocaleString()+'</td><td>'+fmt(heldCost)+'</td></tr>';
+    const categories=new Map();
+    for(const g of groups){
+      const match=[...inventoryCatalogue,...scannerCatalogue].find(i=>String(i.name||"").trim().toLowerCase()===String(g.item).trim().toLowerCase());
+      const category=String(match?.type??match?.category??match?.type_name??match?.category_name??match?.subcategory??"Other / Uncategorised").trim()||"Other / Uncategorised";
+      if(!categories.has(category))categories.set(category,[]);
+      categories.get(category).push(g);
+    }
+    $("spendItemRows").innerHTML=[...categories.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([category,items])=>{
+      const totals=items.reduce((t,g)=>{t.qty+=g.qty;t.spend+=g.spend;return t;},{qty:0,spend:0});
+      const itemRows=items.map(g=>{
+        const key=String(g.item).trim().toLowerCase();
+        const stock=Object.values(ledger.inventory||{}).find(e=>String(e.item||"").trim().toLowerCase()===key);
+        const held=stock?Number(stock.quantity)||0:0;
+        const heldCost=stock?(Number.isFinite(Number(stock.costedQuantity))?Number(stock.costedQuantity):held)*(Number(stock.averageCost)||0):0;
+        const history=g.records.sort((a,b)=>new Date(b.date)-new Date(a.date)).map(tx=>'<tr><td>'+new Date(tx.date).toLocaleString()+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+fmt(Number(tx.quantity)*Number(tx.price))+'</td></tr>').join("");
+        return '<tr><td><b>'+escapeHtml(g.item)+'</b></td><td>'+g.qty.toLocaleString()+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.qty?g.spend/g.qty:0)+'</td><td>'+held.toLocaleString()+'</td><td>'+fmt(heldCost)+'</td><td><details><summary>Purchase history</summary><div class="tablewrap"><table><thead><tr><th>Purchase date</th><th>Qty</th><th>Paid / item</th><th>Total paid</th></tr></thead><tbody>'+history+'</tbody></table></div></details></td></tr>';
+      }).join("");
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+items.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units bought</small><b>'+totals.qty.toLocaleString()+'</b></span><span><small>Total spent</small><b>'+fmt(totals.spend)+'</b></span><span><small>Average paid / item</small><b>'+fmt(totals.qty?totals.spend/totals.qty:0)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units bought</th><th>Total spent</th><th>Average paid / item</th><th>Still held</th><th>Cost still held</th><th>History</th></tr></thead><tbody>'+itemRows+'</tbody></table></div></details>';
     }).join("");
     $("spendItemEmpty").style.display=groups.length?"none":"block";
   }
