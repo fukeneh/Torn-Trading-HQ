@@ -2360,7 +2360,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const shownCash = shown ? (shown.endedAt ? (shown.endingCash ?? currentCash) : currentCash) : currentCash;
     $("sessionCash").textContent = shownCash == null ? "Unavailable" : fmt(shownCash);
     const remainingSessionCost = Math.max(0, t.buy - t.cost);
-    const sessionPosition = shown && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
+    const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
     $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition >= 0 ? "green" : "red");
     $("sessionPositionNote").textContent = sessionPosition == null ? "Start a session with wallet data available" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
