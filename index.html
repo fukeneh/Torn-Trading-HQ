@@ -92,7 +92,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="scanner" class="tab">
 <div class="section"><div class="row"><div><h2>Market deal scanner</h2><div class="small">Live Torn market results only. If data is unavailable, this scanner stays empty.</div></div><div class="controls"><input id="scannerItemInput" list="scannerItemOptions" placeholder="Add a Torn item…" style="width:180px"><datalist id="scannerItemOptions"></datalist><button class="btn" type="button" onclick="addScannerItem()">Add item</button><input id="searchItem" placeholder="Filter results…" style="width:150px"><select id="signalFilter"><option value="all">All signals</option><option value="green">Strong deal</option><option value="yellow">Watch</option></select></div></div>
-<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
+<div id="scannerWatchlist" class="small" style="margin:10px 0"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Torn price</th><th>Market price</th><th>Bazaar price</th><th>Spread</th><th>Est. profit after fee</th><th>Signal</th><th>Action</th></tr></thead><tbody id="dealRows"></tbody></table></div></div>
 </section>
 <section id="trades" class="tab">
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
@@ -268,7 +268,7 @@ function dealMarkup(d,scanner=false){
       '<img src="https://www.torn.com/images/items/'+encodeURIComponent(d.itemId)+'/large.png" alt="'+scannerEscapeHtml(d.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625" onerror="if(!this.dataset.fallback){this.dataset.fallback=\'1\';this.src=\'https://api.lazerpent.com/item/'+encodeURIComponent(d.itemId)+'.png\'}else{this.style.display=\'none\'}">'+
       '</a><b class="'+s+'">'+scannerEscapeHtml(d.item)+'</b></span>';
   }
-  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td>'+
+  return '<tr><td>'+itemCell+'</td><td>'+money(d.ref)+'</td><td>'+money(d.offer)+'</td><td>'+(d.bazaarPrice>0?money(d.bazaarPrice)+'<br><small class="small">'+bazaarAgeLabel(d.bazaarObservedAt)+'</small>':'—')+'</td>'+
     (scanner?'<td class="'+(p>=0?'green':'red')+'">'+pct(p/d.ref*100)+'</td><td>'+money(p)+'</td>':'<td>'+money(p)+'</td>')+
     '<td><span class="pill '+s+'">'+(s==="green"?"STRONG DEAL":s==="yellow"?"WATCH":"PASS")+'</span></td>'+
     (scanner?'<td><button class="btn" onclick="prefillTrade(\''+d.item+'\','+d.offer+','+d.ref+')">Track</button></td>':'')+'</tr>';
@@ -705,7 +705,7 @@ function removeScannerItem(id) {
 }
 async function fetchLiveDeals() {
   const body = document.getElementById("dealRows");
-  if (body) body.innerHTML = '<tr><td colspan="7" class="empty">Loading live Torn market data…</td></tr>';
+  if (body) body.innerHTML = '<tr><td colspan="8" class="empty">Loading live Torn market and Bazaar data…</td></tr>';
   try {
     if (!scannerCatalogue.length) await loadScannerCatalogue();
     renderScannerWatchlist();
@@ -728,8 +728,23 @@ async function fetchLiveDeals() {
       const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
       const offer = prices.length ? Math.min(...prices) : 0;
       const reference = Number(details.average_price);
+      let bazaarPrice = 0, bazaarObservedAt = null;
+      try {
+        const bazaarResponse = await fetch(TORN_API_BASE + "/api/bazaar/" + encodeURIComponent(item.id));
+        if (bazaarResponse.ok) {
+          const bazaarPayload = await bazaarResponse.json();
+          const valid = (Array.isArray(bazaarPayload?.listings) ? bazaarPayload.listings : []).map(x => ({
+            price:Number(x?.price),
+            playerId:Number(x?.player_id ?? x?.playerId ?? x?.user_id),
+            observedAt:bazaarObservedAt(x, bazaarPayload)
+          })).filter(x => Number.isFinite(x.price) && x.price > 0 && Number.isSafeInteger(x.playerId) && x.playerId > 0)
+            .filter(x => bazaarFreshnessRank(x.observedAt) < 2)
+            .sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
+          if (valid.length) { bazaarPrice = valid[0].price; bazaarObservedAt = valid[0].observedAt; }
+        }
+      } catch (_) { /* Bazaar is optional; keep the Market result available. */ }
       if (!Number.isFinite(reference) || reference <= 0 || offer <= 0) return null;
-      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
+      return {item:details.name || item.name,itemId:Number(item.id),ref:reference,offer,bazaarPrice,bazaarObservedAt,fee:0,fetchedAt:payload.fetchedAt || new Date().toISOString()};
     }));
     liveDeals = results.filter(Boolean);
     scannerMode = "live";
@@ -759,7 +774,7 @@ function renderDeals() {
   const deals = activeDeals();
   const filtered = deals.filter(d => d.item.toLowerCase().includes(q) && (f === "all" || signal(d) === f));
   document.getElementById("dealRows").innerHTML = filtered.map(d => dealMarkup(d, true)).join("") ||
-    '<tr><td colspan="7" class="empty">No matching items with usable live listings.</td></tr>';
+    '<tr><td colspan="8" class="empty">No matching items with usable live listings.</td></tr>';
   document.getElementById("topDeals").innerHTML = [...deals].sort((a,b) => potential(b)-potential(a)).slice(0,4).map(d => dealMarkup(d)).join("");
   document.getElementById("metricDeals").textContent = deals.filter(d => signal(d) === "green").length;
 }
