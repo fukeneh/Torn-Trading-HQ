@@ -3635,6 +3635,8 @@ document.addEventListener('click',function(event){
 
   const OPEN_KEY="tornTradingHQ.activeOpening.v1"; const DISPLAY_KEY="tornTradingHQ.currentSupplySession.v1"; let opening=null; let displaySessionId=localStorage.getItem(DISPLAY_KEY)||"";
   try{opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null");}catch(_){}
+  // Restore the active session as the selected session after refresh/redeploy.
+  if(opening&&opening.id&&displaySessionId!==opening.id){displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}}
   function showOpening(){ $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening; $("openingStatus").textContent=opening?"Session active since "+new Date(opening.date).toLocaleString()+". Buy and open any mix of packs, then press Fetch.":"Press Start before buying or opening supply packs in Torn."; }
   $("startOpening").addEventListener("click",()=>{if(opening)return;opening={id:"opening-"+Date.now(),date:new Date().toISOString()};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
   $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);opening=null;showOpening();});
