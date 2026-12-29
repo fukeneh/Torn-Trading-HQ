@@ -3112,31 +3112,16 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const transactionsFor = session => {
     const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
     const start = Number(session.startedAt), end = session.endedAt ? Number(session.endedAt) : Date.now();
-    const inWindow = all.filter(tx => { const at = new Date(tx.date).getTime(); if (!["purchase","sale"].includes(tx.type) || at < start || at > end) return false; return !(session.pauses || []).some(p => at >= Number(p.start) && (p.end == null || at <= Number(p.end))); })
-      .sort((a,b) => new Date(a.date)-new Date(b.date));
-    // A session sale is eligible only to the extent it is backed by purchases made in this session.
-    // This excludes ordinary sales of stock that was already listed before the session began.
-    const sessionPurchases = new Map();
-    const eligible = [];
-    for (const tx of inWindow) {
-      const key = String(tx.item || "").toLowerCase();
-      const qty = Math.max(0, Number(tx.quantity) || 0);
-      if (tx.type === "purchase") {
-        sessionPurchases.set(key, (sessionPurchases.get(key) || 0) + qty);
-        eligible.push(tx);
-      } else {
-        const available = sessionPurchases.get(key) || 0;
-        const counted = Math.min(qty, available);
-        if (counted > 0) {
-          const ratio = counted / qty;
-          eligible.push({...tx, quantity:counted, fees:(Number(tx.fees)||0)*ratio,
-            realizedProfit:tx.realizedProfit == null ? null : Number(tx.realizedProfit)*ratio,
-            unknownCostSold:Number(tx.unknownCostSold || 0)*ratio, knownCostBasis:tx.knownCostBasis == null ? tx.knownCostBasis : Number(tx.knownCostBasis)*ratio});
-          sessionPurchases.set(key, available-counted);
-        }
-      }
-    }
-    return eligible;
+    // Include every completed sale that happened during this session, including
+    // sales of stock acquired before the session began. The shared ledger has
+    // already calculated its weighted-average cost basis (or marks it unknown).
+    // Purchases remain limited to this session's own time window.
+    return all.filter(tx => {
+      const at = new Date(tx.date).getTime();
+      if (!["purchase","sale"].includes(tx.type) || at < start || at > end) return false;
+      if ((session.pauses || []).some(p => at >= Number(p.start) && (p.end == null || at <= Number(p.end)))) return false;
+      return tx.type === "sale" || tx.type === "purchase";
+    }).sort((a,b) => new Date(a.date)-new Date(b.date));
   };
   const totals = session => transactionsFor(session).reduce((a,tx) => {
     const qty = Number(tx.quantity)||0, gross = qty*(Number(tx.price)||0);
