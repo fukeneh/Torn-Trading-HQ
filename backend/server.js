@@ -13,7 +13,7 @@ const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'https://torn-trading-hq-
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: FRONTEND_ORIGIN.split(',').map(s => s.trim()), methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'] }));
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '2mb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
 
 const cache = new Map();
@@ -146,6 +146,39 @@ app.get('/api/inventory', async (req, res, next) => {
     const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
     cache.set(cacheKey, { at: Date.now(), data: result });
     res.json(result);
+  } catch (error) { next(error); }
+});
+
+const inventorySnapshotCategories = new Set([
+  'Alcohol', 'Artifact', 'Booster', 'Candy', 'Car', 'Clothing', 'Collectible',
+  'Defensive', 'Drug', 'Energy Drink', 'Enhancer', 'Flower', 'Jewelry',
+  'Material', 'Medical', 'Melee', 'Other', 'Plushie', 'Primary', 'Secondary',
+  'Special', 'Supply Pack', 'Temporary'
+]);
+
+app.get('/api/inventory-snapshot', async (_req, res, next) => {
+  try {
+    const entries = await Promise.all([...inventorySnapshotCategories].map(async category => {
+      const saved = await readState('inventory_snapshot:' + category);
+      return saved ? [category, saved] : null;
+    }));
+    res.set('Cache-Control', 'no-store');
+    res.json({ categories: Object.fromEntries(entries.filter(Boolean)), savedAt: new Date().toISOString() });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/inventory-snapshot', async (req, res, next) => {
+  try {
+    const category = String(req.body?.category || '');
+    const items = req.body?.items;
+    if (!inventorySnapshotCategories.has(category) || !Array.isArray(items) || items.length > 2500) {
+      return res.status(400).json({ error: 'Invalid inventory snapshot.' });
+    }
+    const safeItems = items.filter(item => item && typeof item === 'object' &&
+      item.equipped !== true && item.is_equipped !== true);
+    const fetchedAt = typeof req.body?.fetchedAt === 'string' ? req.body.fetchedAt : new Date().toISOString();
+    await saveState('inventory_snapshot:' + category, { items: safeItems, fetchedAt });
+    res.json({ saved: true, category, itemCount: safeItems.length, fetchedAt });
   } catch (error) { next(error); }
 });
 
