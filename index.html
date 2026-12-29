@@ -1336,15 +1336,21 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       }
       if (!allItems.size && failed.length) throw new Error("Torn rejected inventory categories: " + failed.slice(0, 3).join("; "));
       const items = [...allItems.values()];
-      liveInventoryQuantities = {};
-      for (const item of items) {
-        const name = inventoryItemName(item);
-        const quantity = inventoryItemQuantity(item);
-        if (name && quantity !== null) liveInventoryQuantities[name.toLowerCase()] = quantity;
+      // Only replace the authoritative quantity snapshot when every category
+      // was read successfully. A partial response must never zero items from
+      // categories Torn temporarily failed to return.
+      if (!failed.length) {
+        const refreshedQuantities = {};
+        for (const item of items) {
+          const name = inventoryItemName(item);
+          const quantity = inventoryItemQuantity(item);
+          if (name && quantity !== null) refreshedQuantities[name.toLowerCase()] = quantity;
+        }
+        liveInventoryQuantities = refreshedQuantities;
+        try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
+        applyLiveQuantitiesToLedger();
+        render();
       }
-      try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
-      applyLiveQuantitiesToLedger();
-      render();
       const count = renderTornInventory(items);
       const zeroCostAdded = addZeroCostOpeningInventory(items);
       tornInventoryLoadedAt = Date.now();
