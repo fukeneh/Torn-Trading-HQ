@@ -2798,7 +2798,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       a.sold += qty; a.grossSales += gross; a.netSales += gross-(Number(tx.fees)||0); a.fees += Number(tx.fees)||0;
       if (Number(tx.unknownCostSold || 0) > 0) a.unknown += Number(tx.unknownCostSold);
       if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null) {
-        const tracked=trackedSale(tx); a.profit += totalSaleProfit(tx); a.roiProfit += tracked.profit; a.cost += tracked.cost;
+        const knownCost = Math.max(0, Number(tx.knownCostBasis) || 0);
+        const unknownUnits = Math.min(qty, Math.max(0, Number(tx.unknownCostSold) || 0));
+        const knownUnits = Math.max(0, qty - unknownUnits);
+        const knownNetProceeds = qty > 0 ? (gross - (Number(tx.fees) || 0)) * knownUnits / qty : 0;
+        const trackedProfit = knownNetProceeds - knownCost;
+        a.profit += gross - (Number(tx.fees) || 0) - knownCost;
+        a.roiProfit += trackedProfit;
+        a.cost += knownCost;
       } else if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit))) {
         a.profit += totalSaleProfit(tx);
       } else { a.unknown++; a.profit += totalSaleProfit(tx); }
