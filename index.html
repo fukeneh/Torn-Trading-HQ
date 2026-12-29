@@ -1781,7 +1781,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const groups = new Map();
     const group = name => {
       const key = String(name).trim().toLowerCase();
-      if (!groups.has(key)) groups.set(key, {item:name,bought:0,spend:0,sold:0,gross:0,fees:0,cost:0,profit:0,unknown:0,unpriced:0,d24:0,d7:0});
+      if (!groups.has(key)) groups.set(key, {item:name,bought:0,spend:0,sold:0,gross:0,fees:0,cost:0,profit:0,unknown:0,unpriced:0,d24:0,d7:0,moved24:false});
       return groups.get(key);
     };
     const now = Date.now();
@@ -1790,9 +1790,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const q=Number(tx.quantity), p=Number(tx.price);
       if (!Number.isFinite(q) || q<=0 || !Number.isFinite(p) || p<0) continue;
       const g=group(tx.item);
+      const age=now-new Date(tx.date).getTime();
+      if(age>=0 && age<86400000) g.moved24=true;
       if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; continue;}
       g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
-      const age=now-new Date(tx.date).getTime();
       if(age>=0 && age<86400000) g.d24+=q;
       if(age>=0 && age<604800000) g.d7+=q;
       if(tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis))) {
@@ -1809,7 +1810,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("tradeTotals").innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees));
     const note=$("tradePerformanceNote");
     if(note) note.textContent=total.unknown||total.unpriced?"Some sales have unknown or assumed acquisition costs; profit and ROI are estimates.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
-    $("tradePerformanceRows").innerHTML=[...groups.entries()].sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
+    const recentGroups=[...groups.entries()].filter(([,g])=>g.moved24);
+    $("tradePerformanceRows").innerHTML=recentGroups.length ? recentGroups.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
       const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
       const stock=entry?Number(entry.quantity)||0:0;
       const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
@@ -1817,7 +1819,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
       const profit=g.profit;
       return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(profit,g.cost)+'</td></tr>';
-    }).join("");
+    }).join("") : '<tr><td colspan="12" class="small">No purchases or sales in the last 24 hours.</td></tr>';
   }
   function render() {
     renderTradePerformance();
