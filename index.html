@@ -1138,6 +1138,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         result.checked = true;
         result.lastCheckedAt = Date.now();
         inventoryLivePrices.set(key, result);
+        if (typeof window.renderTradingSession === "function") window.renderTradingSession();
         completed++;
         redraw();
         $("tornInventoryStatus").textContent =
@@ -1262,6 +1263,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           " Next Market refresh in 5 minutes.";
       }
     } finally {
+      if (typeof window.renderTradingSession === "function") window.renderTradingSession();
       refreshKnownInventoryMarketPrices.busy = false;
     }
   }
@@ -2098,6 +2100,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }).join("");
     $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
   }
+  window.renderTradingSession = render;
   async function sync() {
     if (busy || !active() || paused(active()) || typeof window.refreshSessionActivity !== "function") return;
     busy = true; $("sessionLastSync").textContent = "Syncing Torn logs…";
