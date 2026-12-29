@@ -1483,13 +1483,27 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const allItems = new Map();
       const failed = [];
       let lastFetchedAt = null;
+      let consecutiveFailures = 0;
       for (const category of categories) {
         const url = "https://torn-trading-hq-api.onrender.com/api/inventory?cat=" +
           encodeURIComponent(category) + "&offset=0&limit=250";
-        const response = await fetch(url, { cache: "no-store" });
-        const payload = await response.json();
-        if (!response.ok) {
-          failed.push(category + ": " + (payload?.details || payload?.error || "request failed"));
+        status.textContent = "Loading Torn inventory: " + category + "…";
+        let response, payload;
+        try {
+          // Never leave the inventory screen waiting forever on a stalled upstream request.
+          response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+          payload = await response.json();
+          if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
+          consecutiveFailures = 0;
+        } catch (requestError) {
+          failed.push(category + ": " + (requestError?.message || "request failed"));
+          consecutiveFailures++;
+          // Torn outages/rate limits commonly affect every category; stop early
+          // rather than making the user wait through the entire category list.
+          if (consecutiveFailures >= 3) {
+            failed.push((categories.length - failed.length - (categories.indexOf(category) + 1)) + " remaining categories skipped after repeated API failures");
+            break;
+          }
           continue;
         }
         const items = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
@@ -1549,8 +1563,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         (failed.length ? " " + failed.length + " categories could not be read." : "");
     } catch (error) {
       status.textContent = "Could not load Torn inventory: " + (error.message || "Unknown error") + ". Your saved purchase/sale records have not been changed.";
-      $("tornInventoryRows").innerHTML = "";
-      $("tornInventoryEmpty").style.display = "none";
+      // Keep the last successfully rendered inventory visible during a temporary API outage.
+      // A failed refresh must not make a previously loaded inventory look erased.
     } finally {
       tornInventoryBusy = false;
       if (button) button.disabled = false;
