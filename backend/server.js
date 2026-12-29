@@ -152,6 +152,63 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Persist completed sale observations separately from the accounting ledger.
+app.get('/api/sales-history', async (_req, res, next) => {
+  try {
+    const saved = await readState('actual-sales-history-v1');
+    const sales = Array.isArray(saved?.sales) ? saved.sales : [];
+    const grouped = new Map();
+    for (const sale of sales) {
+      const key = String(sale.itemId);
+      const row = grouped.get(key) || { itemId:Number(sale.itemId), salesCount:0, unitsSold:0, gross:0, net:0, lastSaleAt:null };
+      row.salesCount++;
+      row.unitsSold += sale.quantity;
+      row.gross += sale.quantity * sale.unitPrice;
+      row.net += sale.netProceeds;
+      if (!row.lastSaleAt || sale.date > row.lastSaleAt) row.lastSaleAt = sale.date;
+      grouped.set(key,row);
+    }
+    res.set('Cache-Control','no-store');
+    res.json({ items:[...grouped.values()].map(row => ({
+      ...row, averageSalePrice:row.unitsSold ? row.gross / row.unitsSold : 0,
+      averageNetSalePrice:row.unitsSold ? row.net / row.unitsSold : 0
+    })) });
+  } catch (error) { next(error); }
+});
+app.post('/api/sales-history', async (req, res, next) => {
+  try {
+    const origin = req.get('origin');
+    if (!origin || !FRONTEND_ORIGIN.split(',').map(s => s.trim()).includes(origin))
+      return res.status(403).json({error:'Origin not allowed.'});
+    const incoming = req.body?.sales;
+    if (!Array.isArray(incoming) || incoming.length > 1000)
+      return res.status(400).json({error:'Expected up to 1,000 completed sales.'});
+    const saved = await readState('actual-sales-history-v1');
+    const byId = new Map((Array.isArray(saved?.sales) ? saved.sales : []).map(sale => [sale.saleId,sale]));
+    for (const sale of incoming) {
+      const saleId = String(sale?.saleId || '');
+      const itemId = Number(sale?.itemId), quantity = Number(sale?.quantity);
+      const unitPrice = Number(sale?.unitPrice), date = new Date(sale?.date);
+      if (!saleId || saleId.length > 160 || !Number.isSafeInteger(itemId) || itemId < 1 ||
+          !Number.isSafeInteger(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice <= 0 ||
+          !Number.isFinite(date.getTime()))
+        return res.status(400).json({error:'A sale record contains invalid item, quantity, price, date or ID.'});
+      const gross = quantity * unitPrice;
+      const marketFee = sale.channel === 'Abroad' ? 0 : gross * 0.05;
+      const anonymousFee = sale.channel !== 'Abroad' && sale.anonymous === true && gross > 1000000 ? gross * 0.10 : 0;
+      byId.set(saleId, {
+        saleId, itemId, quantity, unitPrice, date:date.toISOString(),
+        channel:sale.channel === 'Abroad' ? 'Abroad' : 'Market/Bazaar',
+        anonymous:sale.anonymous === true,
+        netProceeds:gross-marketFee-anonymousFee
+      });
+    }
+    const sales = [...byId.values()].sort((a,b) => a.date.localeCompare(b.date)).slice(-20000);
+    await saveState('actual-sales-history-v1',{sales});
+    res.json({saved:true, totalSales:sales.length, received:incoming.length});
+  } catch (error) { next(error); }
+});
+
 app.get('/api/inventory', async (req, res, next) => {
   try {
     const allowedCategories = new Set([
