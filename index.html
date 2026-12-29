@@ -3653,9 +3653,19 @@ document.addEventListener('click',function(event){
       if(Array.isArray(savedBatches))batches=savedBatches;
       const savedPreview=(()=>{try{return JSON.parse(localStorage.getItem(PREVIEW_KEY)||"null");}catch(_){return null;}})();
       const previousBatch=batches.slice().sort((a,b)=>new Date(b.date)-new Date(a.date))[0]||null;
-      if(savedOpening?.id){
-        retrievedSessionChoice={kind:"active",opening:savedOpening,preview:savedPreview?.openingId===savedOpening.id?savedPreview:null,batch:null};
-        summary.textContent="Active session from "+new Date(savedOpening.date).toLocaleString()+(retrievedSessionChoice.preview?" · reward preview saved":" · no reward preview saved yet")+".";
+      const legacyParent=savedOpening?.parentBatchId?batches.find(b=>b.id===savedOpening.parentBatchId||b.openingId===savedOpening.parentBatchId):null;
+      if(legacyParent){
+        retrievedSessionChoice={kind:"batch",opening:null,preview:null,batch:legacyParent,fetchFrom:savedOpening.date};
+        summary.textContent="Recovered continued session · "+(legacyParent.packs||0)+" packs already recorded. Continue will keep these totals and fetch only newer activity.";
+      }else if(savedOpening?.id){
+        const resumedBatch=savedOpening.resumeBatchId?batches.find(b=>b.id===savedOpening.resumeBatchId):null;
+        if(resumedBatch){
+          retrievedSessionChoice={kind:"batch",opening:null,preview:null,batch:resumedBatch,fetchFrom:savedOpening.fetchFrom||new Date().toISOString()};
+          summary.textContent="Continued session · "+(resumedBatch.packs||0)+" packs already recorded.";
+        }else{
+          retrievedSessionChoice={kind:"active",opening:savedOpening,preview:savedPreview?.openingId===savedOpening.id?savedPreview:null,batch:null};
+          summary.textContent="Active session from "+new Date(savedOpening.date).toLocaleString()+(retrievedSessionChoice.preview?" · reward preview saved":" · no reward preview saved yet")+".";
+        }
       }else if(previousBatch){
         retrievedSessionChoice={kind:"batch",opening:null,preview:null,batch:previousBatch};
         summary.textContent="Most recent completed session · "+new Date(previousBatch.date).toLocaleString()+" · "+(previousBatch.packs||0)+" packs opened.";
@@ -3682,7 +3692,7 @@ document.addEventListener('click',function(event){
     }else{
       // Continue the same session; Fetch only looks for activity after this point.
       const resumedAt=new Date().toISOString();
-      opening={id:choice.batch.openingId,date:choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:resumedAt};
+      opening={id:choice.batch.openingId,date:choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:choice.fetchFrom||resumedAt};
       openingPreview=null;displaySessionId=opening.id;
       try{
         localStorage.setItem(OPEN_KEY,JSON.stringify(opening));
