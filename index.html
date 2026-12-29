@@ -39,7 +39,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
-<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
@@ -67,6 +67,22 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="trades" class="tab">
 <div class="section" id="tradePerformance"><h2>Trading performance</h2><div class="formgrid" id="tradeTotals"></div><p class="small">Lifetime totals from imported purchase and sale records. Stock quantities come from live inventory.</p><p class="small" id="tradePerformanceNote"></p><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Sold 24h</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Net profit</th><th>ROI</th></tr></thead><tbody id="tradePerformanceRows"></tbody></table></div></div>
 <div class="section"><div class="row"><h2>Trade history</h2><button class="btn" onclick="clearTrades()">Clear trade log</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Buy total</th><th>Net sell</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="tradeRows"></tbody></table></div><div id="noTrades" class="empty">No trades recorded yet. Add a completed trade above.</div></div>
+</section>
+<section id="session" class="tab">
+<div class="section">
+  <div class="row"><div><h2>Trading session</h2><div class="small">Start when you begin trading. Torn purchase and completed-sale logs are synced automatically while this session is running.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
+  <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession">Start Session</button><button class="btn" type="button" id="stopTradingSession" disabled>Stop Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button></div>
+  <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
+  <div class="grid">
+    <div class="card"><div class="metric-label">Purchases this session</div><div class="metric" id="sessionPurchases">$0</div><div class="small" id="sessionBoughtUnits">0 items bought</div></div>
+    <div class="card"><div class="metric-label">Net sales this session</div><div class="metric" id="sessionSales">$0</div><div class="small" id="sessionSoldUnits">0 items sold</div></div>
+    <div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="sessionProfit">$0</div><div class="small">After 5% market fee and any recorded anonymous fee</div></div>
+    <div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></div>
+  </div>
+  <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale.</div>
+</div>
+<div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
+<div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed sessions will appear here.</div></div>
 </section>
 <section id="calculator" class="tab">
 <div class="section"><h2>Fee-aware profit calculator</h2><div class="formgrid">
@@ -1896,11 +1912,107 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   removeManualLedgerEntries();
   refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
   window.renderInventoryLedger = render;
+  window.refreshSessionActivity = async function () {
+    await importTornPurchases();
+    await importTornSales();
+    render();
+    return ledger.transactions.slice();
+  };
+  window.getTradingLedgerTransactions = () => ledger.transactions.slice();
   const originalRenderDeals = window.renderDeals;
   window.renderDeals = function () {
     if (typeof originalRenderDeals === "function") originalRenderDeals();
     render();
   };
+})();
+</script>
+
+<script>
+/* Session tracker: derives figures only from imported Torn activity transactions. */
+(() => {
+  const KEY = "tornTradingHQ.sessions.v1";
+  let sessions = [];
+  let timer = null, busy = false;
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(saved)) sessions = saved; } catch (_) {}
+  const $ = id => document.getElementById(id);
+  const fmt = n => money(Number(n) || 0);
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sessions)); return true; } catch (_) { return false; } };
+  const active = () => sessions.find(x => !x.endedAt) || null;
+  const transactionsFor = session => {
+    const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
+    const start = Number(session.startedAt), end = session.endedAt ? Number(session.endedAt) : Date.now();
+    return all.filter(tx => ["purchase","sale"].includes(tx.type) && new Date(tx.date).getTime() >= start && new Date(tx.date).getTime() <= end)
+      .sort((a,b) => new Date(a.date)-new Date(b.date));
+  };
+  const totals = session => transactionsFor(session).reduce((a,tx) => {
+    const qty = Number(tx.quantity)||0, gross = qty*(Number(tx.price)||0);
+    if (tx.type === "purchase") { a.buy += gross; a.bought += qty; }
+    else {
+      a.sold += qty; a.netSales += gross-(Number(tx.fees)||0); a.fees += Number(tx.fees)||0;
+      if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit)) && tx.knownCostBasis != null) {
+        a.profit += Number(tx.realizedProfit); a.cost += Number(tx.knownCostBasis);
+      } else if (tx.realizedProfit != null && Number.isFinite(Number(tx.realizedProfit))) {
+        a.profit += Number(tx.realizedProfit);
+      } else a.unknown++;
+    }
+    return a;
+  }, {buy:0,bought:0,sold:0,netSales:0,fees:0,profit:0,cost:0,unknown:0});
+  function render() {
+    const current = active();
+    $("sessionStatus").textContent = current ? "SESSION ACTIVE" : "SESSION OFF";
+    $("sessionStatus").className = "pill " + (current ? "green" : "yellow");
+    $("startTradingSession").disabled = !!current;
+    $("stopTradingSession").disabled = !current;
+    $("syncTradingSession").disabled = !current;
+    const shown = current || sessions[sessions.length-1] || null;
+    const txs = shown ? transactionsFor(shown) : [];
+    const t = shown ? totals(shown) : {buy:0,bought:0,sold:0,netSales:0,fees:0,profit:0,cost:0,unknown:0};
+    $("sessionPurchases").textContent = fmt(t.buy);
+    $("sessionBoughtUnits").textContent = t.bought.toLocaleString() + " items bought";
+    $("sessionSales").textContent = fmt(t.netSales);
+    $("sessionSoldUnits").textContent = t.sold.toLocaleString() + " items sold · fees " + fmt(t.fees);
+    $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
+    $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
+    $("sessionRoi").textContent = t.cost > 0 ? pct(t.profit/t.cost*100) : "—";
+    $("sessionClock").textContent = shown ? (current ? "Started " : "Last session · ") + new Date(shown.startedAt).toLocaleString() + (current ? " · running" : " · ended " + new Date(shown.endedAt).toLocaleString()) : "No active session. Start one when you're ready to trade.");
+    $("sessionActivityRows").innerHTML = txs.map(tx => {
+      const sale = tx.type === "sale", net = sale ? Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0) : Number(tx.quantity)*Number(tx.price);
+      const result = sale ? (tx.realizedProfit == null ? "Cost unknown" : fmt(tx.realizedProfit)) : fmt(net);
+      return '<tr><td>'+new Date(tx.date).toLocaleTimeString()+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+scannerEscapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?(Number(tx.realizedProfit)>=0?'green':'red'):'')+'">'+result+'</td></tr>';
+    }).join("");
+    $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
+    const finished = sessions.filter(x => x.endedAt).slice().reverse();
+    $("sessionHistoryRows").innerHTML = finished.map(session => {
+      const v=totals(session), duration=Math.max(0,Number(session.endedAt)-Number(session.startedAt));
+      const mins=Math.floor(duration/60000), hours=Math.floor(mins/60);
+      return '<tr><td>'+new Date(session.startedAt).toLocaleString()+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td></tr>';
+    }).join("");
+    $("sessionHistoryEmpty").style.display = finished.length ? "none" : "block";
+  }
+  async function sync() {
+    if (busy || !active() || typeof window.refreshSessionActivity !== "function") return;
+    busy = true; $("sessionLastSync").textContent = "Syncing Torn logs…";
+    try { await window.refreshSessionActivity(); $("sessionLastSync").textContent = "Last synced " + new Date().toLocaleTimeString(); }
+    catch (_) { $("sessionLastSync").textContent = "Sync failed; will retry automatically."; }
+    finally { busy=false; render(); }
+  }
+  $("startTradingSession").addEventListener("click", async () => {
+    if (active()) return;
+    sessions.push({id:Date.now(),startedAt:Date.now(),endedAt:null});
+    if (!save()) { sessions.pop(); alert("Could not save this session in browser storage."); return; }
+    render(); await sync();
+    if (!timer) timer=setInterval(sync,30000);
+  });
+  $("stopTradingSession").addEventListener("click", async () => {
+    if (!active()) return;
+    await sync();
+    const current=active(); if(current) current.endedAt=Date.now();
+    save(); if(timer){clearInterval(timer);timer=null;} render();
+  });
+  $("syncTradingSession").addEventListener("click", sync);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
+  if (active()) timer=setInterval(sync,30000);
+  render();
 })();
 </script>
 
