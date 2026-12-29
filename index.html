@@ -1344,6 +1344,7 @@ document.addEventListener("DOMContentLoaded", fetchLiveDeals);
       }
       try { localStorage.setItem(LIVE_QTY_KEY, JSON.stringify(liveInventoryQuantities)); } catch (e) { console.warn("Could not save latest Torn quantities."); }
       applyLiveQuantitiesToLedger();
+      render();
       const count = renderTornInventory(items);
       const zeroCostAdded = addZeroCostOpeningInventory(items);
       tornInventoryLoadedAt = Date.now();
