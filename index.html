@@ -919,8 +919,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   async function loadInventoryCatalogue() {
     try {
       if (!itemCataloguePromise) {
-        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items")
-          .then(response => { if (!response.ok) throw new Error("Catalogue request failed."); return response.json(); })
+        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items", { cache: "no-store", signal: AbortSignal.timeout(12_000) })
+          .then(response => { if (!response.ok) throw new Error("Catalogue request failed (HTTP " + response.status + ")."); return response.json(); })
           .catch(error => { itemCataloguePromise = null; throw error; });
       }
       const payload = await itemCataloguePromise;
@@ -941,7 +941,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     status.textContent = "Looking up the base value in Torn's item catalogue…";
     try {
       if (!itemCataloguePromise) {
-        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items")
+        itemCataloguePromise = fetch("https://torn-trading-hq-api.onrender.com/api/items", { cache: "no-store", signal: AbortSignal.timeout(12_000) })
           .then(response => { if (!response.ok) throw new Error("Torn item catalogue unavailable (HTTP " + response.status + ")."); return response.json(); })
           .catch(error => { itemCataloguePromise = null; throw error; });
       }
