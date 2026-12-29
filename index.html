@@ -44,6 +44,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 @media(max-width:760px){.tablewrap{max-height:60vh}.tablewrap tbody .sticky-item{max-width:125px;min-width:90px}}
 .roi-unsold{color:#eef4fb}
 .performance-market-link{color:inherit;text-decoration:underline;text-underline-offset:3px}.performance-market-link:hover{filter:brightness(1.2)}
+.deal-item-name.green,.pill.green{color:var(--green)}.deal-item-name.yellow,.pill.yellow{color:var(--yellow)}.deal-item-name.red,.pill.red{color:var(--red)}
 </style>
 </head>
 <body>
@@ -569,9 +570,9 @@ function dealMarkup(d, scanner = false) {
           alt="${safeItem}" loading="lazy" referrerpolicy="no-referrer"
           style="width:48px;height:48px;object-fit:contain;border-radius:7px;background:#0c1625"
           onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://api.lazerpent.com/item/${encodeURIComponent(d.itemId)}.png'}else{this.style.display='none'}">
-        <b>${safeItem}</b>
+        <b class="deal-item-name ${s}">${safeItem}</b>
       </span>`
-    : `<b>${safeItem}</b>`;
+    : `<b class="deal-item-name ${s}">${safeItem}</b>`;
 
   return `<tr>
     <td>${itemCell}</td>
