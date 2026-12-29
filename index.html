@@ -3703,30 +3703,7 @@ document.addEventListener('click',function(event){
     renderBatches();
     $("supplyPackStatus").textContent="Summary refreshed from saved batches. No records were changed.";
   });
-  $("saveSupplyBatch").addEventListener("click",()=>{
-    const packs=Number($("supplyPackCount").value), totalCost=Number($("supplyPackTotalCost").value), cashRecovered=Number($("supplyCashBack").value);
-    const lines=$("supplyPackItems").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-    if(!Number.isSafeInteger(packs)||packs<1||!Number.isFinite(totalCost)||totalCost<0||!Number.isFinite(cashRecovered)||cashRecovered<0||!lines.length){$("supplyPackStatus").textContent="Enter the pack count, total spend, cash recovered and at least one item line.";return;}
-    const items=[];
-    for(const line of lines){
-      const parts=line.split("|").map(x=>x.trim()), name=parts[0], quantity=Number(parts[1]), marketValue=Number(parts[2]);
-      if(parts.length!==3||!name||!Number.isSafeInteger(quantity)||quantity<1||!Number.isFinite(marketValue)||marketValue<=0){$("supplyPackStatus").textContent='Invalid item line: "'+line+'". Use Item name | quantity | market value each.';return;}
-      items.push({name,quantity,marketValue});
-    }
-    const totalMarketValue=items.reduce((n,x)=>n+x.quantity*x.marketValue,0);
-    const netCost=Math.max(0,totalCost-cashRecovered), batchId="supply-"+Date.now();
-    const txs=items.map((item,i)=>({id:batchId+":"+i,sourceLogId:batchId+":"+i,date:new Date().toISOString(),type:"purchase",item:item.name,quantity:item.quantity,price:netCost*(item.quantity*item.marketValue/totalMarketValue)/item.quantity,fees:0,marketFee:0,anonymousFee:0,realizedProfit:0,source:"Supply pack opening",batchId}));
-    if(opening) txs.unshift({id:opening.id+":consume",sourceLogId:opening.id+":consume",date:opening.date,type:"consume",item:opening.item,itemId:opening.itemId,quantity:opening.quantity,price:opening.unitCost,source:"Supply pack opening"});
-    const result=window.addExternalLedgerTransactions?.(txs);
-    if(!result||result.added!==txs.length){$("supplyPackStatus").textContent=result?.error||"The inventory ledger is not ready. Please refresh and try again.";return;}
-    const batch={id:batchId,date:new Date().toISOString(),packs,totalCost,cashRecovered,netCost,items,openingId:opening?.id||null};
-    batches.push(batch);
-    if(!saveBatches()){$("supplyPackStatus").textContent="Items were added to inventory, but the batch summary could not be saved in this browser. Do not refresh until storage is available.";return;}
-    $("supplyPackStatus").textContent="Saved. "+packs+" pack(s), "+items.reduce((n,x)=>n+x.quantity,0)+" item(s); "+cash(netCost)+" net cost allocated to inventory.";
-    $("supplyPackCount").value="";$("supplyPackTotalCost").value="";$("supplyCashBack").value="0";$("supplyPackItems").value="";
-    if(opening){localStorage.removeItem(OPEN_KEY);opening=null;showOpening();}
-    renderBatches();
-  });
+;
   function tradeList(payload){const value=payload?.trades?.trades||payload?.trades||payload?.data?.trades||payload?.data||[];return Array.isArray(value)?value:[];}
   function tradeId(t){return t?.id??t?.trade_id??t?.tradeId??t?.ID;}
   function tradeDate(t){const v=t?.completed_at??t?.timestamp??t?.time??t?.date;const n=Number(v);return Number.isFinite(n)&&n>0?new Date(n*1000):new Date(v||0);}
