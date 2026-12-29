@@ -3149,7 +3149,8 @@ document.addEventListener('click',function(event){
       const date=tradeDate(t),id=tradeId(t),p=t._preview;
       const received=p?tradeItemsText(p.received):"—",given=p?tradeItemsText(p.given):"—";
       const cost=p?(p.noItems?"No items received":cash(p.totalCost)):"Load details to calculate";
-      const action=p?.ready?(p.noItems?'<span class="small">No inventory import</span>':'<button class="btn primary" type="button" data-trade-action="import" data-trade-id="'+esc(id)+'">Import items</button>'):'<button class="btn" type="button" data-trade-action="load" data-trade-id="'+esc(id)+'">'+(t._loading?"Loading…":"Preview / calculate")+'</button>';
+      const alreadyImported=!!t._imported||(window.getTradingLedgerTransactions?.()||[]).some(x=>String(x.sourceLogId||"").startsWith("trade-"+id+":"));
+      const action=alreadyImported?'<span class="small">Imported ✓</span>':p?.ready?(p.noItems?'<span class="small">No items to import</span>':'<button class="btn primary" type="button" data-trade-action="import" data-trade-id="'+esc(id)+'">Import items</button>'):'<button class="btn" type="button" data-trade-action="load" data-trade-id="'+esc(id)+'">'+(t._loading?"Loading…":"Preview / calculate")+'</button>';
       return '<tr><td>'+(Number.isFinite(date.getTime())?date.toLocaleString():"—")+'</td><td>'+esc(tradePlayer(t))+'</td><td>'+esc(id??"—")+'</td><td>'+esc(received)+'</td><td>'+esc(given)+'</td><td>'+esc(p?cash(p.cashReceived):"—")+'</td><td>'+esc(p?cash(p.cashGiven):"—")+'</td><td>'+esc(cost)+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("playerTradesEmpty").style.display=playerTrades.length?"none":"block";
