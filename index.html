@@ -191,6 +191,12 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     </div>
   </div>
   <div class="section">
+    <div class="row"><h2>Daily trading summary</h2></div>
+    <p class="small">Grouped by local calendar day. Profit and ROI use sales with known cost basis, after sale fees.</p>
+    <div class="tablewrap"><table><thead><tr><th>Day</th><th>Units bought</th><th>Purchase spend</th><th>Units sold</th><th>Gross sales</th><th>Fees</th><th>Cost of sold items</th><th>Realized profit</th><th>ROI %</th></tr></thead><tbody id="dailyHistoryRows"></tbody></table></div>
+    <div id="dailyHistoryEmpty" class="empty">No daily activity recorded yet.</div>
+  </div>
+  <div class="section">
     <div class="row"><h2>Purchase and sale history</h2><button class="btn" id="invExport" type="button">Export CSV</button></div>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Item</th><th>Qty</th><th>Price/item</th><th>Fees</th><th>Cost/unit</th><th>Cost basis</th><th>Realized profit</th><th>ROI %</th><th>Avg. cost after</th></tr></thead><tbody id="invHistoryRows"></tbody></table></div>
     <div id="invHistoryEmpty" class="empty">No transactions recorded yet.</div>
@@ -1657,7 +1663,30 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
     render();
   }
+  function renderDailyHistory() {
+    const days = new Map();
+    for (const tx of ledger.transactions) {
+      if (tx.type !== "purchase" && tx.type !== "sale") continue;
+      const date = new Date(tx.date);
+      if (!Number.isFinite(date.getTime())) continue;
+      const key = date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+      if (!days.has(key)) days.set(key, { bought:0, spend:0, sold:0, gross:0, fees:0, cost:0, profit:0, known:0, unknown:0 });
+      const d = days.get(key), qty = Number(tx.quantity), price = Number(tx.price);
+      if (tx.type === "purchase") { d.bought += qty; d.spend += qty * price; }
+      else {
+        d.sold += qty; d.gross += qty * price; d.fees += Number(tx.fees || 0);
+        if (tx.realizedProfit != null && tx.knownCostBasis != null && Number.isFinite(Number(tx.realizedProfit)) && Number.isFinite(Number(tx.knownCostBasis))) {
+          d.cost += Number(tx.knownCostBasis); d.profit += Number(tx.realizedProfit); d.known += qty;
+        } else { d.unknown += qty; }
+      }
+    }
+    $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
+      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.known ? fmt(d.profit) : "—") + (d.unknown ? " (incomplete basis)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.profit/d.cost*100) : "—") + '</td></tr>'
+    ).join("");
+    $("dailyHistoryEmpty").style.display = days.size ? "none" : "block";
+  }
   function render() {
+    renderDailyHistory();
     const entries = Object.values(ledger.inventory).filter(x => x.quantity > 0).sort((a,b) => a.item.localeCompare(b.item));
     let units = 0, cost = 0, potential = 0;
     const groupedEntries = new Map();
