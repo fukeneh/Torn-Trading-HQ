@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -12,7 +12,7 @@ const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'https://torn-trading-hq-
 
 app.disable('x-powered-by');
 app.use(helmet());
-app.use(cors({ origin: FRONTEND_ORIGIN.split(',').map(s => s.trim()), methods: ['GET'], allowedHeaders: ['Content-Type'] }));
+app.use(cors({ origin: FRONTEND_ORIGIN.split(',').map(s => s.trim()), methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'] }));
 app.use(express.json({ limit: '32kb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
 
@@ -199,8 +199,27 @@ app.get('/api/price-history/:itemId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Scanner selections are shared by this single-user dashboard. Only the configured
+// frontend may update the bounded, non-sensitive list of item IDs.
+app.post('/api/scanner-watchlist', async (req, res, next) => {
+  try {
+    const origin = req.get('origin');
+    if (!origin || !FRONTEND_ORIGIN.split(',').map(s => s.trim()).includes(origin))
+      return res.status(403).json({error:'Origin not allowed.'});
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length > 8 || ids.some(id => !Number.isSafeInteger(id) || id < 1))
+      return res.status(400).json({error:'Expected up to eight item IDs.'});
+    if (!await initStorage()) return res.status(503).json({error:'Database not configured.'});
+    const selected = [...new Set(ids)];
+    await saveState('scanner-watchlist', selected);
+    trackedIds = selected;
+    res.json({ids:trackedIds});
+    void samplePrices();
+  } catch (error) { next(error); }
+});
+
 // Server-side sampling continues while the service is running, even with the browser closed.
-const trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
+let trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
   .map(x => Number(x.trim())).filter(x => Number.isSafeInteger(x) && x > 0))].slice(0, 8);
 let sampling = false;
 async function samplePrices() {
@@ -230,9 +249,16 @@ async function samplePrices() {
   } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
   finally { sampling = false; }
 }
-if (process.env.DATABASE_URL && trackedIds.length) {
+if (process.env.DATABASE_URL) {
+  // Restore the scanner selection after restarts; environment IDs are a fallback.
+  void (async () => {
+    try {
+      const saved = await readState('scanner-watchlist');
+      if (Array.isArray(saved)) trackedIds = saved.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 8);
+      await samplePrices();
+    } catch { console.warn('[price-sampler] Could not restore scanner selection.'); }
+  })();
   setInterval(samplePrices, 60_000).unref();
-  void samplePrices();
 }
 
 app.use((error, req, res, _next) => {
