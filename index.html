@@ -42,6 +42,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .tablewrap thead .sticky-item{z-index:4;background:#18263a}
 .tablewrap tbody .sticky-item{overflow-wrap:anywhere;max-width:180px}
 @media(max-width:760px){.tablewrap{max-height:60vh}.tablewrap tbody .sticky-item{max-width:125px;min-width:90px}}
+.roi-unsold{color:#eef4fb}
 </style>
 </head>
 <body>
@@ -1966,7 +1967,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const factor=saleFees(1).net;
       const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
       const profit=g.totalProfit;
-      return '<tr><td>'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
+      // Colour by realized, fee-adjusted ROI on sales with a known cost basis.
+      const itemRoi=g.sold>0 && g.cost>0 ? g.profit/g.cost*100 : null;
+      const nameClass=itemRoi===null ? "roi-unsold" : itemRoi>=25 ? "green" : itemRoi>=5 ? "yellow" : "red";
+      return '<tr><td class="'+nameClass+'">'+escapeHtml(g.item)+'</td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
     }).join("") : '<tr><td colspan="13" class="small">No purchases or sales in this period.</td></tr>';
   }
   function render() {
