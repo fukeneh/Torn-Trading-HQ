@@ -41,11 +41,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trade Log</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
+<div class="row"><h2>Today's trading summary</h2><span class="small" id="dashboardDay"></span></div>
 <div class="grid">
-<div class="card"><div class="metric-label">Tracked trades</div><div class="metric" id="metricTrades">0</div></div>
-<div class="card"><div class="metric-label">Realized profit</div><div class="metric green" id="metricProfit">$0</div></div>
-<div class="card"><div class="metric-label">Potential deals</div><div class="metric" id="metricDeals">0</div></div>
-<div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="metricRoi">0%</div></div>
+<div class="card"><div class="metric-label">Today's purchases</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></div>
+<div class="card"><div class="metric-label">Today's gross sales</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></div>
+<div class="card"><div class="metric-label">Today's realized profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees</div></div>
+<div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
 <div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
@@ -1670,7 +1671,36 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       : "Purchase recorded and saved on this device. New weighted-average cost: " + fmt(averageAfter) + " per item.";
     render();
   }
+  function renderDashboardDaily() {
+    const now = new Date();
+    const sameDay = d => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    let spend=0, sales=0, fees=0, cost=0, profit=0, bought=0, sold=0, assumed=0;
+    for (const tx of ledger.transactions) {
+      const date = new Date(tx.date);
+      if (!Number.isFinite(date.getTime()) || !sameDay(date)) continue;
+      const qty = Number(tx.quantity), price = Number(tx.price);
+      if (!Number.isFinite(qty) || !Number.isFinite(price)) continue;
+      if (tx.type === "purchase") { spend += qty * price; bought += qty; }
+      if (tx.type === "sale") {
+        const gross = qty * price, fee = Number(tx.fees || 0);
+        const basis = Number(tx.knownCostBasis || 0);
+        sales += gross; sold += qty; fees += fee; cost += basis;
+        profit += gross - fee - basis;
+        assumed += Number(tx.unknownCostSold || 0);
+      }
+    }
+    $("dashboardDay").textContent = now.toLocaleDateString();
+    $("dailyPurchases").textContent = fmt(spend);
+    $("dailyBoughtUnits").textContent = bought.toLocaleString() + " units bought";
+    $("dailySales").textContent = fmt(sales);
+    $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
+    $("dailyProfit").textContent = fmt(profit);
+    $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
+    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + " units at assumed $0 cost" : "");
+    $("dailyRoi").textContent = cost > 0 ? pct(profit / cost * 100) : sold && assumed ? "100% net proceeds" : "—";
+  }
   function renderDailyHistory() {
+    renderDashboardDaily();
     const days = new Map();
     for (const tx of ledger.transactions) {
       if (tx.type !== "purchase" && tx.type !== "sale") continue;
@@ -1924,6 +1954,7 @@ async function collectTrackedPrices() {
     renderPriceTracker();
   } finally { priceSampleBusy = false; }
 }
+setInterval(() => { if (typeof renderDashboardDaily === "function") renderDashboardDaily(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && trackedPriceItems.length) collectTrackedPrices(); });
 document.addEventListener("DOMContentLoaded", () => {
   if (trackedPriceItems.length) {
