@@ -1799,7 +1799,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const current = ledger.inventory[key] || { item, quantity: 0, costedQuantity: 0, unknownCostQuantity: 0, averageCost: 0 };
     if (!Number.isFinite(Number(current.costedQuantity))) current.costedQuantity = current.quantity;
     if (!Number.isFinite(Number(current.unknownCostQuantity))) current.unknownCostQuantity = 0;
-    let fees = 0, profit = null, unknownSoldForTx = 0, averageAfter = current.costedQuantity ? current.averageCost : null;
+    let fees = 0, profit = null, knownCostBasis = null, unknownSoldForTx = 0, averageAfter = current.costedQuantity ? current.averageCost : null;
     if (type === "sale") {
       if (qty > current.quantity) {
         $("invMessage").textContent = "You only have " + current.quantity + " " + current.item + " in inventory. Record a purchase first or reduce the sale quantity.";
@@ -1812,7 +1812,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const knownSold = Math.min(qty, current.costedQuantity);
       const unknownSold = qty - knownSold;
       unknownSoldForTx = unknownSold;
-      profit = gross - fees - knownSold * current.averageCost;
+      knownCostBasis = knownSold * current.averageCost;
+      profit = gross - fees - knownCostBasis;
       current.costedQuantity -= knownSold;
       current.unknownCostQuantity -= unknownSold;
       current.quantity -= qty;
@@ -1834,7 +1835,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       date: new Date().toISOString(), type, item: current.item, quantity: qty,
       price, fees, marketFee: type === "sale" ? qty * price * 0.05 : 0,
       anonymousFee: anonymous ? qty * price * 0.10 : 0,
-      anonymous, realizedProfit: profit, unknownCostSold: unknownSoldForTx, averageCostAfter: averageAfter
+      anonymous, realizedProfit: profit, knownCostBasis, unknownCostSold: unknownSoldForTx, averageCostAfter: averageAfter
     });
     if (!saveLedger()) { render(); return; }
     $("invItem").value = ""; selectedInventoryItemId = null; $("invItemSelected").textContent = ""; $("invCategory").value = ""; updateInventoryItemOptions(); $("invQty").value = ""; $("invPrice").value = ""; $("invAnonymous").checked = false;
@@ -1894,12 +1895,23 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }));
   $("dashboardDetailsClose").addEventListener("click", () => { dashboardDetailType = null; renderDashboardDetails(); });
   // Allocate proceeds and fees proportionally to units with a tracked cost.
+  function saleAccounting(tx) {
+    const q=Number(tx.quantity), p=Number(tx.price), gross=q*p, fees=Number(tx.fees||0);
+    if (!(q>0) || !Number.isFinite(p)) return {cost:0,profit:0,units:0,foundUnits:0,foundProfit:0};
+    const hasBasis=tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis));
+    const inferredBasis=!hasBasis && tx.realizedProfit!=null && Number.isFinite(Number(tx.realizedProfit)) ? gross-fees-Number(tx.realizedProfit) : null;
+    const basis=hasBasis ? Math.max(0,Number(tx.knownCostBasis)) : inferredBasis!=null ? Math.max(0,inferredBasis) : null;
+    const rawUnknown=tx.unknownCostSold==null ? (basis==null ? q : 0) : Number(tx.unknownCostSold);
+    const foundUnits=Math.min(q,Math.max(0,Number.isFinite(rawUnknown)?rawUnknown:0));
+    const units=q-foundUnits;
+    const cost=basis==null ? 0 : basis;
+    const knownNet=(gross-fees)*units/q;
+    const foundProfit=(gross-fees)*foundUnits/q;
+    return {cost,profit:units>0 && basis!=null ? knownNet-cost : 0,units,foundUnits,foundProfit};
+  }
   function trackedSale(tx) {
-    const q=Number(tx.quantity), p=Number(tx.price), basis=Number(tx.knownCostBasis);
-    if (!(q>0) || !Number.isFinite(p) || tx.knownCostBasis==null || !Number.isFinite(basis) || basis<=0) return {cost:0,profit:0,units:0};
-    const units=Math.max(0,q-Number(tx.unknownCostSold||0));
-    const net=(q*p-Number(tx.fees||0))*units/q;
-    return {cost:basis,profit:net-basis,units};
+    const split=saleAccounting(tx);
+    return {cost:split.cost,profit:split.profit,units:split.units};
   }
   function totalSaleProfit(tx) { return Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0)-Number(tx.knownCostBasis||0); }
   function tctDay(d) { return Number.isFinite(d.getTime()) ? d.toISOString().slice(0,10) : ""; }
@@ -1918,8 +1930,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const gross = qty * price, fee = Number(tx.fees || 0);
         const tracked = trackedSale(tx);
         sales += gross; sold += qty; fees += fee; cost += tracked.cost;
-        const foundUnits = tx.knownCostBasis == null ? qty : Math.min(qty, Math.max(0, Number(tx.unknownCostSold) || 0));
-        foundProfit += (gross - fee) * foundUnits / qty;
+        foundProfit += saleAccounting(tx).foundProfit;
         profit += tracked.profit; roiProfit += tracked.profit;
         assumed += foundUnits;
       }
@@ -2019,8 +2030,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.moved24=true;
       if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.boughtToday+=q; continue;}
       g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
-      const foundUnits=tx.knownCostBasis==null ? q : Math.min(q,Math.max(0,Number(tx.unknownCostSold)||0));
-      g.foundProfit+=(q*p-Number(tx.fees||0))*foundUnits/q;
+      g.foundProfit+=saleAccounting(tx).foundProfit;
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.d24+=q;
       if(age>=0 && age<604800000) g.d7+=q;
       if(tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis))) {
