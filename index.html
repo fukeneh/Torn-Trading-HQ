@@ -2047,8 +2047,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     txs.forEach(tx => {
       const key = String(tx.item || "").toLowerCase();
       if (!key) return;
-      const item = itemTotals.get(key) || {name:tx.item,bought:0,sold:0};
-      if (tx.type === "purchase") item.bought += Number(tx.quantity)||0;
+      const item = itemTotals.get(key) || {name:tx.item,bought:0,sold:0,purchaseCost:0,costedBought:0};
+      if (tx.type === "purchase") { const qty = Number(tx.quantity)||0; const price = Number(tx.price); item.bought += qty; if (Number.isFinite(price) && price > 0) { item.purchaseCost += qty * price; item.costedBought += qty; } }
       else if (tx.type === "sale") item.sold += Number(tx.quantity)||0;
       itemTotals.set(key,item);
     });
@@ -2063,7 +2063,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
       const ledgerInventory = typeof window.getTradingLedgerInventory === "function" ? window.getTradingLedgerInventory() : {};
       const ledgerEntry = ledgerInventory?.[item.name.toLowerCase()];
-      const averagePurchase = Number(ledgerEntry?.averageCost) || 0;
+      const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0;
       const currentMarket = typeof window.getTradingCurrentMarketPrice === "function" ? window.getTradingCurrentMarketPrice(item.name, itemId) : 0;
       // Suggested ask targets 25% ROI after the mandatory 5% market sale fee.
       const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0;
