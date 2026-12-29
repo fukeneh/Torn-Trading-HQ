@@ -186,6 +186,37 @@ app.get('/api/logs', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/trades', async (req, res, next) => {
+  try {
+    const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({error:'Trade limit must be between 1 and 100.'});
+    const query = new URLSearchParams({cat:'finished', limit:String(limit), sort:'desc'});
+    if (req.query.from !== undefined) {
+      const from = Number(req.query.from);
+      if (!Number.isSafeInteger(from) || from < 0) return res.status(400).json({error:'Invalid trade start timestamp.'});
+      query.set('from',String(from));
+    }
+    if (req.query.to !== undefined) {
+      const to = Number(req.query.to);
+      if (!Number.isSafeInteger(to) || to < 0) return res.status(400).json({error:'Invalid trade end timestamp.'});
+      query.set('to',String(to));
+    }
+    const data = await tornGet('user/trades?' + query.toString());
+    res.set('Cache-Control','no-store');
+    res.json({...data,fetchedAt:new Date().toISOString()});
+  } catch (error) { next(error); }
+});
+
+app.get('/api/trades/:tradeId', async (req, res, next) => {
+  try {
+    const tradeId = String(req.params.tradeId);
+    if (!/^\\d{1,12}$/.test(tradeId)) return res.status(400).json({error:'Trade ID must be numeric.'});
+    const data = await tornGet('user/' + encodeURIComponent(tradeId) + '/trade');
+    res.set('Cache-Control','no-store');
+    res.json({...data,fetchedAt:new Date().toISOString()});
+  } catch (error) { next(error); }
+});
+
 app.get('/api/items', async (_req, res, next) => {
   try {
     const key = 'items:list';
