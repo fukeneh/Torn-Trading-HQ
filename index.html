@@ -2101,16 +2101,37 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     for (const entry of Object.values(inventory)) if (Number(entry.quantity) > 0) getGroup(entry.item);
     const rows = [...groups.values()].filter(g => g.sold > 0)
       .sort((a,b) => b.profit - a.profit || b.foundProfit - a.foundProfit);
-    $("itemLeaderboardRows").innerHTML = rows.length ? rows.map(g => {
-      const entry = Object.values(inventory).find(e => String(e.item || "").trim().toLowerCase() === String(g.item).trim().toLowerCase());
-      const stock = entry ? Number(entry.quantity) || 0 : 0;
-      const costed = entry ? (Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : stock) : 0;
-      const heldCost = entry ? costed * (Number(entry.averageCost) || 0) : 0;
-      const itemRoi = g.cost > 0 ? pct(g.profit / g.cost * 100) : "—";
-      const linkItem = [...inventoryCatalogue,...scannerCatalogue].find(x => String(x.name || "").trim().toLowerCase() === String(g.item).trim().toLowerCase() && Number(x.id) > 0);
-      const url = linkItem ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(linkItem.id) : "https://www.torn.com/page.php?sid=ItemMarket";
-      return '<tr><td><a class="performance-market-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(g.item) + '</a></td><td>' + g.sold.toLocaleString() + '</td><td>' + fmt(g.gross) + '</td><td class="' + (g.profit >= 0 ? "green" : "red") + '">' + fmt(g.profit) + '</td><td class="green">' + fmt(g.foundProfit) + '</td><td>' + itemRoi + '</td><td>' + stock.toLocaleString() + '</td><td>' + fmt(heldCost) + '</td></tr>';
-    }).join("") : '<tr><td colspan="8" class="small">No completed sales recorded yet.</td></tr>';
+    const categoryOfInsight = item => {
+      const match = [...inventoryCatalogue,...scannerCatalogue].find(x => String(x.name || "").trim().toLowerCase() === String(item || "").trim().toLowerCase());
+      return String(match?.type ?? match?.category ?? match?.type_name ?? match?.category_name ?? match?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
+    };
+    const insightCategories = new Map();
+    for (const g of rows) {
+      const category = categoryOfInsight(g.item);
+      if (!insightCategories.has(category)) insightCategories.set(category,[]);
+      insightCategories.get(category).push(g);
+    }
+    $("itemLeaderboardRows").innerHTML = rows.length ? [...insightCategories.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category,items]) => {
+      const totals = items.reduce((t,g) => {
+        const entry = Object.values(inventory).find(e => String(e.item || "").trim().toLowerCase() === String(g.item).trim().toLowerCase());
+        const stock = entry ? Number(entry.quantity) || 0 : 0;
+        const costed = entry ? (Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : stock) : 0;
+        t.sold += g.sold; t.gross += g.gross; t.profit += g.profit; t.foundProfit += g.foundProfit;
+        t.stock += stock; t.heldCost += entry ? costed * (Number(entry.averageCost) || 0) : 0;
+        return t;
+      },{sold:0,gross:0,profit:0,foundProfit:0,stock:0,heldCost:0});
+      const itemRows = items.map(g => {
+        const entry = Object.values(inventory).find(e => String(e.item || "").trim().toLowerCase() === String(g.item).trim().toLowerCase());
+        const stock = entry ? Number(entry.quantity) || 0 : 0;
+        const costed = entry ? (Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : stock) : 0;
+        const heldCost = entry ? costed * (Number(entry.averageCost) || 0) : 0;
+        const itemRoi = g.cost > 0 ? pct(g.profit / g.cost * 100) : "—";
+        const linkItem = [...inventoryCatalogue,...scannerCatalogue].find(x => String(x.name || "").trim().toLowerCase() === String(g.item).trim().toLowerCase() && Number(x.id) > 0);
+        const url = linkItem ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(linkItem.id) : "https://www.torn.com/page.php?sid=ItemMarket";
+        return '<tr><td><a class="performance-market-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(g.item) + '</a></td><td>' + g.sold.toLocaleString() + '</td><td>' + fmt(g.gross) + '</td><td class="' + (g.profit >= 0 ? "green" : "red") + '">' + fmt(g.profit) + '</td><td class="green">' + fmt(g.foundProfit) + '</td><td>' + itemRoi + '</td><td>' + stock.toLocaleString() + '</td><td>' + fmt(heldCost) + '</td></tr>';
+      }).join("");
+      return '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + items.length + ' product(s) · Sold ' + totals.sold.toLocaleString() + ' · Gross ' + fmt(totals.gross) + ' · Trading profit ' + fmt(totals.profit) + '</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Realized profit</th><th>Found-item profit</th><th>ROI</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody>' + itemRows + '</tbody><tfoot><tr><th>Category total</th><th>' + totals.sold.toLocaleString() + '</th><th>' + fmt(totals.gross) + '</th><th class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</th><th class="green">' + fmt(totals.foundProfit) + '</th><th>—</th><th>' + totals.stock.toLocaleString() + '</th><th>' + fmt(totals.heldCost) + '</th></tr></tfoot></table></div></details>';
+    }).join("") : '<div class="empty">No completed sales recorded yet.</div>';
     $("itemLeaderboardEmpty").style.display = rows.length ? "none" : "block";
 
     const lotsByItem = new Map();
