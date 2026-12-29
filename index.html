@@ -3752,17 +3752,33 @@ document.addEventListener('click',function(event){
   });
 
   function renderBatches() {
-    const totals=batches.reduce((a,b)=>{a.packs+=b.packs;a.spend+=b.totalCost;a.cash+=b.cashRecovered;a.net+=b.netCost;return a;},{packs:0,spend:0,cash:0,net:0});
+    const savedTotals=batches.reduce((a,b)=>{a.packs+=b.packs;a.spend+=b.totalCost;a.cash+=b.cashRecovered;a.net+=b.netCost;return a;},{packs:0,spend:0,cash:0,net:0});
+    const previewActive=!!(opening&&openingPreview);
+    const previewSpend=previewActive?Number(opening.cost)||0:0;
+    const previewCash=previewActive?Number(openingPreview.money)||0:0;
+    const previewNet=Math.max(0,previewSpend-previewCash);
+    const totals={packs:savedTotals.packs+(previewActive?Number(opening.quantity)||0:0),spend:savedTotals.spend+previewSpend,cash:savedTotals.cash+previewCash,net:savedTotals.net+previewNet};
     $("supplyPacksOpened").textContent=totals.packs.toLocaleString();
     $("supplyPackSpend").textContent=cash(totals.spend);
     $("supplyCashRecovered").textContent=cash(totals.cash);
     $("supplyNetCost").textContent=cash(totals.net);
-    $("supplyBatchRows").innerHTML=batches.slice().reverse().map(b=>{
+    const savedRows=batches.slice().reverse().map(b=>{
       const value=b.items.reduce((n,x)=>n+x.quantity*x.marketValue,0);
       const profit=value-b.netCost;
       return '<tr><td>'+new Date(b.date).toLocaleString()+'</td><td>'+b.packs+'</td><td>'+cash(b.totalCost)+'</td><td>'+cash(b.cashRecovered)+'</td><td>'+cash(b.netCost)+'</td><td>'+b.items.reduce((n,x)=>n+x.quantity,0)+'</td><td>'+cash(value)+'</td><td class="'+(profit>=0?'green':'red')+'">'+cash(profit)+'</td><td>'+(b.netCost>0?((profit/b.netCost)*100).toFixed(1)+'%':'—')+'</td></tr>';
-    }).join("");
-    $("supplyBatchEmpty").style.display=batches.length?"none":"block";
+    });
+    let previewRow="";
+    if(previewActive){
+      const items=openingPreview.items||[];
+      const allPriced=items.length>0&&items.every(x=>Number(x.marketPrice)>0);
+      const value=items.reduce((n,x)=>n+(Number(x.marketPrice)>0?x.quantity*x.marketPrice:0),0);
+      const quantity=items.reduce((n,x)=>n+x.quantity,0);
+      const profit=value-previewNet;
+      const valueLabel=allPriced?cash(value):(value>0?cash(value)+" partial":"Awaiting prices");
+      previewRow='<tr><td>Current session · Not saved</td><td>'+opening.quantity+'</td><td>'+cash(previewSpend)+'</td><td>'+cash(previewCash)+'</td><td>'+cash(previewNet)+'</td><td>'+quantity+'</td><td>'+valueLabel+'</td><td class="'+(allPriced?(profit>=0?'green':'red'):'')+'">'+(allPriced?cash(profit):"Pending prices")+'</td><td>'+(allPriced&&previewNet>0?(profit/previewNet*100).toFixed(1)+'%':'—')+'</td></tr>';
+    }
+    $("supplyBatchRows").innerHTML=previewRow+savedRows.join("");
+    $("supplyBatchEmpty").style.display=(batches.length||previewActive)?"none":"block";
   }
   $("refreshSupplyBatches").addEventListener("click",()=>{
     try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
