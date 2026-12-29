@@ -84,40 +84,73 @@ async function tornGet(path) {
 app.get('/api/market/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
-    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    if (!/^\\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `market:${itemId}`;
-    const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < CACHE_MS) return res.json({ ...cached.data, cached: true });
-    const data = await tornGet(`market/${itemId}/itemmarket`);
-    const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
-    cache.set(key, { at: Date.now(), data: result });
-    res.json(result);
+    const cacheKey = `price_cache:${key}`;
+    const ttl = 5 * 60_000;
+    let cached = cache.get(key);
+    if (!cached) {
+      const saved = await readState(cacheKey);
+      if (saved?.data && Number.isFinite(Number(saved.at))) {
+        cached = { at: Number(saved.at), data: saved.data };
+        cache.set(key, cached);
+      }
+    }
+    if (cached && Date.now() - cached.at < ttl) return res.json({ ...cached.data, cached: true });
+
+    try {
+      const data = await tornGet(`market/${itemId}/itemmarket`);
+      const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+      const entry = { at: Date.now(), data: result };
+      cache.set(key, entry);
+      await saveState(cacheKey, entry);
+      return res.json(result);
+    } catch (error) {
+      if (cached?.data) return res.json({ ...cached.data, cached: true, stale: true });
+      throw error;
+    }
   } catch (error) { next(error); }
 });
 
 app.get('/api/bazaar/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
-    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
+    if (!/^\\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `bazaar:${itemId}`;
-    const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < 60_000) return res.json({ ...cached.data, cached: true });
-    const response = await fetch(`https://weav3r.dev/api/marketplace/${encodeURIComponent(itemId)}?limit=10`, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(15_000)
-    });
-    const data = await response.json();
-    if (!response.ok || !Array.isArray(data?.listings)) {
-      const error = new Error('Bazaar price provider returned an unavailable response.');
-      error.status = response.status === 429 ? 429 : 502;
+    const cacheKey = `price_cache:${key}`;
+    const ttl = 60_000;
+    let cached = cache.get(key);
+    if (!cached) {
+      const saved = await readState(cacheKey);
+      if (saved?.data && Number.isFinite(Number(saved.at))) {
+        cached = { at: Number(saved.at), data: saved.data };
+        cache.set(key, cached);
+      }
+    }
+    if (cached && Date.now() - cached.at < ttl) return res.json({ ...cached.data, cached: true });
+
+    try {
+      const response = await fetch(`https://weav3r.dev/api/marketplace/${encodeURIComponent(itemId)}?limit=10`, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000)
+      });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data?.listings)) {
+        const error = new Error('Bazaar price provider returned an unavailable response.');
+        error.status = response.status === 429 ? 429 : 502;
+        throw error;
+      }
+      const result = { listings: data.listings, dataTime: data.dataTime ?? null, cached: false, fetchedAt: new Date().toISOString() };
+      const entry = { at: Date.now(), data: result };
+      cache.set(key, entry);
+      await saveState(cacheKey, entry);
+      return res.json(result);
+    } catch (error) {
+      if (cached?.data) return res.json({ ...cached.data, cached: true, stale: true });
       throw error;
     }
-    const result = { listings: data.listings, dataTime: data.dataTime ?? null, cached: false, fetchedAt: new Date().toISOString() };
-    cache.set(key, { at: Date.now(), data: result });
-    res.json(result);
   } catch (error) { next(error); }
 });
-
 
 app.get('/api/inventory', async (req, res, next) => {
   try {
