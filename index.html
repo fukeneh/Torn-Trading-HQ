@@ -1909,7 +1909,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       ? "<th>Time</th><th>Item</th><th>Quantity</th><th>Paid per item</th><th>Total cost</th><th>Recommended sale / item</th><th>Potential net profit</th>"
       : (profitView || costView)
         ? "<th>Time</th><th>Item</th><th>Costed qty</th><th>Sale price / item</th><th>Gross proceeds</th><th>Allocated fees</th><th>Cost of items sold</th><th>Realized profit</th><th>ROI</th>"
-        : foundView ? "<th>Time</th><th>Item</th><th>Found qty</th><th>Sale price / item</th><th>Gross proceeds</th><th>Allocated fees</th><th>Net profit / unit</th><th>Total found-item profit</th>"
+        : foundView ? "<th>Time</th><th>Item</th><th>Found qty</th><th>Sale price / item</th><th>Gross proceeds</th><th>Allocated fees</th><th>Fees / unit</th><th>Net profit / unit</th><th>Total found-item profit</th>"
         : "<th>Time</th><th>Item</th><th>Quantity</th><th>Purchase price / item</th><th>Sale price / item</th><th>Gross total</th><th>Fees</th><th>Profit</th><th>ROI</th>";
     $("dashboardDetailRows").innerHTML = rows.map(tx => {
       const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
@@ -1925,8 +1925,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const ratio = accounting.foundUnits / qty;
         const allocatedGross = gross * ratio;
         const allocatedFees = fees * ratio;
+        const feesPerUnit = accounting.foundUnits > 0 ? allocatedFees / accounting.foundUnits : 0;
         const profitPerUnit = accounting.foundUnits > 0 ? accounting.foundProfit / accounting.foundUnits : 0;
-        return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + accounting.foundUnits.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(allocatedGross) + '</td><td>' + fmt(allocatedFees) + '</td><td class="green">' + fmt(profitPerUnit) + '</td><td class="green">' + fmt(accounting.foundProfit) + '</td></tr>';
+        return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + accounting.foundUnits.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(allocatedGross) + '</td><td>' + fmt(allocatedFees) + '</td><td>' + fmt(feesPerUnit) + '</td><td class="green">' + fmt(profitPerUnit) + '</td><td class="green">' + fmt(accounting.foundProfit) + '</td></tr>';
       }
       if (profitView || costView) {
         const tracked = trackedSale(tx);
