@@ -1273,7 +1273,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const status = $("tornInventoryStatus");
     if (button) button.disabled = true;
     try {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1112,1225&limit=100", { cache: "no-store" });
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1112,1225,4201&limit=100", { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn purchase logs could not be loaded.");
       const entries = Array.isArray(payload?.log) ? payload.log : [];
@@ -1283,8 +1283,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       let skipped = 0;
       for (const entry of entries) {
         const typeId = Number(entry?.details?.id ?? entry?.log);
-        if (![1112, 1225].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
-        const lines = Array.isArray(entry.data.items) ? entry.data.items : [];
+        if (![1112, 1225, 4201].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
+        const lines = Array.isArray(entry.data.items) ? entry.data.items : typeId === 4201 && entry.data.item != null ? [{id:entry.data.item, qty:entry.data.quantity ?? entry.data.amount ?? 1}] : [];
         if (!lines.length) { skipped++; continue; }
         const each = Number(entry.data.cost_each);
         const total = Number(entry.data.cost_total);
@@ -1296,7 +1296,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
           if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) { skipped++; continue; }
-          purchases.push({ sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price });
+          purchases.push({ abroad:typeId === 4201, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price });
           known.add(sourceLogId);
         }
       }
@@ -1312,7 +1312,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           id:"torn-" + p.sourceLogId, sourceLogId:p.sourceLogId, date:p.date,
           type:"purchase", item:p.item, quantity:p.quantity, price:p.price,
           fees:0, marketFee:0, anonymousFee:0, anonymous:false,
-          realizedProfit:0, averageCostAfter:current.averageCost, source:"Torn activity log"
+          realizedProfit:0, averageCostAfter:current.averageCost, channel:p.abroad?"Abroad":"Market/Bazaar", area:p.area ?? null, source:"Torn activity log"
         });
       }
       if (purchases.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
@@ -1330,7 +1330,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const status = $("tornInventoryStatus");
     if (button) button.disabled = true;
     try {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1113,1226&limit=100", { cache: "no-store" });
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1113,1226,4211&limit=100", { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn sale logs could not be loaded.");
       const entries = Array.isArray(payload?.log) ? payload.log : [];
@@ -1341,13 +1341,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       for (const entry of entries) {
         const typeId = Number(entry?.details?.id ?? entry?.log);
         const title = String(entry?.details?.title ?? entry?.title ?? "").toLowerCase();
-        const isSale = [1113, 1226].includes(typeId) ||
+        const isSale = [1113, 1226, 4211].includes(typeId) ||
           ((title.includes("item market") || title.includes("bazaar")) && /sell|sold/.test(title));
         if (!isSale || !entry?.data || !entry?.id) { skipped++; continue; }
-        const lines = Array.isArray(entry.data.items) ? entry.data.items : [];
+        const lines = Array.isArray(entry.data.items) ? entry.data.items : typeId === 4211 && entry.data.item != null ? [{id:entry.data.item, qty:entry.data.quantity ?? entry.data.amount ?? 1}] : [];
         if (!lines.length) { skipped++; continue; }
-        const each = Number(entry.data.cost_each);
-        const total = Number(entry.data.cost_total);
+        const each = Number(entry.data.cost_each ?? entry.data.value_each);
+        const total = Number(entry.data.cost_total ?? entry.data.total_value);
         const anonymous = Boolean(entry.data.anonymous || entry.data.is_anonymous || Number(entry.data.anonymous_fee) > 0);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i], itemId = Number(line?.id ?? line?.item_id), qty = Number(line?.qty ?? line?.quantity ?? 1);
@@ -1357,7 +1357,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
           if (!name || !Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(Number(entry.timestamp)) || Number(entry.timestamp) <= 0) { skipped++; continue; }
-          sales.push({ sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price, anonymous });
+          sales.push({ abroad:typeId === 4211, area:entry.data.area, sourceLogId, date: new Date(Number(entry.timestamp) * 1000).toISOString(), item: name, quantity: qty, price, anonymous });
           known.add(sourceLogId);
         }
       }
@@ -1365,12 +1365,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const imported = [];
       for (const sale of sales) {
         const gross = sale.quantity * sale.price;
-        const marketFee = gross * 0.05;
-        const anonymousFee = sale.anonymous ? gross * 0.10 : 0;
+        const marketFee = sale.abroad ? 0 : gross * 0.05;
+        const anonymousFee = !sale.abroad && sale.anonymous && gross > 1000000 ? gross * 0.10 : 0;
         ledger.transactions.push({
           id:"torn-sale-" + sale.sourceLogId, sourceLogId:sale.sourceLogId, date:sale.date,
           type:"sale", item:sale.item, quantity:sale.quantity, price:sale.price,
-          fees:marketFee + anonymousFee, marketFee, anonymousFee, anonymous:sale.anonymous,
+          fees:marketFee + anonymousFee, marketFee, anonymousFee, anonymous:sale.anonymous, channel:sale.abroad?"Abroad":"Market/Bazaar", area:sale.area ?? null,
           source:"Torn activity log"
         });
         imported.push(sale.sourceLogId);
@@ -1378,7 +1378,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (imported.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
       render();
       status.textContent = imported.length
-        ? "Imported " + imported.length + " sale line(s) from Torn logs. " + (insufficient ? insufficient + " sale(s) skipped because the ledger did not contain enough stock. " : "") + "Re-importing will not duplicate imported sales."
+        ? "Imported " + imported.length + " sale line(s) from Torn logs. " + "" + "Re-importing will not duplicate imported sales."
         : "Torn sale logs checked. No new sales found." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
     } catch (error) {
       status.textContent = "Could not import Torn sales: " + (error.message || "Unknown error") + ". Your saved ledger was not changed.";
@@ -1426,8 +1426,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const knownSold = Math.min(qty, current.costedQuantity);
         const unknownSold = qty - knownSold;
         const gross = qty * price;
-        const marketFee = gross * 0.05;
-        const anonymousFee = tx.anonymous ? gross * 0.10 : 0;
+        const marketFee = tx.channel === "Abroad" ? 0 : gross * 0.05;
+        const anonymousFee = tx.channel !== "Abroad" && tx.anonymous && gross > 1000000 ? gross * 0.10 : 0;
         current.costedQuantity -= knownSold;
         current.unknownCostQuantity -= unknownSold;
         current.quantity -= qty;
