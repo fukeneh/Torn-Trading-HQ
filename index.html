@@ -52,6 +52,15 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
 <div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
+<div class="section" id="dashboardSessionPanel">
+<div class="row"><div><h2>Trading session</h2><div class="small" id="dashSessionStatus">No active session</div></div><button class="btn" onclick="showTab('session')">Open session →</button></div>
+<div class="grid" style="margin-top:12px">
+<div class="card"><div class="metric-label">Session purchases</div><div class="metric" id="dashSessionBuy">$0</div><div class="small" id="dashSessionBought">0 items</div></div>
+<div class="card"><div class="metric-label">Session sales</div><div class="metric" id="dashSessionSales">$0</div><div class="small" id="dashSessionSold">0 items</div></div>
+<div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="dashSessionProfit">$0</div><div class="small">After sale fees</div></div>
+<div class="card"><div class="metric-label">Session ROI</div><div class="metric" id="dashSessionRoi">—</div><div class="small">Known cost of items sold</div></div>
+</div><p class="small" id="dashSessionBest">Best completed session: none yet.</p>
+</div>
 <div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
 <div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
@@ -2131,6 +2140,20 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("sessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
     $("sessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
+    // Mirror the same session calculations on the dashboard; never recompute costs separately.
+    $("dashSessionStatus").textContent = current ? (isPaused ? "Session paused" : "Session active") : (shown ? "Last completed session" : "No active session");
+    $("dashSessionBuy").textContent = fmt(t.buy);
+    $("dashSessionBought").textContent = t.bought.toLocaleString() + " items bought";
+    $("dashSessionSales").textContent = fmt(t.grossSales || 0);
+    $("dashSessionSold").textContent = t.sold.toLocaleString() + " items sold · net " + fmt(t.netSales);
+    $("dashSessionProfit").textContent = (t.profit < 0 ? "-" : "") + fmt(Math.abs(t.profit));
+    $("dashSessionProfit").className = "metric " + (t.profit >= 0 ? "green" : "red");
+    $("dashSessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
+    const completed = sessions.filter(s => s.endedAt).map(s => ({session:s, value:totals(s)})).filter(x => x.value.sold > 0 && x.value.cost > 0);
+    completed.sort((a,b) => b.value.profit-a.value.profit);
+    const best = completed[0];
+    $("dashSessionBest").textContent = best ? "Best completed session by profit: " + (best.value.profit < 0 ? "-" : "") + fmt(Math.abs(best.value.profit)) + " · " + new Date(best.session.startedAt).toLocaleDateString() + " · ROI " + pct(best.value.roiProfit/best.value.cost*100) : "Best completed session: none with known sold-item costs yet.";
+
     if (shown) {
       const elapsedMs = Math.max(0, (current ? (isPaused ? Number(shown.pausedAt) : Date.now()) : Number(shown.endedAt)) - Number(shown.startedAt) - (shown.pausedMs || 0));
       const elapsedSeconds = Math.floor(elapsedMs / 1000);
