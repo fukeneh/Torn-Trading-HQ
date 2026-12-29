@@ -227,6 +227,10 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
+    <h2>Cumulative results by pack type</h2>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Total spent</th><th>Average cost / pack</th><th>Cash recovered</th><th>Net cost</th><th>Reward value</th><th>Estimated profit</th><th>ROI</th></tr></thead><tbody id="supplyPackTypeRows"></tbody></table></div><div class="empty" id="supplyPackTypeEmpty">No pack types recorded yet.</div>
+  </div>
+  <div class="section">
     <h2>Opening batch history</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Packs</th><th>Pack spend</th><th>Cash recovered</th><th>Net cost</th><th>Items received</th><th>Market value</th><th>Potential profit</th><th>ROI</th></tr></thead><tbody id="supplyBatchRows"></tbody></table></div>
     <div class="empty" id="supplyBatchEmpty">No supply pack opening batches recorded yet.</div>
@@ -3672,7 +3676,7 @@ document.addEventListener('click',function(event){
     const totals={packs:savedTotals.packs+(previewActive?Number(opening.quantity)||0:0),spend:savedTotals.spend+previewSpend,cash:savedTotals.cash+previewCash,net:savedTotals.net+previewNet};
     const allBatches=batches.concat(previewActive?[{packs:openingPreview.opened||opening.quantity,totalCost:previewSpend,cashRecovered:previewCash,netCost:previewNet,items:openingPreview.items||[]}]:[]);
     const itemValue=allBatches.reduce((sum,b)=>sum+(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
-    const averageUnitCost=totals.packs>0?totals.net/totals.packs:0;
+    const averageUnitCost=totals.packs>0?totals.spend/totals.packs:0;
     const potentialRoi=totals.net>0?(itemValue-totals.net)/totals.net*100:null;
     $("supplyPackSpend").textContent=cash(totals.spend);
     $("supplyNetCost").textContent=cash(totals.net);
@@ -3695,6 +3699,11 @@ document.addEventListener('click',function(event){
       const valueLabel=allPriced?cash(value):(value>0?cash(value)+" partial":"Awaiting prices");
       previewRow='<tr><td>Current session · Not saved</td><td>'+opening.quantity+'</td><td>'+cash(previewSpend)+'</td><td>'+cash(previewCash)+'</td><td>'+cash(previewNet)+'</td><td>'+quantity+'</td><td>'+valueLabel+'</td><td class="'+(allPriced?(profit>=0?'green':'red'):'')+'">'+(allPriced?cash(profit):"Pending prices")+'</td><td>'+(allPriced&&previewNet>0?(profit/previewNet*100).toFixed(1)+'%':'—')+'</td></tr>';
     }
+    const typeTotals=new Map();
+    for(const batch of batches){for(const p of (batch.packTypes||[])){const t=typeTotals.get(p.item)||{item:p.item,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};t.packs+=p.packs;t.purchased+=p.purchased;t.found+=p.found;t.spend+=p.spend;t.cash+=p.cash;t.net+=p.net;typeTotals.set(p.item,t);}}
+    for(const t of typeTotals.values()){const related=batches.filter(b=>(b.packTypes||[]).some(p=>p.item===t.item));t.rewardValue=related.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+x.quantity*x.marketValue,0),0);t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
+    $("supplyPackTypeRows").innerHTML=[...typeTotals.values()].map(t=>"<tr><td>"+esc(t.item)+"</td><td>"+t.packs+"</td><td>"+t.purchased+"</td><td>"+t.found+"</td><td>"+cash(t.spend)+"</td><td>"+cash(t.packs?t.spend/t.packs:0)+"</td><td>"+cash(t.cash)+"</td><td>"+cash(t.net)+"</td><td>"+cash(t.rewardValue)+"</td><td class=\""+(t.profit>=0?"green":"red")+"\">"+cash(t.profit)+"</td><td>"+(t.roi===null?"—":t.roi.toFixed(1)+"%")+"</td></tr>").join("");
+    $("supplyPackTypeEmpty").style.display=typeTotals.size?"none":"block";
     $("supplyBatchRows").innerHTML=previewRow+savedRows.join("");
     $("supplyBatchEmpty").style.display=(batches.length||previewActive)?"none":"block";
   }
