@@ -1725,7 +1725,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const projected = saleFees(recommended * qty).net - gross;
         return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
       }
-      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" && trackedSale(tx).units > 0 ? fmt(trackedSale(tx).profit) : "—") + '</td><td>' + (() => {
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString() + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + (tx.type === "sale" ? fmt(fees) : "—") + '</td><td>' + (tx.type === "sale" ? fmt(totalSaleProfit(tx)) : "—") + '</td><td>' + (() => {
         const basis = Number(tx.knownCostBasis);
         const tracked = trackedSale(tx);
         return tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—";
@@ -1774,7 +1774,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
-    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + " units excluded from ROI" : "");
+    $("dailyFees").textContent = "Fees: " + fmt(fees) + (assumed ? " · " + assumed + "  units excluded from ROI" : "");
     $("dailyRoi").textContent = cost > 0 ? pct(roiProfit / cost * 100) : "—";
   }
   function renderDailyHistory() {
@@ -1797,11 +1797,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       }
     }
     $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
-      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.sold ? fmt(d.profit) : "—") + (d.unknown ? " (basis unavailable)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.roiProfit/d.cost*100) : "—") + '</td></tr>'
+      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.sold ? fmt(d.profit) : "—") + (d.unknown ? " (includes $0 assumed cost)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.roiProfit/d.cost*100) : "—") + '</td></tr>'
     ).join("");
     const graphDays = [...days.entries()].filter(([,d]) => d.sold > 0).sort((a,b)=>a[0].localeCompare(b[0]));
     const maxAbs = Math.max(1, ...graphDays.map(([,d])=>Math.abs(d.profit)));
-    $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily realized profit (after fees; untracked cost assumed $0)</div>' + graphDays.map(([day,d]) => {
+    $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily realized profit (after fees; unknown cost assumed $0)</div>' + graphDays.map(([day,d]) => {
       const width = Math.abs(d.profit)/maxAbs*50;
       const left = d.profit < 0 ? 50-width : 50;
       const color = d.profit < 0 ? "#dc5353" : "#22a06b";
