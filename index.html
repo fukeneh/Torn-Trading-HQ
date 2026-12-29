@@ -61,7 +61,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
-<div class="card"><div class="metric-label">Today's realized trading profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></div>
+<button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
+<div class="card"><div class="metric-label">Cost of items sold</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Known purchase cost allocated to today's sales</div></div>
 <div class="card"><div class="metric-label">Today's found item profit</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Net proceeds from $0-cost items, after fees</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 </div>
@@ -1850,6 +1851,45 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     document.querySelectorAll("[data-daily-detail]").forEach(b => b.setAttribute("aria-expanded", String(b.dataset.dailyDetail === dashboardDetailType)));
     if (!dashboardDetailType) return;
     const now = new Date();
+    const profitView = dashboardDetailType === "profit";
+    const purchaseView = dashboardDetailType === "purchase";
+    const rows = ledger.transactions.filter(tx => {
+      const d = new Date(tx.date);
+      if (tctDay(d) !== tctDay(now)) return false;
+      if (profitView) return tx.type === "sale" && trackedSale(tx).units > 0;
+      return tx.type === dashboardDetailType;
+    }).sort((a,b) => new Date(b.date)-new Date(a.date));
+    $("dashboardDetailsTitle").textContent = purchaseView ? "Today's purchases" : profitView ? "Sales included in realized trading profit" : "Today's sales";
+    const header = $("dashboardDetails").querySelector("thead tr");
+    header.innerHTML = purchaseView
+      ? "<th>Time</th><th>Item</th><th>Quantity</th><th>Paid per item</th><th>Total cost</th><th>Recommended sale / item</th><th>Potential net profit</th>"
+      : profitView
+        ? "<th>Time</th><th>Item</th><th>Costed qty</th><th>Sale price / item</th><th>Gross proceeds</th><th>Allocated fees</th><th>Cost of items sold</th><th>Realized profit</th><th>ROI</th>"
+        : "<th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th><th>ROI</th>";
+    $("dashboardDetailRows").innerHTML = rows.map(tx => {
+      const qty = Number(tx.quantity), price = Number(tx.price), gross = qty * price;
+      const fees = Number(tx.fees || 0);
+      if (purchaseView) {
+        const netFactor = saleFees(1).net;
+        const recommended = Math.ceil(price * 1.25 / netFactor);
+        const projected = saleFees(recommended * qty).net - gross;
+        return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + (tx.channel === "Abroad" ? ' <small>· Abroad</small>' : "") + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
+      }
+      if (profitView) {
+        const tracked = trackedSale(tx);
+        const ratio = tracked.units / qty;
+        const allocatedGross = gross * ratio;
+        const allocatedFees = fees * ratio;
+        return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + '</td><td>' + tracked.units.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(allocatedGross) + '</td><td>' + fmt(allocatedFees) + '</td><td>' + fmt(tracked.cost) + '</td><td class="' + (tracked.profit >= 0 ? "green" : "red") + '">' + fmt(tracked.profit) + '</td><td>' + (tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—") + '</td></tr>';
+      }
+      const tracked = trackedSale(tx);
+      return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + (tx.channel === "Abroad" ? ' <small>· Abroad</small>' : "") + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td>' + fmt(fees) + '</td><td>' + fmt(totalSaleProfit(tx)) + '</td><td>' + (tracked.cost > 0 ? pct(tracked.profit / tracked.cost * 100) : "—") + '</td></tr>';
+    }).join("");
+    $("dashboardDetailEmpty").textContent = rows.length ? (profitView ? "Only the known-cost portion of each sale is included. Found/$0-cost units and their proceeds are excluded from realized trading profit." : purchaseView ? "Recommended prices target 25% net ROI after sale fees, using the current anonymous-fee setting. Estimates are not guaranteed market prices." : "") : profitView ? "No known-cost sales contributed to realized trading profit today." : purchaseView ? "No purchases recorded today." : "No sales recorded today.";
+  }
+  document.querySelectorAll("[data-daily-detail]").forEach(b => b.setAttribute("aria-expanded", String(b.dataset.dailyDetail === dashboardDetailType)));
+    if (!dashboardDetailType) return;
+    const now = new Date();
     const rows = ledger.transactions.filter(tx => {
       const d = new Date(tx.date);
       return tx.type === dashboardDetailType && tctDay(d) === tctDay(now);
@@ -1921,6 +1961,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySales").textContent = fmt(sales);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
+    $("dailyCostSold").textContent = fmt(cost);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
     $("dailyFoundProfit").textContent = fmt(foundProfit);
     $("dailyFoundProfit").className = "metric " + (foundProfit >= 0 ? "green" : "red");
