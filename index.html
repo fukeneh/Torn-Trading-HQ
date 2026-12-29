@@ -216,6 +216,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <div class="section">
     <h2>Record an opening batch</h2>
+<div class="section">
+<button class="btn primary" type="button" id="syncOpeningLogs">Fetch opening results from Torn</button>
+<p class="small" id="openingLogStatus" aria-live="polite">Start an opening session, open the wallets in Torn, then fetch the results.</p>
+<div id="openingLogResults"></div>
+</div>
 <p class="small">Start before opening packs in Torn. Capture the tracked average cost, then enter the results below.</p>
 <div class="field"><label for="openingSource">Inventory item to open</label><select id="openingSource"><option value="">Select an inventory item</option></select></div>
 <div class="field"><label for="openingCount">Quantity to open</label><input id="openingCount" type="number" min="1" step="1"></div>
@@ -3629,6 +3634,43 @@ document.addEventListener('click',function(event){
   $("cancelOpening").addEventListener("click",()=>{
     if(!confirm("Cancel this opening session? No batch will be recorded."))return;
     localStorage.removeItem(OPEN_KEY);opening=null;$("supplyPackCount").value="";$("supplyPackTotalCost").value="";showOpening();
+  });
+
+  $("syncOpeningLogs").addEventListener("click",async()=>{
+    const button=$("syncOpeningLogs"), status=$("openingLogStatus"), output=$("openingLogResults");
+    button.disabled=true; status.textContent="Reading Torn supply-pack logs…";
+    try{
+      const from=opening?Math.floor(new Date(opening.date).getTime()/1000):Math.floor(Date.now()/1000)-86400;
+      const response=await fetch(API+"/api/logs?cat=75&limit=100&from="+from,{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok||payload.error)throw new Error(payload.details||payload.error||"Unable to load logs.");
+      const logs=Array.isArray(payload.log)?payload.log:[];
+      const catalogue=await getTradeCatalogue();
+      const totals=new Map(); let money=0, recognized=0;
+      const rows=[];
+      for(const entry of logs){
+        const d=entry.data||{}, details=entry.details||{};
+        const description=String(details.title||details.description||entry.title||"Supply pack log");
+        const lines=Array.isArray(d.items)?d.items:[];
+        let found=false;
+        for(const line of lines){
+          const id=Number(line.id??line.item_id), qty=Number(line.qty??line.quantity??line.amount);
+          const item=catalogue.get(String(id));
+          if(!item||!Number.isSafeInteger(qty)||qty<=0)continue;
+          const old=totals.get(id)||{name:item.name,quantity:0};
+          old.quantity+=qty;totals.set(id,old);found=true;
+        }
+        const cashAmount=Number(d.money??d.cash??d.money_gained??0);
+        if(Number.isFinite(cashAmount)&&cashAmount>0){money+=cashAmount;found=true;}
+        if(found)recognized++;
+        rows.push('<details><summary>'+esc(description)+' — '+esc(new Date(Number(entry.timestamp)*1000).toLocaleString())+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(d,null,2))+'</pre></details>');
+      }
+      output.innerHTML='<h3>Results from Torn logs</h3><p>Cash detected: '+cash(money)+'</p>'+
+        [...totals.values()].map(x=>'<p>'+esc(x.name)+' × '+x.quantity+'</p>').join("")+
+        '<p class="small">Raw log entries (expand to verify):</p>'+rows.join("");
+      status.textContent=logs.length+" supply-pack log entries fetched; "+recognized+" contained recognizable rewards. Verify the raw entries before recording. Only the latest 100 entries are shown. No inventory or costs were changed.";
+    }catch(e){status.textContent=e.message||"Could not fetch opening results.";}
+    finally{button.disabled=false;}
   });
   function renderBatches() {
     const totals=batches.reduce((a,b)=>{a.packs+=b.packs;a.spend+=b.totalCost;a.cash+=b.cashRecovered;a.net+=b.netCost;return a;},{packs:0,spend:0,cash:0,net:0});
