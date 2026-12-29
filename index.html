@@ -2937,7 +2937,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const state = isCurrent ? (isSessionPaused ? ' <span class="pill yellow">PAUSED · Resume or End above</span>' : ' <span class="pill green">ACTIVE</span>') : '';
       const action = isCurrent
         ? (isSessionPaused ? '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>' : '<button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>')
-        : '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button>';
+        : '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="delete" data-session-id="'+String(session.id)+'">Delete</button>';
       return '<tr><td>'+new Date(session.startedAt).toLocaleString()+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
@@ -3057,6 +3057,16 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (button.dataset.sessionAction === "end") {
       if (active() !== target) { alert("Only the active session can be ended."); return; }
       $("stopTradingSession").click();
+      return;
+    }
+    if (button.dataset.sessionAction === "delete") {
+      if (!target.endedAt || active() === target) { alert("Only completed sessions can be deleted."); return; }
+      if (!confirm("Delete this previous session from Session History? Your purchase/sale ledger, inventory, and profit records will not be deleted.")) return;
+      const index = sessions.indexOf(target);
+      if (index < 0) return;
+      const removed = sessions.splice(index, 1)[0];
+      if (!save()) { sessions.splice(index, 0, removed); alert("Could not save this change. The session was kept."); return; }
+      render();
       return;
     }
     if (active() && active() !== target) {
