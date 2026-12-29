@@ -223,12 +223,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <p class="small" id="openingLogStatus" aria-live="polite">Start an opening session, open the wallets in Torn, then fetch the results.</p>
 <div id="openingLogResults"></div>
 </div>
-<p class="small">Start before opening packs in Torn. Capture the tracked average cost, then enter the results below.</p>
-<div class="field"><label for="openingSource">Inventory item to open</label><select id="openingSource"><option value="">Select an inventory item</option></select></div>
-<div class="field"><label for="openingCount">Quantity to open</label><input id="openingCount" type="number" min="1" step="1"></div>
-<button class="btn primary" type="button" id="startOpening">Start opening session</button>
-<button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button>
-<p id="openingStatus" class="small" aria-live="polite"></p>
+<p class="small">Press Start, buy and open any mix of supply packs in Torn, then press Fetch. Pack types and purchase costs are identified from Torn logs.</p><button class="btn primary" type="button" id="startOpening">Start</button><button class="btn" type="button" id="cancelOpening" hidden>Cancel session</button><p id="openingStatus" class="small" aria-live="polite"></p>
     <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
@@ -3634,41 +3629,11 @@ document.addEventListener('click',function(event){
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); return true; } catch (_) { return false; } }
 
-  const OPEN_KEY="tornTradingHQ.activeOpening.v1";
-  let opening=null;
-  try { opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null"); } catch (_) {}
-  function openingChoices(){
-    if(opening)return;
-    const select=$("openingSource"), selected=select.value;
-    const entries=Object.values(window.getTradingLedgerInventory?.()||{}).filter(x=>Number(x.quantity)>0 && Number(x.costedQuantity)>0).sort((a,b)=>a.item.localeCompare(b.item));
-    select.innerHTML='<option value="">Select an inventory item</option>'+entries.map(x=>'<option value="'+esc(x.item)+'">'+esc(x.item)+' — '+x.quantity+' owned, '+cash(x.averageCost)+' avg</option>').join("");
-    select.value=selected;
-  }
-  function showOpening(){
-    $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening;
-    $("openingSource").disabled=!!opening; $("openingCount").disabled=!!opening;
-    $("supplyPackCount").readOnly=!!opening; $("supplyPackTotalCost").readOnly=!!opening;
-    if(opening){
-      $("openingSource").innerHTML='<option></option>'; $("openingSource").options[0].textContent=opening.item; $("openingSource").selectedIndex=0;
-      $("openingCount").value=opening.quantity;
-      $("supplyPackCount").value=opening.quantity; $("supplyPackTotalCost").value=opening.cost;
-      $("openingStatus").textContent="Opening session active: "+opening.quantity+" × "+opening.item+" at "+cash(opening.unitCost)+" each. Open them in Torn, then press Fetch opening results from Torn.";
-    } else { openingChoices(); $("openingStatus").textContent="Select an inventory item and quantity to capture its cost before opening."; }
-  }
-  $("openingSource").addEventListener("focus",openingChoices);
-  $("startOpening").addEventListener("click",()=>{
-    const name=$("openingSource").value, quantity=Number($("openingCount").value);
-    const entry=Object.values(window.getTradingLedgerInventory?.()||{}).find(x=>x.item===name);
-    if(!entry||!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(entry.quantity)||quantity>Number(entry.costedQuantity)||!Number.isFinite(Number(entry.averageCost))){$("openingStatus").textContent="Choose a quantity covered by your tracked inventory cost.";return;}
-    const next={id:"opening-"+Date.now(),item:name,itemId:entry.itemId,quantity,unitCost:Number(entry.averageCost),cost:quantity*Number(entry.averageCost),date:new Date().toISOString()};
-    try{localStorage.setItem(OPEN_KEY,JSON.stringify(next));}catch(_){$("openingStatus").textContent="Could not save the session in this browser.";return;}
-    opening=next; showOpening();
-  });
-  $("cancelOpening").addEventListener("click",()=>{
-    if(!confirm("Cancel this opening session? No batch will be recorded."))return;
-    localStorage.removeItem(OPEN_KEY);opening=null;$("supplyPackCount").value="";$("supplyPackTotalCost").value="";showOpening();
-  });
-
+  const OPEN_KEY="tornTradingHQ.activeOpening.v1"; let opening=null;
+  try{opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null");}catch(_){}
+  function showOpening(){ $("startOpening").hidden=!!opening; $("cancelOpening").hidden=!opening; $("openingStatus").textContent=opening?"Session active since "+new Date(opening.date).toLocaleString()+". Buy and open any mix of packs, then press Fetch.":"Press Start before buying or opening supply packs in Torn."; }
+  $("startOpening").addEventListener("click",()=>{if(opening)return;opening={id:"opening-"+Date.now(),date:new Date().toISOString()};try{localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
+  $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);opening=null;showOpening();});
   const OPEN_LOG_IDS=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
   let openingPreview=null;
   $("syncOpeningLogs").addEventListener("click",async()=>{
