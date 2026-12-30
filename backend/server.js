@@ -239,6 +239,7 @@ app.get('/api/sales-history', async (_req, res, next) => {
     const sales = Array.isArray(saved?.sales) ? saved.sales : [];
     const grouped = new Map();
     for (const sale of sales) {
+      if (sale.channel === 'City Store') continue;
       const key = String(sale.itemId);
       const row = grouped.get(key) || { itemId:Number(sale.itemId), salesCount:0, unitsSold:0, gross:0, net:0, lastSaleAt:null };
       row.salesCount++;
@@ -274,11 +275,11 @@ app.post('/api/sales-history', async (req, res, next) => {
           !Number.isFinite(date.getTime()))
         return res.status(400).json({error:'A sale record contains invalid item, quantity, price, date or ID.'});
       const gross = quantity * unitPrice;
-      const marketFee = sale.channel === 'Abroad' ? 0 : gross * 0.05;
-      const anonymousFee = sale.channel !== 'Abroad' && sale.anonymous === true && gross > 1000000 ? gross * 0.10 : 0;
+      const marketFee = ['Abroad','City Store'].includes(sale.channel) ? 0 : gross * 0.05;
+      const anonymousFee = !['Abroad','City Store'].includes(sale.channel) && sale.anonymous === true && gross > 1000000 ? gross * 0.10 : 0;
       byId.set(saleId, {
         saleId, itemId, quantity, unitPrice, date:date.toISOString(),
-        channel:sale.channel === 'Abroad' ? 'Abroad' : 'Market/Bazaar',
+        channel:['Abroad','City Store'].includes(sale.channel) ? sale.channel : 'Market/Bazaar',
         anonymous:sale.anonymous === true,
         netProceeds:gross-marketFee-anonymousFee
       });
