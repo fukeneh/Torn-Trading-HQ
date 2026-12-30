@@ -81,7 +81,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <p class="small">Read-only estimates using fresh Market quotes and recorded cost. Assumes the full quantity sells at the quoted price, with the selected sale fees. Verify demand and prices before selling.</p>
 <p id="hqAdvisorSummary" class="small">Waiting for inventory prices.</p>
 <div class="tablewrap"><table><thead><tr><th>Item</th><th>Units</th><th>Market / unit</th><th>Est. profit</th><th>ROI</th></tr></thead><tbody id="hqAdvisorRows"></tbody></table></div>
-<h3>Largest capital positions</h3><p class="small">Fully costed holdings with fresh quotes, ranked by recorded cost.</p><ul id="hqCapitalRows"></ul>
+<h3>Capital allocation</h3><p class="small">Set aside a cash reserve before considering new purchases. This is a planning estimate, not a buy order.</p><label>Cash reserve ($) <input id="hqReserve" type="number" min="0" step="1" value="0"></label><p id="hqBudget" class="small"></p><h3>Largest capital positions</h3><p class="small">Fully costed holdings with fresh quotes, ranked by recorded cost.</p><ul id="hqCapitalRows"></ul>
 </div>
 <div class="section" id="hqIntelligence">
 <h2>Trader performance · Last 7 days</h2>
@@ -2850,6 +2850,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
 
   // Read-only trader intelligence. Never modifies transactions or inventory.
   // Advisory only: never writes inventory, transactions, or settings.
+  $("hqReserve")?.addEventListener("input",renderHQAdvisor);
   function renderHQAdvisor() {
     const panel=$("hqAdvisor"); if(!panel)return;
     const rows=[]; let excluded=0,knownCapital=0;
@@ -2876,6 +2877,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("hqAdvisorSummary").textContent="Known inventory capital: "+fmt(knownCapital)+" · "+eligible.length+" items at 25%+ estimated ROI or zero recorded cost · "+excluded+" excluded from recommendations (missing cost or fresh price).";
     const target=$("hqAdvisorRows");
     target.innerHTML=eligible.length?eligible.slice(0,10).map(r=>'<tr><td>'+escapeHtml(r.name)+'</td><td>'+r.qty.toLocaleString()+'</td><td>'+fmt(r.price)+'</td><td>'+fmt(r.profit)+'</td><td>'+(r.roi===null?"Zero cost":pct(r.roi))+'</td></tr>').join(""):'<tr><td colspan="5">No qualifying fresh quotes. Refresh inventory prices first.</td></tr>';
+    const wallet=window.tornDashboardCash;
+    const reserve=Math.max(0,Number($("hqReserve")?.value)||0);
+    $("hqBudget").textContent=wallet==null?"Wallet balance unavailable.":("Wallet: "+fmt(wallet)+" · Reserve: "+fmt(reserve)+" · Available for consideration: "+fmt(Math.max(0,Number(wallet)-reserve))+". No funds are committed.");
     const tied=rows.slice().sort((a,b)=>b.cost-a.cost).slice(0,5);
     $("hqCapitalRows").innerHTML=tied.length?tied.map(r=>'<li>'+escapeHtml(r.name)+' · '+fmt(r.cost)+' invested</li>').join(""):'<li>No fully costed holdings with fresh market quotes.</li>';
   }
