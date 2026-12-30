@@ -2622,6 +2622,15 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const hasSuggested = Number.isFinite(suggested) && suggested > 0;
       const hasMarket = Number.isFinite(market) && market > 0;
       const estimate = hasSuggested ? suggested : (hasMarket ? market : 0);
+      // Recover only explicitly assumed-zero estimates when real reference prices arrive.
+      // Never reprice verified purchases or genuine zero-cost acquisitions.
+      if (entry.costEstimateSource === "assumed $0" && estimate > 0 && Number(entry.estimatedCostQuantity) > 0 && entry.costedQuantity > 0) {
+        const recover = Math.min(entry.costedQuantity, Number(entry.estimatedCostQuantity));
+        entry.averageCost = ((Number(entry.averageCost)||0)*entry.costedQuantity + recover*estimate)/entry.costedQuantity;
+        entry.costEstimateSource = hasSuggested ? "Torn suggested price" : "player Market";
+        entry.marketCostEstimateAt = new Date().toISOString();
+        saveLedger();
+      }
       if (entry.unknownCostQuantity > 0) {
         const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
         entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * estimate) / (known + missing);
@@ -4585,7 +4594,7 @@ document.addEventListener('click',function(event){
       const events=[],seen=new Set(),costs=new Map(),pools=new Map();
       const valid=v=>v!=null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
       for(const e of buy.log){
-        const d=e.data||{},lines=Array.isArray(d.items)?d.items:[];
+        const d=e.data||{},lines=Array.isArray(d.items)?d.items:(d.item!=null?[{id:d.item,qty:d.quantity??1}]:[]);
         for(const l of lines){
           const id=Number(l.id??l.item_id),q=Number(l.qty??l.quantity??1);
           if(!ids.has(id)||!Number.isSafeInteger(q)||q<1)continue;
@@ -4671,7 +4680,7 @@ document.addEventListener('click',function(event){
       return acc;
     },[]);
     const currentPacks=dailyParts.reduce((n,b)=>n+(Number(b.packs)||0),0)+(previewActive?(Number(openingPreview.opened)||0):0);
-    const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
+    const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","unverified","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
     const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
     const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
