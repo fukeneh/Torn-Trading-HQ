@@ -4988,7 +4988,21 @@ document.addEventListener('click',function(event){
     }catch(e){const el=$("supplyImportStatus");if(el)el.textContent="Historical reconciliation unavailable: "+e.message+". Original history preserved.";}
     finally{reconciliationBusy=false;}
   }
+  let supplyPackCatalogue=null, supplyPackCatalogueRequested=false;
+  function supplyPackImageId(t){
+    const id=Number(t.itemId);
+    if(Number.isSafeInteger(id)&&id>0)return id;
+    const normalize=v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ");
+    const name=normalize(t.item);
+    if(!name||!supplyPackCatalogue)return 0;
+    for(const item of supplyPackCatalogue.values())if(normalize(item.name)===name)return Number(item.id)||0;
+    return 0;
+  }
   function renderBatches() {
+    if(!supplyPackCatalogueRequested){
+      supplyPackCatalogueRequested=true;
+      getTradeCatalogue().then(c=>{supplyPackCatalogue=c;renderBatches();}).catch(()=>{supplyPackCatalogueRequested=false;});
+    }
     const batches=reconciledSupplyBatches || originalSupplyBatches;
 
     const todayUTC=new Date().toISOString().slice(0,10);
@@ -5119,11 +5133,19 @@ document.addEventListener('click',function(event){
     }
     for(const t of typeTotals){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
     $("supplyPackTypeRows").innerHTML=typeTotals.map(t=>{
-      const packId=Number(t.itemId)||Number((batches.flatMap(b=>b.packTypes||[]).find(p=>String(p.item||p.name||"").toLocaleLowerCase().replace(/\\s+/g," ").trim()===t.normalizedName)||{}).itemId)||0;
-      const fallback=packId?"https://api.lazerpent.com/item/"+packId+".png":"";
-      const image=packId?'<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+packId+'" target="_blank" rel="noopener noreferrer" title="Open pack in Torn Market"><img src="https://www.torn.com/images/items/'+packId+'/large.png" alt="'+esc(t.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=&quot;'+fallback+'&quot;}else{this.style.display=none}"></a>':'';
+      const packId=supplyPackImageId(t);
+      const image=packId?'<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+packId+'" target="_blank" rel="noopener noreferrer" title="Open pack in Torn Market" style="display:inline-flex;vertical-align:middle;margin-right:8px"><img data-supply-pack-id="'+packId+'" src="https://www.torn.com/images/items/'+packId+'/large.png" alt="'+esc(t.item)+'" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;border-radius:6px"></a>':'';
       return '<tr><td>'+image+esc(t.item)+'</td><td>'+t.packs+'</td><td>'+t.purchased+'</td><td>'+t.found+'</td><td>'+cash(t.spend)+'</td><td>'+cash(t.packs?t.spend/t.packs:0)+'</td><td>'+cash(t.cash)+'</td><td>'+cash(t.net)+'</td><td>'+cash(t.rewardValue)+'</td><td class="'+(t.profit>=0?"green":"red")+'">'+cash(t.profit)+'</td><td>'+(t.roi===null?"—":t.roi.toFixed(1)+"%")+'</td></tr>';
     }).join("");
+    for(const img of $("supplyPackTypeRows").querySelectorAll("img[data-supply-pack-id]")){
+      const id=img.dataset.supplyPackId;
+      const recover=()=>{
+        if(!img.dataset.fallback){img.dataset.fallback="1";img.src="https://api.lazerpent.com/item/"+id+".png";}
+        else{img.style.display="none";}
+      };
+      img.addEventListener("error",recover);
+      if(img.complete&&img.naturalWidth===0)recover();
+    }
     const rewardTotals=new Map();
     for(const batch of periodBatches){for(const item of (batch.items||[])){const id=Number(item.itemId);if(!Number.isSafeInteger(id))continue;const row=rewardTotals.get(id)||{itemId:id,name:item.name||("Item "+id),quantity:0,cost:0,marketValue:0};const qty=Number(item.quantity)||0,unitMarket=Number(item.marketPrice??item.marketValue)||0,allocated=Number(item.allocatedCost)||0;row.quantity+=qty;row.cost+=allocated;row.marketValue+=qty*unitMarket;rewardTotals.set(id,row);}}
     const rewardRows=[...rewardTotals.values()].sort((a,b)=>b.marketValue-a.marketValue).map(x=>{const profit=x.marketValue-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td><a href=\"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(x.itemId)+"\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open item in Torn Market\"><img src=\"https://www.torn.com/images/items/"+x.itemId+"/large.png\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" style=\"width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px\" onerror=\"this.onerror=null;this.src=this.src.replace('https://www.torn.com/images/items/','https://api.lazerpent.com/item/').replace('/large.png','.png')\"></a>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+cash(x.quantity?x.marketValue/x.quantity:0)+"</td><td>"+cash(x.marketValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
