@@ -4237,7 +4237,29 @@ document.addEventListener('click',function(event){
       const purchaseTo=Number.isSafeInteger(Number(opening.autoTo))?Number(opening.autoTo):Math.floor(Date.now()/1000);
       const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
       if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=100)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
-      const costs=new Map();for(const e of (buyPayload.log||[])){const type=Number(e?.details?.id??e?.log),d=e?.data||{};if(![1112,1225,4201].includes(type))continue;const lines=Array.isArray(d.items)?d.items:(type===4201&&d.item!=null?[{id:d.item,qty:d.quantity??d.amount??1}]:[]),each=Number(d.cost_each),total=Number(d.cost_total);for(let i=0;i<lines.length;i++){const x=lines[i],id=Number(x.id),qty=Number(x.qty??1);if(!groups.has(id)||!Number.isSafeInteger(qty)||qty<1)continue;const hasAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;const price=hasAmount(d.cost_each)?each:(lines.length===1&&hasAmount(d.cost_total)?total/qty:NaN),v=costs.get(id)||{qty:0,spend:0,bad:0};v.qty+=qty;if(Number.isFinite(price)&&price>=0)v.spend+=qty*price;else v.bad+=qty;costs.set(id,v);}}
+      const costs=new Map();
+      for(const e of (buyPayload.log||[])){
+        const type=Number(e?.details?.id??e?.log??e?.type),d=e?.data&&typeof e.data==="object"?e.data:{};
+        if(![1112,1225,4201].includes(type))continue;
+        // Torn log payloads vary by purchase source/version. Normalize the
+        // common item, quantity and price field names before matching pack IDs.
+        const rawLines=Array.isArray(d.items)?d.items:(Array.isArray(e?.items)?e.items:null);
+        const single=d.item&&typeof d.item==="object"?d.item:(e?.item&&typeof e.item==="object"?e.item:null);
+        const itemIdOf=x=>Number(x?.id??x?.item_id??x?.itemId??x?.item??x?.details?.id);
+        const qtyOf=x=>Number(x?.qty??x?.quantity??x?.amount??x?.count??1);
+        const lines=rawLines||(single?[single]:d.item!=null?[{id:d.item,qty:d.quantity??d.amount??d.count??1}]:e?.item_id!=null?[{id:e.item_id,qty:e.quantity??e.amount??1}]:[]);
+        const hasAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
+        for(const x of lines){
+          const id=itemIdOf(x),qty=qtyOf(x);
+          if(!groups.has(id)||!Number.isSafeInteger(qty)||qty<1)continue;
+          const unit=[d.cost_each,d.price_each,d.unit_price,d.price,x?.cost_each,x?.price_each,x?.unit_price,x?.price].find(hasAmount);
+          const total=[d.cost_total,d.total_cost,d.total,d.amount,x?.cost_total,x?.total_cost,x?.total].find(hasAmount);
+          const price=unit!==undefined?Number(unit):(lines.length===1&&total!==undefined?Number(total)/qty:NaN);
+          const v=costs.get(id)||{qty:0,spend:0,bad:0};v.qty+=qty;
+          if(Number.isFinite(price)&&price>=0)v.spend+=qty*price;else v.bad+=qty;
+          costs.set(id,v);
+        }
+      }
       // Purchases are consumed only once across chronological automatic batches.
       // Subtract quantities and costs already allocated to earlier saved batches.
       for(const priorBatch of batches)for(const priorPack of (priorBatch.packTypes||[])){const id=Number(priorPack.itemId);if(!groups.has(id))continue;const c=costs.get(id);if(!c)continue;c.qty=Math.max(0,c.qty-(Number(priorPack.purchased)||0));c.spend=Math.max(0,c.spend-(Number(priorPack.spend)||0));}
