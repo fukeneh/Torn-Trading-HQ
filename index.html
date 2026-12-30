@@ -274,7 +274,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 <section id="supply-packs" class="tab">
   <div class="section">
     <h2>Automatic daily pack activity</h2>
-    <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. The current UTC day is checked every 5 minutes while the app is visible. You can also press Sync day or select a past day. The app catches up when visible again. Existing session history is preserved.</p>
+    <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. The current UTC day is checked every 30 seconds on this tab and every 2.5 minutes elsewhere while the app is visible. You can also press Sync day or select a past day. Existing session history is preserved.</p>
     <label for="autoPackDay">Torn day (UTC)</label>
     <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
     <p id="autoPackTotals" class="small"></p>
@@ -4703,29 +4703,41 @@ document.addEventListener('click',function(event){
     state={...state,catalogue};
    }catch(_){}
    await scan(d);
-   if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Automatic checks every 5 minutes while visible.";
+   if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Checks every 30 seconds on this tab, every 2.5 minutes elsewhere while visible.";
   }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
   finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();}
  }
  $("autoPackDay").value=selected;$("autoPackDay").max=day();
  $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;render();refresh();});
  $("syncPackDay").addEventListener("click",()=>{if(selected===day())$("autoPackDay").max=day();refresh();});
- // Refresh today's ledger while the app is open. Historical selections remain unchanged.
- const dailyTimer=setInterval(()=>{
-   if(document.hidden||busy)return;
-   const today=day();
-   $("autoPackDay").max=today;
-   if(selected!==today && selected===lastToday){selected=today;$("autoPackDay").value=today;render();}
-   lastToday=today;
-   if(selected===today)refresh();
- },300000);
- let lastToday=day();
+ // Poll while the app is visible: 30s on the supply tab, 150s elsewhere.
+ let timer=null,lastToday=day();
+ function onSupply(){return $("supply-packs").classList.contains("active");}
+ function schedule(){
+   clearTimeout(timer);
+   if(document.hidden)return;
+   timer=setTimeout(async()=>{
+     if(document.hidden)return;
+     const today=day();$("autoPackDay").max=today;
+     if(selected===lastToday){selected=today;$("autoPackDay").value=today;}
+     lastToday=today;
+     if(!busy){
+       if(selected===today)await refresh();
+       else {try{await scan(today);}catch(e){$("autoPackStatus").textContent="Today's background sync incomplete: "+e.message;}}
+     }
+     schedule();
+   },onSupply()?30000:150000);
+ }
+ document.querySelectorAll("nav button[data-tab]").forEach(btn=>btn.addEventListener("click",schedule));
  document.addEventListener("visibilitychange",()=>{
-   if(document.hidden||busy)return;
+   clearTimeout(timer);if(document.hidden)return;
    const today=day();$("autoPackDay").max=today;
    if(selected===lastToday){selected=today;$("autoPackDay").value=today;}
-   lastToday=today;if(selected===today){render();refresh();}
+   lastToday=today;
+   if(!busy){if(selected===today){render();refresh();}else scan(today).catch(()=>{});}
+   schedule();
  });
+ schedule();
  render();refresh();
 })();
 </script>
