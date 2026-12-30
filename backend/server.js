@@ -95,6 +95,9 @@ app.get('/api/market/:itemId', async (req, res, next) => {
     const key = `market:${itemId}`;
     const cacheKey = `price_cache:${key}`;
     const ttl = 5 * 60_000;
+    const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'market');
+    if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
+      return res.json({ ...central.payload, cached: true, central: true });
     let cached = cache.get(key);
     if (!cached) {
       const saved = await readState(cacheKey);
@@ -108,6 +111,9 @@ app.get('/api/market/:itemId', async (req, res, next) => {
     try {
       const data = await tornGet(`market/${itemId}/itemmarket`);
       const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+      const market = data.itemmarket ?? data.market?.itemmarket ?? data;
+      const marketPrice = lowestListingPrice(market.listings);
+      await saveCurrentPrice(Number(itemId),'market',marketPrice,result,marketPrice ? 5*60_000 : 30_000);
       const entry = { at: Date.now(), data: result };
       cache.set(key, entry);
       await saveState(cacheKey, entry);
@@ -204,6 +210,9 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
     const key = `bazaar:${itemId}`;
     const cacheKey = `price_cache:${key}`;
     const ttl = 60_000;
+    const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'bazaar');
+    if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
+      return res.json({ ...central.payload, cached: true, central: true });
     let cached = cache.get(key);
     if (!cached) {
       const saved = await readState(cacheKey);
@@ -226,6 +235,8 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
         throw error;
       }
       const result = { listings: data.listings, dataTime: data.dataTime ?? null, cached: false, fetchedAt: new Date().toISOString() };
+      const bazaarPrice = lowestListingPrice(data.listings);
+      await saveCurrentPrice(Number(itemId),'bazaar',bazaarPrice,result,bazaarPrice ? 60_000 : 30_000);
       const entry = { at: Date.now(), data: result };
       cache.set(key, entry);
       await saveState(cacheKey, entry);
