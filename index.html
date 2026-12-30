@@ -2504,7 +2504,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       return [...merged.values()];
     };
     try {
-      await loadInventoryCatalogue();
+      // Fetch the catalogue alongside the saved snapshot, rather than blocking it.
+      const catalogueReady = loadInventoryCatalogue();
       // Render the last durable database snapshot immediately; fresh Torn data
       // replaces one category at a time as each request completes.
       try {
@@ -2524,6 +2525,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         console.warn("Could not load saved inventory snapshot; fetching directly from Torn.", snapshotError);
       }
 
+      await catalogueReady;
       const failed = [];
       window.inventoryRefreshDiagnostic = {state:"refreshing", failed, category:"", completed:0, total:categories.length};
       let lastFetchedAt = null;
@@ -3619,7 +3621,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   setTimeout(() => { if (!document.hidden) void loadPerformancePeriod(); }, 45000);
   try { loadLedger(); } catch (error) { const el=$("activityDiagnostics"); if(el) el.textContent="Ledger startup error: "+error.message; console.error(error); }
   // Never delete existing transactions during startup.
-  try { syncTypeFields(); render(); setTimeout(() => { try { refreshTornInventory(); } catch (error) { console.error("Inventory startup refresh failed", error); } }, 1200); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
+  try { syncTypeFields(); render(); setTimeout(() => { try { refreshTornInventory(); } catch (error) { console.error("Inventory startup refresh failed", error); } }, 0); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
   window.renderInventoryLedger = render;
   $("refreshDashboard").addEventListener("click", async function () {
     this.disabled = true; this.textContent = "Refreshing…";
@@ -5332,8 +5334,8 @@ document.addEventListener('click',function(event){
     finally{trade._loading=false;renderPlayerTrades();}
   });
   renderBatches();
-  void reconcileSupplyReports();
-  void refreshSupplyPurchaseInventory();
+  // Let the saved inventory snapshot load before secondary report imports.
+  setTimeout(() => { void reconcileSupplyReports(); void refreshSupplyPurchaseInventory(); }, 10000);
   showOpening();
 })();
 </script>
