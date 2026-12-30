@@ -71,6 +71,13 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div id="hqRankRows" class="small" aria-live="polite">Open Market Opportunities to scan.</div>
 <button class="btn" type="button" data-hq-tab="market-opportunities">Open market scan</button>
 </div>
+<div class="section" id="hqAdvisor">
+<h2>Inventory sell advisor</h2>
+<p class="small">Read-only estimates using fresh Market quotes and recorded cost. Assumes the full quantity sells at the quoted price, with the selected sale fees. Verify demand and prices before selling.</p>
+<p id="hqAdvisorSummary" class="small">Waiting for inventory prices.</p>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Units</th><th>Market / unit</th><th>Est. profit</th><th>ROI</th></tr></thead><tbody id="hqAdvisorRows"></tbody></table></div>
+<h3>Largest capital positions</h3><p class="small">Fully costed holdings with fresh quotes, ranked by recorded cost.</p><ul id="hqCapitalRows"></ul>
+</div>
 <div class="section" id="hqIntelligence">
 <h2>Trader performance · Last 7 days</h2>
 <p class="small">Rolling seven-day known-cost sales. Found-item profit and unknown-cost sales are excluded.</p>
@@ -2816,7 +2823,39 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
 
   // Read-only trader intelligence. Never modifies transactions or inventory.
+  // Advisory only: never writes inventory, transactions, or settings.
+  function renderHQAdvisor() {
+    const panel=$("hqAdvisor"); if(!panel)return;
+    const rows=[]; let excluded=0,knownCapital=0;
+    const now=Date.now();
+    for(const e of Object.values(ledger.inventory||{})){
+      const q=Number(e.quantity), cq=Number(e.costedQuantity??q), avg=Number(e.averageCost);
+      if(!(q>0))continue;
+      const item=resolveLedgerCatalogueItem(e.item,e.itemId);
+      const id=Number(item?.id||e.itemId);
+      const live=id?inventoryLivePrices.get(String(id)):null;
+      if(!Number.isFinite(cq)||cq<0||cq>q||!Number.isFinite(avg)||avg<0){excluded++;continue;}
+      knownCapital+=cq*avg;
+      // Unknown cost, stale quotes and incomplete stock are not actionable recommendations.
+      if(cq!==q||!live||live.marketStale||!(Number(live.marketPrice)>0)||
+         !(Number(live.marketExpiresAt)>now)){excluded++;continue;}
+      const price=Number(live.marketPrice), gross=price*q;
+      const feeRate=includeAnonymousFee&&gross>1000000?0.15:0.05;
+      const cost=cq*avg, net=gross*(1-feeRate), profit=net-cost;
+      const roi=cost>0?profit/cost*100:null;
+      rows.push({name:e.item,qty:q,price,cost,profit,roi,id,feeRate});
+    }
+    rows.sort((a,b)=>b.profit-a.profit);
+    const eligible=rows.filter(r=>r.profit>0&&(r.roi===null||r.roi>=25));
+    $("hqAdvisorSummary").textContent="Known inventory capital: "+fmt(knownCapital)+" · "+eligible.length+" items at 25%+ estimated ROI or zero recorded cost · "+excluded+" excluded from recommendations (missing cost or fresh price).";
+    const target=$("hqAdvisorRows");
+    target.innerHTML=eligible.length?eligible.slice(0,10).map(r=>'<tr><td>'+escapeHtml(r.name)+'</td><td>'+r.qty.toLocaleString()+'</td><td>'+fmt(r.price)+'</td><td>'+fmt(r.profit)+'</td><td>'+(r.roi===null?"Zero cost":pct(r.roi))+'</td></tr>').join(""):'<tr><td colspan="5">No qualifying fresh quotes. Refresh inventory prices first.</td></tr>';
+    const tied=rows.slice().sort((a,b)=>b.cost-a.cost).slice(0,5);
+    $("hqCapitalRows").innerHTML=tied.length?tied.map(r=>'<li>'+escapeHtml(r.name)+' · '+fmt(r.cost)+' invested</li>').join(""):'<li>No fully costed holdings with fresh market quotes.</li>';
+  }
+
   function renderHQIntelligence() {
+    renderHQAdvisor();
     const panel=$("hqIntelligence"); if(!panel)return;
     const now=Date.now(), week=now-7*86400000;
     const items=new Map(); let cost=0,profit=0,units=0,unknown=0;
