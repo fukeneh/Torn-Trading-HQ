@@ -123,7 +123,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 </div>
 
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
+<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn</div><div class="small" id="cashCountdown"></div><button class="btn" type="button" id="refreshCashNow">Refresh cash</button></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
 <div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
@@ -277,7 +277,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
     <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. The current UTC day is checked every 30 seconds on this tab and every 2.5 minutes elsewhere while the app is visible. You can also press Sync day or select a past day. Existing session history is preserved.</p>
     <label for="autoPackDay">Torn day (UTC)</label>
     <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
-    <p id="autoPackTotals" class="small"></p>
+    <p id="autoPackCountdown" class="small"></p><p id="autoPackTotals" class="small"></p>
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
     <p class="small">Only confirmed pack activity is shown. Unknown purchase costs are not treated as zero. Historical session reports remain below.</p>
@@ -3575,7 +3575,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
   window.refreshTornCash = refreshTornCash;
   void refreshTornCash();
-  (function scheduleCash(){setTimeout(async()=>{try{await refreshTornCash();}finally{scheduleCash();}},window.hqMetrics.cashSeconds*1000);})();
+  let cashTimer=null,cashDue=0;
+  function scheduleCash(){clearTimeout(cashTimer);const delay=window.hqMetrics.cashSeconds*1000;cashDue=Date.now()+delay;cashTimer=setTimeout(async()=>{try{await refreshTornCash();}finally{scheduleCash();}},delay);}
+  const cashButton=$("refreshCashNow");
+  if(cashButton)cashButton.addEventListener("click",async()=>{cashButton.disabled=true;try{await refreshTornCash();}finally{cashButton.disabled=false;scheduleCash();}});
+  setInterval(()=>{const el=$("cashCountdown");if(el)el.textContent=cashBusy?"Refreshing cash…":"Next cash refresh in "+Math.max(0,Math.ceil((cashDue-Date.now())/1000))+"s";},1000);
+  scheduleCash();
 
   const transactionsFor = session => {
     const all = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
@@ -4721,11 +4726,12 @@ document.addEventListener('click',function(event){
  $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;render();refresh();});
  $("syncPackDay").addEventListener("click",()=>{if(selected===day())$("autoPackDay").max=day();refresh();});
  // Poll while the app is visible: 30s on the supply tab, 150s elsewhere.
- let timer=null,lastToday=day();
+ let timer=null,lastToday=day(),nextDue=0;
  function onSupply(){return $("supply-packs").classList.contains("active");}
  function schedule(){
    clearTimeout(timer);
-   if(document.hidden)return;
+   if(document.hidden){nextDue=0;return;}
+   nextDue=Date.now()+(onSupply()?30000:150000);
    timer=setTimeout(async()=>{
      if(document.hidden)return;
      const today=day();$("autoPackDay").max=today;
@@ -4748,6 +4754,8 @@ document.addEventListener('click',function(event){
    schedule();
  });
  schedule();
+ setInterval(()=>{const el=$("autoPackCountdown");if(el){const n=Math.max(0,Math.ceil((nextDue-Date.now())/1000));el.textContent=busy?"Pack sync in progress…":document.hidden?"Automatic sync paused while app is hidden.":"Next automatic pack sync in "+n+"s";}},1000);
+ $("syncPackDay").addEventListener("click",schedule);
  render();refresh();
 })();
 </script>
