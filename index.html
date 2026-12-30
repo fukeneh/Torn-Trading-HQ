@@ -339,7 +339,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="supply-packs" class="tab">
   <div class="section">
-    <div class="row"><h2>Supply Pack Report</h2><select id="supplyReportDay" aria-label="Supply report day"><option value="today">Last 24 hours</option><option value="2026-12-29">December 29, 2026 (UTC)</option></select><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
+    <div class="row"><h2>Supply Pack Report</h2><select id="supplyReportDay" aria-label="Supply report day"><option value="today">Last 24 hours</option><option value="2026-12-29">December 29, 2026 (UTC)</option></select><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button><button class="btn" type="button" id="supplySummaryButton">View saved data summary</button></div><div class="card" id="supplySummaryPanel" hidden><div class="row"><strong>Saved Supply Pack Data Summary</strong><button class="btn" type="button" id="closeSupplySummary">Close</button></div><p class="small" id="supplySummaryStatus" aria-live="polite">Read-only inspection of locally saved Supply Pack records.</p><pre id="supplySummaryReport" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre></div>
     <p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
@@ -4344,63 +4344,87 @@ document.addEventListener('click',function(event){
   let playerTrades = [];
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
   function runSupplyDiagnostics() {
-    const lines=["Supply Pack diagnostics",new Date().toISOString()];
-    let missingDates=0,missingPackTypes=0,missingPackIds=0,missingRewards=0,missingRewardIds=0,missingRewardPrices=0,invalidRewardQuantities=0;
-    const allBatches=Array.isArray(batches)?batches:[];
-    for(const batch of allBatches) {
-      if(!Number.isFinite(new Date(batch.date||batch.startedAt||0).getTime())) missingDates++;
-      const types=Array.isArray(batch.packTypes)?batch.packTypes:[];
-      if(!types.length) missingPackTypes++;
-      for(const type of types) if(!(Number(type.itemId)>0)) missingPackIds++;
+    const lines=["SUPPLY PACK SAVED DATA SUMMARY",new Date().toISOString(),"READ-ONLY: this report does not change localStorage, inventory, opening records, or reporting periods.",""];
+    let raw=null,parsed=null,parseError="";
+    try{raw=localStorage.getItem(BATCH_KEY);parsed=raw===null?[]:JSON.parse(raw);if(!Array.isArray(parsed))throw new Error("Saved value is not an array");}
+    catch(error){parseError=error.message;parsed=[];}
+    const saved=Array.isArray(parsed)?parsed:[];
+    const allBatches=saved;
+    const types=new Map();
+    let totalPacks=0,totalRewards=0,rewardTypes=new Set(),missingDates=0,missingPackTypes=0,missingPackIds=0,missingRewards=0,missingRewardIds=0,missingRewardPrices=0,invalidRewardQuantities=0,unverified=0;
+    for(const batch of allBatches){
+      if(!Number.isFinite(new Date(batch.date||batch.startedAt||0).getTime()))missingDates++;
+      const packRows=Array.isArray(batch.packTypes)?batch.packTypes:[];
+      if(!packRows.length)missingPackTypes++;
+      if(Number(batch.reconciliationUnverified)>0)unverified+=Number(batch.reconciliationUnverified)||0;
+      for(const p of packRows){
+        const name=String(p.item||("Pack ID "+(p.itemId||"unknown")));
+        const row=types.get(name)||{packs:0,purchased:0,found:0,unverified:0};
+        row.packs+=Number(p.packs)||0;row.purchased+=Number(p.purchased)||0;row.found+=Number(p.found)||0;row.unverified+=Number(p.unverified)||0;
+        types.set(name,row);totalPacks+=Number(p.packs)||0;
+        if(!(Number(p.itemId)>0))missingPackIds++;
+      }
       const rewards=Array.isArray(batch.items)?batch.items:[];
-      if(!rewards.length) missingRewards++;
-      for(const reward of rewards) {
-        if(!(Number(reward.itemId)>0)) missingRewardIds++;
-        if(!(Number(reward.marketPrice??reward.marketValue)>0)) missingRewardPrices++;
-        if(!(Number(reward.quantity)>0)) invalidRewardQuantities++;
+      if(!rewards.length)missingRewards++;
+      for(const reward of rewards){
+        totalRewards+=Math.max(0,Number(reward.quantity)||0);
+        rewardTypes.add(String(reward.name||("Item ID "+(reward.itemId||"unknown"))));
+        if(!(Number(reward.itemId)>0))missingRewardIds++;
+        if(!(Number(reward.marketPrice??reward.marketValue)>0))missingRewardPrices++;
+        if(!(Number(reward.quantity)>0))invalidRewardQuantities++;
       }
     }
-    lines.push("Saved opening batches: "+allBatches.length);
-    lines.push("Batches missing a valid date: "+missingDates);
-    lines.push("Batches missing pack-type breakdown: "+missingPackTypes);
-    lines.push("Pack-type records missing item IDs (pack images/links may be unavailable): "+missingPackIds);
-    lines.push("Batches with no recorded rewards: "+missingRewards);
+    lines.push("LOCAL STORAGE");
+    lines.push("Supply Pack storage key: "+BATCH_KEY);
+    lines.push("Key present: "+(raw!==null?"YES":"NO"));
+    lines.push("Stored data size: "+(raw===null?0:new Blob([raw]).size)+" bytes");
+    lines.push("JSON status: "+(parseError?"ERROR — "+parseError:"valid"));
+    lines.push("");
+    lines.push("SAVED RECORD TOTALS");
+    lines.push("Opening batches saved: "+allBatches.length);
+    lines.push("Packs opened recorded: "+totalPacks);
+    lines.push("Reward quantity recorded: "+totalRewards);
+    lines.push("Distinct reward types: "+rewardTypes.size);
+    lines.push("Batches with unverified purchase costs: "+unverified);
+    lines.push("");
+    lines.push("PACK TYPES");
+    if(types.size)for(const [name,row] of types)lines.push(name+": "+row.packs+" opened ("+row.purchased+" purchased, "+row.found+" found, "+row.unverified+" unverified)");
+    else lines.push("No pack-type records found.");
+    lines.push("");
+    lines.push("DATA QUALITY CHECKS");
+    lines.push("Batches missing valid dates: "+missingDates);
+    lines.push("Batches missing pack-type breakdowns: "+missingPackTypes);
+    lines.push("Pack-type records missing item IDs: "+missingPackIds);
+    lines.push("Batches with no reward records: "+missingRewards);
     lines.push("Reward records missing item IDs: "+missingRewardIds);
-    lines.push("Reward records missing saved Market prices: "+missingRewardPrices);
-    lines.push("Reward records with missing/invalid quantities: "+invalidRewardQuantities);
-    const importStatus=$("supplyImportStatus")?.textContent||"not available";
-    const purchaseStatus=$("supplyPurchaseStatus")?.textContent||"not available";
-    const openingStatus=$("openingLogStatus")?.textContent||"not available";
-    lines.push("Historical log import: "+importStatus);
-    lines.push("Pack purchase history: "+purchaseStatus);
-    lines.push("Opening log tracker: "+openingStatus);
-    try {
-      const snapshot=window.getSupplyInventorySnapshot?.();
-      if(snapshot?.costs) {
-        const entries=Object.values(snapshot.costs);
-        const incomplete=entries.filter(x=>Number(x.costedQuantity)<Number(x.quantity));
-        const estimated=entries.filter(x=>Number(x.estimatedCostQuantity)>0);
-        lines.push("Inventory snapshot: available");
-        lines.push("Inventory cost entries: "+entries.length+"; incomplete: "+incomplete.length+"; estimated: "+estimated.length);
-        for(const item of incomplete.slice(0,20)) lines.push("Missing inventory cost: "+item.item+"; stock="+item.quantity+"; costed="+item.costedQuantity);
-      } else lines.push("Inventory snapshot: not available yet");
-    } catch(error) { lines.push("Inventory snapshot check error: "+error.message); }
-    const issues=missingDates+missingPackTypes+missingPackIds+missingRewards+missingRewardIds+missingRewardPrices+invalidRewardQuantities;
-    lines.splice(2,0,"Data issues detected: "+issues);
+    lines.push("Reward records missing saved market prices: "+missingRewardPrices);
+    lines.push("Reward records with invalid quantities: "+invalidRewardQuantities);
+    lines.push("");
+    lines.push("LATEST SAVED BATCHES");
+    const recent=allBatches.slice().sort((a,b)=>Date.parse(b.date||b.startedAt||0)-Date.parse(a.date||a.startedAt||0)).slice(0,12);
+    if(recent.length)for(const batch of recent){
+      const date=batch.date||batch.startedAt||"date unavailable";
+      const count=(batch.packTypes||[]).reduce((n,p)=>n+(Number(p.packs)||0),0)||Number(batch.packs)||0;
+      const rewards=(batch.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0),0);
+      lines.push(date+" · "+count+" packs · "+rewards+" reward items · "+String(batch.openingId||batch.id||"no batch ID"));
+    }else lines.push("No saved opening batches.");
+    lines.push("");
+    lines.push("CURRENT APP STATUS");
+    lines.push("Historical log import: "+($("supplyImportStatus")?.textContent||"not available"));
+    lines.push("Pack purchase history: "+($("supplyPurchaseStatus")?.textContent||"not available"));
+    lines.push("Opening log tracker: "+($("openingLogStatus")?.textContent||"not available"));
     return lines.join("\\n");
   }
-  $("runSupplyDiagnostics")?.addEventListener("click",()=>{
-    const status=$("supplyDiagnosticsStatus"),report=$("supplyDiagnosticsReport"),button=$("runSupplyDiagnostics");
-    if(button)button.disabled=true;
-    if(status)status.textContent="Checking saved supply-pack records…";
-    try {
-      const output=runSupplyDiagnostics();
-      if(report)report.textContent=output;
-      if(status)status.textContent="Checks complete. Read-only; no records were changed.";
-    } catch(error) {
-      if(status)status.textContent="Diagnostics could not complete: "+error.message;
-    } finally { if(button)button.disabled=false; }
-  });
+  function showSupplySummary(){
+    const panel=$("supplySummaryPanel"),status=$("supplySummaryStatus"),report=$("supplySummaryReport");
+    if(panel)panel.hidden=false;
+    if(status)status.textContent="Reading saved Supply Pack records without changing them…";
+    try{if(report)report.textContent=runSupplyDiagnostics();if(status)status.textContent="Summary complete. Read-only; no records were changed.";}
+    catch(error){if(status)status.textContent="Could not read saved records: "+error.message;}
+  }
+  $("runSupplyDiagnostics")?.addEventListener("click",showSupplySummary);
+  $("supplySummaryButton")?.addEventListener("click",showSupplySummary);
+  $("closeSupplySummary")?.addEventListener("click",()=>{const panel=$("supplySummaryPanel");if(panel)panel.hidden=true;});
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
