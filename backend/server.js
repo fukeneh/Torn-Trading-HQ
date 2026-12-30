@@ -35,22 +35,27 @@ app.get('/api/cash', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+let connectionResult = null;
+let connectionPending = null;
 app.get('/api/connection-test', async (_req, res, next) => {
   try {
-    const data = await tornGet('user/basic');
-    const profile = data.profile || {};
-
-    res.json({
-      connected: true,
-      player: {
-        id: profile.id ?? null,
-        name: profile.name ?? null
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
+    if (connectionResult && Date.now() - connectionResult.at < 5 * 60_000)
+      return res.json(connectionResult.data);
+    if (!connectionPending) {
+      connectionPending = (async () => {
+        try {
+          const data = await tornGet('user/basic');
+          const profile = data.profile || {};
+          const result = {connected:true, player:{id:profile.id ?? null, name:profile.name ?? null}};
+          connectionResult = {at:Date.now(), data:result};
+          return result;
+        } finally { connectionPending = null; }
+      })();
+    }
+    res.json(await connectionPending);
+  } catch (error) { next(error); }
 });
+
 async function tornGet(path) {
   if (!TORN_API_KEY) {
     const error = new Error('Torn API key has not been configured on the backend.');
