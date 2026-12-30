@@ -2700,6 +2700,24 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
   // Read-only bridge for the separate Supply Packs script.
   window.getSupplyInventorySnapshot = function () {
     if (!liveInventoryQuantities) return null;
+    // Reconcile before diagnostics/supply reporting, including older saved ledger entries.
+    applyLiveQuantitiesToLedger();
+    let correctedNonResellable = false;
+    for (const [key, entry] of Object.entries(ledger.inventory || {})) {
+      if (!isNonResellableInventoryItem(entry.item || key)) continue;
+      if (Number(entry.averageCost) !== 0 ||
+          Number(entry.estimatedCostQuantity) !== 0 ||
+          Number(entry.unknownCostQuantity) !== 0 ||
+          entry.costEstimateSource !== "genuine $0 · non-resellable") {
+        entry.averageCost = 0;
+        entry.estimatedCostQuantity = 0;
+        entry.unknownCostQuantity = 0;
+        entry.costEstimateSource = "genuine $0 · non-resellable";
+        entry.marketCostEstimateAt = null;
+        correctedNonResellable = true;
+      }
+    }
+    if (correctedNonResellable) saveLedger();
     const costs = {};
     for (const entry of Object.values(ledger.inventory || {})) {
       const id = Number(entry.itemId);
