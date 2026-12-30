@@ -4219,10 +4219,13 @@ document.addEventListener('click',function(event){
       let state=readAuto();
       const now=Math.floor(Date.now()/1000);
       const historyStart=Date.parse("2026-12-29T00:00:00Z")/1000;
-      if(!state){state={next:historyStart,historyStart};saveAuto(state);}
-      else if(state.historyStart!==historyStart){
-        // Replay from the requested boundary, retaining all saved batches.
-        state={...state,next:historyStart,historyStart};delete state.pending;saveAuto(state);
+      // Versioned cursor migration: older clients may have advanced the local
+      // cursor before the central log bank was populated. Replay the supported
+      // history window once; already-saved batch IDs are skipped below, so no
+      // batch or ledger transaction is duplicated or deleted.
+      if(!state || state.schemaVersion!==2 || state.historyStart!==historyStart){
+        state={schemaVersion:2,next:historyStart,historyStart};
+        saveAuto(state);
       }
       // Skip already recorded automatic windows, and never overlap the next one.
       const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
@@ -4278,8 +4281,9 @@ document.addEventListener('click',function(event){
     }catch(e){status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
     finally{autoBusy=false;const el=$("supplyImportStatus");if(el&&status)el.textContent=status.textContent;}
   }
-  setTimeout(autoSupply,60000);
-  setInterval(autoSupply,60000);
+  // Run as soon as the page is ready; continue checking every minute.
+  setTimeout(()=>{void autoSupply();},3000);
+  setInterval(()=>{void autoSupply();},60000);
   function renderBatches() {
     const todayUTC=new Date().toISOString().slice(0,10);
     const daySelect=$("supplyReportDay");
