@@ -4119,6 +4119,7 @@ document.addEventListener('click',function(event){
   });
   const OPEN_LOG_IDS=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
   let supplyProcessing=false;
+  let autoFetchedLogs=null;
   async function processSupplyOpening(){
     const button=$("syncOpeningLogs"),status=$("openingLogStatus"),output=$("openingLogResults");
     if(supplyProcessing)return false;
@@ -4126,8 +4127,15 @@ document.addEventListener('click',function(event){
     if(!opening.resumeBatchId&&batches.some(x=>x.openingId===opening.id)){status.textContent="This session was already recorded.";return;}
     supplyProcessing=true;button.disabled=true;output.innerHTML="";status.textContent="Fetching Torn opening logs and reward prices…";
     try{
-      const from=Math.floor(new Date(opening.fetchFrom||opening.date).getTime()/1000),all=[];
-      for(let i=0;i<OPEN_LOG_IDS.length;i+=10){const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+from+(opening.autoTo?"&to="+opening.autoTo:""),"Opening logs");if(Array.isArray(p.log))all.push(...p.log);}
+      const from=Math.floor(new Date(opening.fetchFrom||opening.date).getTime()/1000);
+      let all=[];
+      if(autoFetchedLogs&&autoFetchedLogs.id===opening.id){all=autoFetchedLogs.logs;autoFetchedLogs=null;}
+      else{
+        for(let i=0;i<OPEN_LOG_IDS.length;i+=10){
+          const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+from+(opening.autoTo?"&to="+opening.autoTo:""),"Opening logs");
+          if(Array.isArray(p.log))all.push(...p.log);
+        }
+      }
       let catalogue=new Map();try{catalogue=await getTradeCatalogue();}catch(catalogueError){status.textContent="Torn catalogue is unavailable. Continuing with pack IDs from the opening logs; names will use item IDs until the catalogue returns.";}const groups=new Map(),seen=new Set();
       for(const log of all){const lid=String(log.id??"");if(!lid||seen.has(lid))continue;seen.add(lid);const d=log.data||{},pid=Number(d.item);if(!Number.isSafeInteger(pid)||pid<=0)continue;const pack=catalogue.get(String(pid));let g=groups.get(pid);if(!g){g={itemId:pid,item:pack?.name||("Supply Pack #"+pid),logs:[],items:new Map(),cash:0};groups.set(pid,g);}g.logs.push({id:lid,time:Number(log.timestamp)||from});g.cash+=Number(d.money)||0;const add=(id,q)=>{const itemId=Number(id),qty=Number(q)||1;if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(qty)||qty<=0)return;const item=catalogue.get(String(itemId));const old=g.items.get(itemId)||{itemId,name:item?.name||("Item #"+itemId),quantity:0};old.quantity+=qty;g.items.set(itemId,old);};const addValue=(v,q)=>{if(Array.isArray(v)){for(const x of v)addValue(x);return;}if(v&&typeof v==="object"){if(v.id!=null)add(v.id,v.qty??v.quantity??q);return;}const id=Number(v);if(Number.isSafeInteger(id)&&id>0)add(id,q);};if(Array.isArray(d.items))for(const x of d.items)addValue(x);for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(!m)continue;addValue(d[k],d["qty"+m[1]]??d.quantity??1);}}
       if(!groups.size)throw new Error(opening.resumeBatchId?"No new pack openings found since you continued. Your saved session totals are unchanged.":"No supply-pack opening logs found since Start. Nothing was saved.");
@@ -4213,6 +4221,9 @@ document.addEventListener('click',function(event){
       // Allow Torn logs to settle before reading a closed time window.
       const end=now-60;
       if(end<state.next)return;
+      if(!state.pending&&Array.isArray(state.queue)&&state.queue.length){
+        state.pending=state.queue.shift();saveAuto(state);
+      }
       if(!state.pending){
         const nextSaved=savedWindows.find(w=>w.from>state.next);
         const dayEnd=(Math.floor(state.next/86400)+1)*86400-1;
@@ -4225,16 +4236,27 @@ document.addEventListener('click',function(event){
         if(opening?.id===id){localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();}
         return;
       }
-      let found=false;
+      let found=false,allLogs=[],tooMany=false;
       for(let i=0;i<OPEN_LOG_IDS.length;i+=10){
         const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+w.from+"&to="+w.to,"Automatic opening logs");
         if(!Array.isArray(p.log))throw new Error("Opening log response is incomplete; retrying later.");
-        if(p.log.length>=100)throw new Error("Daily opening log query reached its 100-record limit; automatic tracking paused rather than risk incomplete totals. This day needs smaller-window recovery.");
-        if(p.log.length)found=true;
+        if(p.log.length>=100){tooMany=true;break;}
+        if(p.log.length){found=true;allLogs.push(...p.log);}
+      }
+      if(tooMany){
+        const span=w.to-w.from;
+        if(span<60)throw new Error("A one-minute opening-log window still exceeds the API limit. Automatic import needs a narrower log query.");
+        const mid=Math.floor((w.from+w.to)/2);
+        state.pending={from:w.from,to:mid};
+        state.queue=[{from:mid+1,to:w.to},...(Array.isArray(state.queue)?state.queue:[])];
+        saveAuto(state);
+        status.textContent="Splitting a busy history window into smaller pieces to safely import every pack opening…";
+        return;
       }
       if(!found){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Checked "+new Date(w.from*1000).toISOString()+" to "+new Date(w.to*1000).toISOString()+": no opening logs. Next window pending.";return;}
-      // Recheck manual session state after network requests.
+      // Reuse the verified log response; do not make the same Torn requests twice.
       if((opening&&opening.id!==id)||supplyProcessing)return;
+      autoFetchedLogs={id,logs:allLogs};
       opening={id,date:new Date(w.from*1000).toISOString(),startedAt:new Date(w.from*1000).toISOString(),autoTo:w.to};
       displaySessionId=id;
       localStorage.setItem(OPEN_KEY,JSON.stringify(opening));
@@ -4249,8 +4271,8 @@ document.addEventListener('click',function(event){
     }catch(e){status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
     finally{autoBusy=false;const el=$("supplyImportStatus");if(el&&status)el.textContent=status.textContent;}
   }
-  setTimeout(autoSupply,4500);
-  setInterval(autoSupply,30000);
+  setTimeout(autoSupply,60000);
+  setInterval(autoSupply,60000);
   function renderBatches() {
     const todayUTC=new Date().toISOString().slice(0,10);
     const daySelect=$("supplyReportDay");
