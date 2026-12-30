@@ -65,7 +65,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
-<div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div></div>
+<div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
 <div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Known remaining cost</div></div>
@@ -2555,7 +2555,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if(sel.value==="month")start.setUTCDate(1);
     const cutoff=sel.value==="all"?0:start.getTime();
     let spend=0,gross=0,fees=0,cost=0,profit=0,found=0,sales=0,units=0;
-    const days=new Map();
+    const days=new Map(), items=new Map();
     for(const tx of ledger.transactions||[]){
       const time=Date.parse(tx.date);if(!Number.isFinite(time)||time<cutoff||time>now.getTime())continue;
       const q=Number(tx.quantity),p=Number(tx.price);if(!(q>0)||!Number.isFinite(p))continue;
@@ -2564,9 +2564,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const a=saleAccounting(tx),f=Number(tx.fees)||0;
       gross+=q*p;fees+=f;cost+=a.cost;profit+=a.profit;found+=a.foundProfit;sales++;units+=q;
       const d=tctDay(new Date(time));days.set(d,(days.get(d)||0)+a.profit);
+      const key=String(tx.item||"Unknown");const g=items.get(key)||{units:0,profit:0,cost:0};g.units+=q;g.profit+=a.profit;g.cost+=a.cost;items.set(key,g);
     }
     const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+value+'</div></div>';
     $("reportMetrics").innerHTML=metric("Purchase spend",fmt(spend))+metric("Gross sales",fmt(gross))+metric("Sale fees",fmt(fees))+metric("Realized trading profit",fmt(profit))+metric("Found / unknown-cost proceeds",fmt(found))+metric("Net trading cash movement",fmt(gross-fees-spend))+metric("ROI on known cost",cost>0?pct(profit/cost*100):"—")+metric("Average profit per sale",sales?fmt(profit/sales):"—");
+    $("reportItems").innerHTML=[...items.entries()].sort((a,b)=>b[1].profit-a[1].profit).map(([name,g])=>'<tr><td>'+escapeHtml(name)+'</td><td>'+g.units.toLocaleString()+'</td><td class="'+(g.profit>=0?"green":"red")+'">'+fmt(g.profit)+'</td><td>'+(g.cost>0?pct(g.profit/g.cost*100):"—")+'</td></tr>').join("");
     const sorted=[...days.entries()].sort((a,b)=>b[1]-a[1]);
     $("reportBreakdown").textContent=sales? sales+" sales · "+units+" units sold · Best day: "+sorted[0][0]+" ("+fmt(sorted[0][1])+")":"No sales in this period.";
   }
