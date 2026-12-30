@@ -1632,6 +1632,26 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   const LIVE_QTY_KEY = "tornTradingHQ.liveInventoryQuantities.v1";
   const AGE_WARNING_DISABLED_KEY = "tornTradingHQ.ageWarningsDisabled.v1";
   let liveInventoryQuantities = null;
+  const LOAN_KEY = "tornTradingHQ.loanQuantities.v1";
+  let loanQuantities = {};
+  try { loanQuantities = JSON.parse(localStorage.getItem(LOAN_KEY) || "{}") || {}; } catch (_) {}
+  function loanQty(id) { return Math.max(0, Math.floor(Number(loanQuantities[String(id)]) || 0)); }
+  function setLoanQty(id, name, available) {
+    const answer = prompt("Loaned to you: " + name + "\\nEnter the quantity you do not own (0 to clear).", String(loanQty(id)));
+    if (answer === null) return;
+    const n = Number(answer);
+    if (!/^\\d+$/.test(answer.trim()) || !Number.isSafeInteger(n) || n > available) {
+      alert("Enter a whole number between 0 and the quantity in Torn (" + available + ")."); return;
+    }
+    const next = {...loanQuantities, [String(id)]:n};
+    try { localStorage.setItem(LOAN_KEY, JSON.stringify(next)); } catch (_) { alert("Could not save loan exclusion."); return; }
+    loanQuantities = next;
+    applyLiveQuantitiesToLedger();
+    saveLedger();
+    if (typeof render === "function") render();
+    if (loadInventoryLivePrices.latestRedraw) loadInventoryLivePrices.latestRedraw();
+  }
+
   function loadAgeWarningDisabled() {
     try { const value = JSON.parse(localStorage.getItem(AGE_WARNING_DISABLED_KEY) || "[]"); return new Set(Array.isArray(value) ? value.map(x => String(x).toLowerCase()) : []); }
     catch (_) { return new Set(); }
@@ -1777,7 +1797,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const hasBaseValue = Number.isFinite(baseValue) && baseValue > 0;
         const live = item.id ? inventoryLivePrices.get(String(item.id)) : null;
         const quantityText = item.quantityKnown ? Number(item.quantity).toLocaleString() : "Not provided by Torn";
-        const totalValue = item.quantityKnown && hasBaseValue ? item.quantity * baseValue : null;
+        const ownedQty = Math.max(0, item.quantity - loanQty(item.id));
+        const totalValue = item.quantityKnown && hasBaseValue ? ownedQty * baseValue : null;
         const image = item.id
           ? '<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer" title="Open ' + escapeHtml(item.name) + ' in Torn Market"><img src="https://www.torn.com/images/items/' + item.id + '/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${item.id}.png`}else{this.style.display=\'none\'}"></a>'
           : '';
@@ -1787,7 +1808,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const bazaarCell = live?.bazaarUrl
           ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a><br><small class="' + (bazaarFreshnessRank(live.bazaarObservedAt) === 2 ? "red" : "small") + '">' + bazaarAgeLabel(live.bazaarObservedAt) + '</small>'
           : (live?.checked ? (live.bazaarError || "No Bazaar listings") : "Checking…");
-        return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
+        return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + (item.quantityKnown ? ownedQty.toLocaleString() : quantityText) + (item.id && item.quantityKnown ? '<br><button type="button" class="btn" onclick="setLoanQty(' + item.id + ', this.dataset.name, ' + item.quantity + ')" data-name="' + escapeHtml(item.name) + '">Loaned: ' + loanQty(item.id) + '</button>' : '') + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
       }).join("") + '</tbody></table></div></details>').join("");
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
       $("tornInventoryRows").style.display = rows.length ? "" : "none";
@@ -2567,7 +2588,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!catalogueItem) continue;
       const id = Number(catalogueItem.id);
       const current = liveItems.get(id) || { item: catalogueItem.name, itemId: id, quantity: 0 };
-      current.quantity = Math.max(current.quantity, qty);
+      current.quantity = Math.max(current.quantity, Math.max(0, qty - loanQty(id)));
       liveItems.set(id, current);
     }
 
