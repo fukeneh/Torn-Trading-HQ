@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -119,6 +119,84 @@ app.get('/api/market/:itemId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+const centralPriceRefreshes = new Map();
+function lowestListingPrice(listings) {
+  const prices = (Array.isArray(listings) ? listings : []).map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
+  return prices.length ? Math.min(...prices) : null;
+}
+app.get('/api/prices/:itemId', async (req, res, next) => {
+  try {
+    const itemId = Number(req.params.itemId);
+    if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId > 99999999) return res.status(400).json({error:'Item ID must be numeric.'});
+    if (!await initStorage()) return res.status(503).json({error:'Central pricing database is unavailable.'});
+    const key = String(itemId);
+    let rows = await readCurrentPrices(itemId);
+    const bySource = Object.fromEntries(rows.map(row => [row.source,row]));
+    const due = source => !bySource[source] || (bySource[source].expires_at && new Date(bySource[source].expires_at).getTime() <= Date.now());
+    const refresh = async () => {
+      const jobs = [];
+      if (due('market')) jobs.push((async () => {
+        try {
+          const payload = await tornGet('market/' + itemId + '/itemmarket');
+          const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
+          const price = lowestListingPrice(market.listings);
+          await saveCurrentPrice(itemId,'market',price,{...payload, fetchedAt:new Date().toISOString()},price ? 5*60_000 : 30_000);
+        } catch (error) {
+          if (!bySource.market) throw error;
+          console.warn('[central-pricing] Market refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
+        }
+      })());
+      if (due('bazaar')) jobs.push((async () => {
+        try {
+          const response = await fetch('https://weav3r.dev/api/marketplace/' + itemId + '?limit=10',{headers:{accept:'application/json'},signal:AbortSignal.timeout(15000)});
+          const body = await response.text();
+          let payload; try { payload=JSON.parse(body); } catch { throw new Error('Bazaar provider returned non-JSON data.'); }
+          if (!response.ok || !Array.isArray(payload?.listings)) throw new Error('Bazaar provider unavailable (HTTP '+response.status+').');
+          const price = lowestListingPrice(payload.listings);
+          await saveCurrentPrice(itemId,'bazaar',price,{...payload,fetchedAt:new Date().toISOString()},price ? 60_000 : 30_000);
+        } catch (error) {
+          if (!bySource.bazaar) throw error;
+          console.warn('[central-pricing] Bazaar refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
+        }
+      })());
+      await Promise.allSettled(jobs);
+    };
+    if ((due('market') || due('bazaar')) && !centralPriceRefreshes.has(key)) {
+      const pending=refresh().finally(()=>centralPriceRefreshes.delete(key));
+      centralPriceRefreshes.set(key,pending);
+      await pending;
+    } else if (centralPriceRefreshes.has(key)) await centralPriceRefreshes.get(key);
+    rows=await readCurrentPrices(itemId);
+    const prices={};
+    for (const row of rows) prices[row.source]={
+      price:row.price===null?null:Number(row.price),
+      observedAt:row.observed_at,
+      expiresAt:row.expires_at,
+      stale:Boolean(row.expires_at && new Date(row.expires_at).getTime()<=Date.now()),
+      data:row.payload
+    };
+    res.set('Cache-Control','no-store');
+    res.json({itemId,prices,fetchedAt:new Date().toISOString()});
+  } catch (error) { next(error); }
+});
+app.post('/api/prices/catalogue', async (req,res,next) => {
+  try {
+    const origin=req.get('origin');
+    if(!origin || !FRONTEND_ORIGIN.split(',').map(s=>s.trim()).includes(origin)) return res.status(403).json({error:'Origin not allowed.'});
+    const items=req.body?.items;
+    if(!Array.isArray(items) || items.length>500) return res.status(400).json({error:'Expected up to 500 catalogue price records.'});
+    for(const item of items){
+      const id=Number(item?.itemId);
+      if(!Number.isSafeInteger(id)||id<1) continue;
+      for(const [source,value] of [['city',item.cityPrice],['base',item.basePrice]]){
+        const price=Number(value);
+        if(Number.isFinite(price)&&price>0) await saveCurrentPrice(id,source,price,{catalogue:true},source==='city'?24*60*60_000:7*24*60*60_000);
+      }
+    }
+    res.json({saved:true,received:items.length});
+  } catch(error){next(error);}
+});
 app.get('/api/bazaar/:itemId', async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId);
