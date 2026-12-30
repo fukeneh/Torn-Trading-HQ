@@ -277,7 +277,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
     <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. The current UTC day is checked every 30 seconds on this tab and every 2.5 minutes elsewhere while the app is visible. You can also press Sync day or select a past day. Existing session history is preserved.</p>
     <label for="autoPackDay">Torn day (UTC)</label>
     <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
-    <p id="autoPackCountdown" class="small"></p><p id="autoPackTotals" class="small"></p>
+    <label><input type="checkbox" id="autoPackAllDays"> All saved days</label><p id="autoPackCountdown" class="small"></p><p id="autoPackTotals" class="small"></p>
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th><th>Reward item value</th><th>Avg. bought cost</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
     <p class="small">Reward values use the first available market price after sync, not actual sale proceeds. Unknown costs and unpriced rewards are not treated as zero. Historical session reports remain below.</p>
@@ -4673,7 +4673,7 @@ document.addEventListener('click',function(event){
   for(const e of Object.values(state.logs))if(openingIds.includes(e.type)&&Number(e.data?.item)>0)known.add(Number(e.data.item));
   function row(id){if(!rows.has(id))rows.set(id,{id,name:state.catalogue[id]?.name||"Supply Pack #"+id,bought:0,spend:0,unknown:false,opened:0,cash:0,reward:0,missing:0,items:new Map()});return rows.get(id);}
   for(const e of Object.values(state.logs)){
-   if(e.time<start||e.time>=end)continue;
+   if(!$("autoPackAllDays").checked&&(e.time<start||e.time>=end))continue;
    const d=e.data||{};
    if(openingIds.includes(e.type)){const id=Number(d.item);if(!known.has(id))continue;const r=row(id);r.opened++;r.cash+=Math.max(0,Number(d.money)||0);
     for(const [item,q] of rewards(d)){r.items.set(item,(r.items.get(item)||0)+q);const price=Number(state.prices[item]?.price);if(price>0)r.reward+=q*price;else r.missing+=q;}
@@ -4687,7 +4687,7 @@ document.addEventListener('click',function(event){
   }
   const body=$("autoPackRows");body.replaceChildren();
   const all=[...rows.values()], totals=all.reduce((a,r)=>({bought:a.bought+r.bought,opened:a.opened+r.opened,spend:a.spend+r.spend,cash:a.cash+r.cash,reward:a.reward+r.reward,missing:a.missing+r.missing,unknown:a.unknown||r.unknown}),{bought:0,opened:0,spend:0,cash:0,reward:0,missing:0,unknown:false});
-  $("autoPackTotals").textContent="Day: "+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" purchase spend · "+money(totals.cash)+" cash · "+money(totals.reward)+(totals.missing?" + unpriced rewards":"")+" item value.";
+  $("autoPackTotals").textContent=($("autoPackAllDays").checked?"All saved days: ":"Day: ")+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" purchase spend · "+money(totals.cash)+" cash · "+money(totals.reward)+(totals.missing?" + unpriced rewards":"")+" item value.";
   for(const r of all.sort((a,b)=>a.name.localeCompare(b.name))){
    const tr=document.createElement("tr");
    const cost=r.bought?r.spend/r.bought:null;
@@ -4757,6 +4757,7 @@ document.addEventListener('click',function(event){
   }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
   finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();}
  }
+ $("autoPackAllDays").addEventListener("change",render);
  $("autoPackDay").value=selected;$("autoPackDay").max=day();
  $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;render();refresh();});
  $("syncPackDay").addEventListener("click",()=>{if(selected===day())$("autoPackDay").max=day();refresh();});
