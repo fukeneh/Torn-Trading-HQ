@@ -1644,6 +1644,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       }).join("") + '</tbody></table></div></details>').join("");
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
       $("tornInventoryRows").style.display = rows.length ? "" : "none";
+      // Keep Capital Overview in sync as live prices arrive progressively.
+      if (typeof renderCapitalOverview === "function") renderCapitalOverview();
     };
     draw();
     loadInventoryLivePrices(rows, draw);
@@ -2635,10 +2637,20 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       // Ledger rows are keyed by item name and may not carry Torn's item ID.
       // Resolve the catalogue ID so found/zero-cost stock can use the same live
       // Market prices displayed in the Torn inventory tab.
-      const catalogueMatch=inventoryCatalogue.find(item=>String(item?.name||"").trim().toLowerCase()===String(e.item||"").trim().toLowerCase());
+      const itemName=String(e.item||"").trim().toLowerCase();
+      const catalogueMatch=inventoryCatalogue.find(item =>
+        (Number(e.itemId)>0 && Number(item?.id)===Number(e.itemId)) ||
+        String(item?.name||"").trim().toLowerCase()===itemName
+      );
       const itemId=Number(e.itemId)||Number(catalogueMatch?.id)||0;
-      const live= itemId ? inventoryLivePrices.get(String(itemId)) : null;
-      const price=Number(live?.marketPrice)||activeMarketPrice(e.item);
+      const live=itemId ? inventoryLivePrices.get(String(itemId)) : null;
+      const marketPrice=Number(live?.marketPrice);
+      const tornBaseValue=Number(catalogueMatch?.value?.market_price);
+      // A missing Market listing must not make owned stock appear worthless:
+      // fall back to Torn's catalogue value, then a known active deal reference.
+      const price=(Number.isFinite(marketPrice)&&marketPrice>0 ? marketPrice : 0) ||
+        (Number.isFinite(tornBaseValue)&&tornBaseValue>0 ? tornBaseValue : 0) ||
+        activeMarketPrice(e.item);
       if(!(price>0)){missing+=q;continue;}
       priced+=q;value+=q*price*.95;matchedCost+=c;
     }
