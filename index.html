@@ -4158,7 +4158,7 @@ document.addEventListener('click',function(event){
   let batches = [];
   let playerTrades = [];
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
-  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; return true; } catch (_) { return false; } }
+  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
   window.getSupplyPackDailyTypeStats = function(dayKey) {
@@ -4630,17 +4630,18 @@ document.addEventListener('click',function(event){
     const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
     const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
+    const currentUnknown=dailyParts.some(b=>Number(b.reconciliationUnverified)>0)||(previewActive&&(openingPreview.packTypes||[]).some(p=>Number(p.unverified)>0));
     const currentNet=Math.max(0,currentSpend-currentCash);
     const itemValue=currentItems.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
     const averageUnitCost=currentPacks>0?currentSpend/currentPacks:0;
     const potentialRoi=currentNet>0?(itemValue-currentNet)/currentNet*100:null;
-    $("supplyPackSpend").textContent=cash(currentSpend);
-    $("supplyNetCost").textContent=cash(currentNet);
+    $("supplyPackSpend").textContent=currentUnknown?"Unverified":cash(currentSpend);
+    $("supplyNetCost").textContent=currentUnknown?"Unverified":cash(currentNet);
     $("supplyCashRecovered").textContent=cash(currentCash);
-    $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
+    $("supplyAverageUnitCost").textContent=currentUnknown?"Unverified":cash(averageUnitCost);
     const waitingForPrices=previewActive&&currentItems.some(x=>!(Number(x.marketPrice??x.marketValue)>0));
     $("supplyItemsValue").textContent=waitingForPrices?"Pricing…":cash(itemValue);
-    $("supplyPotentialRoi").textContent=waitingForPrices?"Calculating…":potentialRoi===null?"N/A":potentialRoi.toFixed(1)+"%";
+    $("supplyPotentialRoi").textContent=currentUnknown?"Unverified":waitingForPrices?"Calculating…":potentialRoi===null?"N/A":potentialRoi.toFixed(1)+"%";
     const rewardBody=$("supplyCurrentRewardRows");
     if(rewardBody){
       rewardBody.innerHTML=currentItems.slice().sort((a,b)=>(Number(b.quantity)||0)*(Number(b.marketPrice??b.marketValue)||0)-(Number(a.quantity)||0)*(Number(a.marketPrice??a.marketValue)||0)).map(x=>{
@@ -4659,13 +4660,14 @@ document.addEventListener('click',function(event){
     const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
     const allNet=periodBatches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
     const allItemValue=periodBatches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
+    const allUnknown=periodBatches.some(b=>Number(b.reconciliationUnverified)>0);
     const allRoi=allNet>0?(allItemValue-allNet)/allNet*100:null;
-    $("supplyAllSpend").textContent=cash(allSpend);
-    $("supplyAllNetCost").textContent=cash(allNet);
+    $("supplyAllSpend").textContent=allUnknown?"Unverified":cash(allSpend);
+    $("supplyAllNetCost").textContent=allUnknown?"Unverified":cash(allNet);
     $("supplyAllCashRecovered").textContent=cash(allCash);
-    $("supplyAllAverageUnitCost").textContent=cash(allPacks?allSpend/allPacks:0);
+    $("supplyAllAverageUnitCost").textContent=allUnknown?"Unverified":cash(allPacks?allSpend/allPacks:0);
     $("supplyAllItemsValue").textContent=cash(allItemValue);
-    $("supplyAllPotentialRoi").textContent=allRoi===null?"N/A":allRoi.toFixed(1)+"%";
+    $("supplyAllPotentialRoi").textContent=allUnknown?"Unverified":allRoi===null?"N/A":allRoi.toFixed(1)+"%";
     // Group automatic sessions by UTC opening day for display only. Keep all source batches intact.
     const historyGroups=new Map();
     for(const b of batches){
@@ -4876,6 +4878,7 @@ document.addEventListener('click',function(event){
     finally{trade._loading=false;renderPlayerTrades();}
   });
   renderBatches();
+  void reconcileSupplyReports();
   void refreshSupplyPurchaseInventory();
   showOpening();
 })();
