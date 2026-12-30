@@ -338,6 +338,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value / item</th><th>Total market value</th><th>Potential profit</th><th>Potential ROI</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentRewardsEmpty">Rewards will appear here after you fetch the opening results.</div>
   </div>
+  <div class="section" id="supplyDiagnosticsSection">
+    <div class="row"><h2>Supply Pack Data Diagnostics</h2><button class="btn" type="button" id="runSupplyDiagnostics">Run checks</button></div>
+    <p class="small">Read-only checks for missing opening history, incomplete pack/reward records, missing item IDs and inventory cost coverage. Nothing is reset or modified.</p>
+    <p class="small" id="supplyDiagnosticsStatus" aria-live="polite">Run checks to inspect the saved supply-pack data.</p>
+    <pre id="supplyDiagnosticsReport" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre>
+  </div>
   <div class="section">
     <h2>Automatic supply tracking</h2>
 <div class="section">
@@ -4256,6 +4262,64 @@ document.addEventListener('click',function(event){
   let batches = [];
   let playerTrades = [];
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
+  function runSupplyDiagnostics() {
+    const lines=["Supply Pack diagnostics",new Date().toISOString()];
+    let missingDates=0,missingPackTypes=0,missingPackIds=0,missingRewards=0,missingRewardIds=0,missingRewardPrices=0,invalidRewardQuantities=0;
+    const allBatches=Array.isArray(batches)?batches:[];
+    for(const batch of allBatches) {
+      if(!Number.isFinite(new Date(batch.date||batch.startedAt||0).getTime())) missingDates++;
+      const types=Array.isArray(batch.packTypes)?batch.packTypes:[];
+      if(!types.length) missingPackTypes++;
+      for(const type of types) if(!(Number(type.itemId)>0)) missingPackIds++;
+      const rewards=Array.isArray(batch.items)?batch.items:[];
+      if(!rewards.length) missingRewards++;
+      for(const reward of rewards) {
+        if(!(Number(reward.itemId)>0)) missingRewardIds++;
+        if(!(Number(reward.marketPrice??reward.marketValue)>0)) missingRewardPrices++;
+        if(!(Number(reward.quantity)>0)) invalidRewardQuantities++;
+      }
+    }
+    lines.push("Saved opening batches: "+allBatches.length);
+    lines.push("Batches missing a valid date: "+missingDates);
+    lines.push("Batches missing pack-type breakdown: "+missingPackTypes);
+    lines.push("Pack-type records missing item IDs (pack images/links may be unavailable): "+missingPackIds);
+    lines.push("Batches with no recorded rewards: "+missingRewards);
+    lines.push("Reward records missing item IDs: "+missingRewardIds);
+    lines.push("Reward records missing saved Market prices: "+missingRewardPrices);
+    lines.push("Reward records with missing/invalid quantities: "+invalidRewardQuantities);
+    const importStatus=$("supplyImportStatus")?.textContent||"not available";
+    const purchaseStatus=$("supplyPurchaseStatus")?.textContent||"not available";
+    const openingStatus=$("openingLogStatus")?.textContent||"not available";
+    lines.push("Historical log import: "+importStatus);
+    lines.push("Pack purchase history: "+purchaseStatus);
+    lines.push("Opening log tracker: "+openingStatus);
+    try {
+      const snapshot=window.getSupplyInventorySnapshot?.();
+      if(snapshot?.costs) {
+        const entries=Object.values(snapshot.costs);
+        const incomplete=entries.filter(x=>Number(x.costedQuantity)<Number(x.quantity));
+        const estimated=entries.filter(x=>Number(x.estimatedCostQuantity)>0);
+        lines.push("Inventory snapshot: available");
+        lines.push("Inventory cost entries: "+entries.length+"; incomplete: "+incomplete.length+"; estimated: "+estimated.length);
+        for(const item of incomplete.slice(0,20)) lines.push("Missing inventory cost: "+item.item+"; stock="+item.quantity+"; costed="+item.costedQuantity);
+      } else lines.push("Inventory snapshot: not available yet");
+    } catch(error) { lines.push("Inventory snapshot check error: "+error.message); }
+    const issues=missingDates+missingPackTypes+missingPackIds+missingRewards+missingRewardIds+missingRewardPrices+invalidRewardQuantities;
+    lines.splice(2,0,"Data issues detected: "+issues);
+    return lines.join("\\n");
+  }
+  $("runSupplyDiagnostics")?.addEventListener("click",()=>{
+    const status=$("supplyDiagnosticsStatus"),report=$("supplyDiagnosticsReport"),button=$("runSupplyDiagnostics");
+    if(button)button.disabled=true;
+    if(status)status.textContent="Checking saved supply-pack records…";
+    try {
+      const output=runSupplyDiagnostics();
+      if(report)report.textContent=output;
+      if(status)status.textContent="Checks complete. Read-only; no records were changed.";
+    } catch(error) {
+      if(status)status.textContent="Diagnostics could not complete: "+error.message;
+    } finally { if(button)button.disabled=false; }
+  });
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
