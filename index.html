@@ -1839,6 +1839,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
             Number.isSafeInteger(x.itemId) && x.itemId > 0);
           valid.forEach(x => { x.observedAt = bazaarObservedAt(x,bazaar.data); });
           valid.sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
+          if (valid.length) hydrated.lowestPlayerPrice = Math.min(...valid.map(x => x.price));
           if (valid.length) {
             const listing=valid[0], params=new URLSearchParams({userId:String(listing.playerId),highlightItem:String(listing.itemId)});
             if(listing.updated) params.set("v",listing.updated);
@@ -1947,6 +1948,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
             );
             valid.forEach(x => { x.observedAt = bazaarObservedAt(x, payload); });
             valid.sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
+            if (valid.length) result.lowestPlayerPrice = Math.min(...valid.map(x => x.price));
             if (valid.length) {
               const listing = valid[0];
               result.bazaarPrice = listing.price;
@@ -2613,7 +2615,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       // Freeze the estimate once assigned; later market movements are not purchases.
       entry.estimatedCostQuantity = Math.min(entry.costedQuantity, Math.max(0, Number(entry.estimatedCostQuantity) || 0));
       const prices = inventoryLivePrices.get(String(id));
-      const market = Number(prices?.marketPrice), bazaar = Number(prices?.bazaarPrice);
+      const market = Number(prices?.marketPrice), bazaar = Number(prices?.lowestPlayerPrice || prices?.bazaarPrice);
       // Prefer Torn Market; use the observed player Bazaar price only if Market is unavailable.
       const estimate = Number.isFinite(market) && market > 0 ? market :
         (Number.isFinite(bazaar) && bazaar > 0 ? bazaar : 0);
