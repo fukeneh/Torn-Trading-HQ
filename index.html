@@ -4509,4 +4509,32 @@ document.addEventListener('click',function(event){
 })();
 </script>
 
+
+<script>
+/* Local-only backup. Never includes connection credentials or server records. */
+(() => {
+  const keys = ["inventory.v1","sessions.v1","supplyPackBatches.v1","activeOpening.v1","currentSupplySession.v1","openingPreview.v1","supplyReportSince.v1","spendingPeriodStartedAt.v1","liveInventoryQuantities.v1","ageWarningsDisabled.v1","scannerWatchlist.v1","top10Deals.v1","bazaarScanEnabled.v1","priceHistory.v1","priceTracked.v1"].map(k=>"tornTradingHQ."+k);
+  const panel=document.createElement("div"); panel.className="section";
+  panel.innerHTML='<h2>Local recovery backup</h2><p class="small">Back up this browser’s trading and supply data before reset testing. This excludes API credentials and server-side records. Restore replaces the listed local records only; it cannot restore server data.</p><div class="controls"><button class="btn" type="button" id="hqFullBackup">Export local backup</button><label class="btn">Choose backup to restore<input id="hqRestoreFile" type="file" accept=".json,application/json" style="display:none"></label><button class="btn" type="button" id="hqRestoreConfirm" disabled>Restore selected backup</button></div><p class="small" id="hqRecoveryStatus" aria-live="polite"></p>';
+  document.getElementById("hqExportLedger").closest(".section").after(panel);
+  const status=panel.querySelector("#hqRecoveryStatus"), confirmButton=panel.querySelector("#hqRestoreConfirm"), file=panel.querySelector("#hqRestoreFile");
+  let pending=null;
+  function snapshot(){const data={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)data[k]=v;}return {format:"torn-hq-local-backup",version:1,createdAt:new Date().toISOString(),data};}
+  function download(obj,name){const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+  panel.querySelector("#hqFullBackup").onclick=()=>{try{download(snapshot(),"torn-hq-local-backup-"+new Date().toISOString().slice(0,10)+".json");status.textContent="Backup download requested. Keep the file safe.";}catch(e){status.textContent="Backup failed: "+e.message;}};
+  file.onchange=async()=>{pending=null;confirmButton.disabled=true;const chosen=file.files[0];if(!chosen)return;
+    try{if(chosen.size>20000000)throw Error("Backup too large");const b=JSON.parse(await chosen.text());
+      if(!b||b.format!=="torn-hq-local-backup"||b.version!==1||!b.data||typeof b.data!=="object"||Array.isArray(b.data))throw Error("Not a supported backup");
+      const entries=Object.entries(b.data);if(!entries.length||entries.some(([k,v])=>!keys.includes(k)||typeof v!=="string"))throw Error("Unexpected or empty backup data");
+      for(const [k,v] of entries){if(k.endsWith("PeriodStartedAt.v1")||k.endsWith("ReportSince.v1")||k.endsWith("Session.v1"))continue;try{JSON.parse(v);}catch(_){throw Error("Invalid saved data: "+k);}}
+      pending=b;confirmButton.disabled=false;status.textContent="Backup selected: "+entries.length+" local records. Restore replaces current local records, including removing listed records absent from the backup.";
+    }catch(e){status.textContent="Cannot use backup: "+e.message;}
+  };
+  confirmButton.onclick=()=>{if(!pending)return;if(!confirm("Replace this browser’s HQ local records with the selected backup? Server records will not change. Export your current backup first."))return;
+    let before;try{before=snapshot();download(before,"torn-hq-before-restore-"+Date.now()+".json");for(const k of keys){if(Object.prototype.hasOwnProperty.call(pending.data,k))localStorage.setItem(k,pending.data[k]);else localStorage.removeItem(k);}status.textContent="Local records restored. Reloading…";location.reload();}
+    catch(e){if(before){try{for(const k of keys){if(Object.prototype.hasOwnProperty.call(before.data,k))localStorage.setItem(k,before.data[k]);else localStorage.removeItem(k);}}catch(_){status.textContent="Restore and rollback failed. Keep your backup file and stop testing.";return;}}status.textContent="Restore failed; previous local records restored: "+e.message;}
+  };
+})();
+</script>
+
 </body></html>
