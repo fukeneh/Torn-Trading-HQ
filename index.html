@@ -4406,6 +4406,9 @@ document.addEventListener('click',function(event){
     const proceed = event.target && event.target.closest && event.target.closest("#continueRetrievedSession");
     if (retrieve) {
       event.preventDefault(); event.stopImmediatePropagation();
+      // Keep recovery inside Supply Packs; never let a stale/default tab state
+      // leave the user on Dashboard after pressing Retrieve.
+      if (typeof window.showTab === "function") window.showTab("supply-packs");
       const panel=byId("retrievedSessionPanel"), summary=byId("retrievedSessionSummary"), button=byId("continueRetrievedSession");
       try {
         const active=parse(keys.active,null), preview=parse(keys.preview,null);
