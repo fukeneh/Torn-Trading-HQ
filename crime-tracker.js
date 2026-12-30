@@ -16,7 +16,7 @@
    <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     <div class="card"><div class="metric-label">Individual attempts</div><div class="metric" id="crimeAttempts">0</div></div>
     <div class="card"><div class="metric-label">Success rate</div><div class="metric" id="crimeSuccessRate">—</div></div>
-    <div class="card"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit">$0</div></div>
+    <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
     <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously imported records, manual entries and Organized Crime records are preserved.</div></div>
