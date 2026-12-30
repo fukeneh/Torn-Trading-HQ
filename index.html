@@ -2418,10 +2418,12 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       }
 
       const failed = [];
+      window.inventoryRefreshDiagnostic = {state:"refreshing", failed, category:"", completed:0, total:categories.length};
       let lastFetchedAt = null;
       let consecutiveFailures = 0;
       for (let index = 0; index < categories.length; index++) {
         const category = categories[index];
+        window.inventoryRefreshDiagnostic.category = category;
         status.textContent = "Refreshing " + category + " (" + (index + 1) + "/" + categories.length + ")…";
         try {
           const categoryItems = new Map();
@@ -2471,6 +2473,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
             throw new Error(saveError?.error || "Database save failed");
           }
           savedCategories[category] = { items: cleanItems, fetchedAt };
+          window.inventoryRefreshDiagnostic.completed++;
           lastFetchedAt = fetchedAt;
           const progressiveItems = mergeCategorySnapshots();
           renderTornInventory(progressiveItems);
@@ -2488,6 +2491,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const items = mergeCategorySnapshots();
       if (!items.length && failed.length) throw new Error("No saved or refreshed inventory was available. " + failed.slice(0, 3).join("; "));
       const complete = failed.length === 0 && categories.every(category => Object.prototype.hasOwnProperty.call(savedCategories, category));
+      window.inventoryRefreshDiagnostic.state = complete ? "complete" : "incomplete";
       if (complete) {
         const refreshedQuantities = {};
         for (const item of items) {
@@ -2513,6 +2517,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         (complete ? "all " + categories.length + " categories refreshed" : "refresh incomplete; saved data retained") +
         " · Last refreshed " + fetched + "." + (failed.length ? " " + failed.length + " categories need retrying." : "");
     } catch (error) {
+      window.inventoryRefreshDiagnostic = {...(window.inventoryRefreshDiagnostic || {}), state:"failed", error:error.message};
       status.textContent = "Could not refresh Torn inventory: " + (error.message || "Unknown error") + ". Previously saved inventory and financial records were kept.";
     } finally {
       tornInventoryBusy = false;
@@ -5008,6 +5013,9 @@ document.addEventListener('click',function(event){
    const view=window.getSupplyInventorySnapshot?.();
    const costs=Object.values(view?.costs||{});
    lines.push("Inventory snapshot: "+(view?.refreshedAt?"available":"not confirmed"));
+   const d=window.inventoryRefreshDiagnostic;
+   if(d){lines.push("Refresh: "+d.state+"; categories "+d.completed+"/"+d.total+"; current "+d.category);for(const f of (d.failed||[]))lines.push("Failure: "+f);if(d.error)lines.push("Refresh error: "+d.error);}
+   const status=document.getElementById("tornInventoryStatus");if(status)lines.push("Inventory status: "+status.textContent);
    lines.push("Cost entries: "+costs.length+"; zero average: "+costs.filter(x=>Number(x.averageCost)===0).length+"; incomplete: "+costs.filter(x=>Number(x.costedQuantity)<Number(x.quantity)).length);
    const ids=Object.keys(view?.quantities||{}).filter(x=>Number(x)>0).slice(0,5);
    const get=async(path)=>{const r=await fetch("https://torn-trading-hq-api.onrender.com"+path,{cache:"no-store",signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status);return r.json();};
