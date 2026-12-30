@@ -4214,7 +4214,7 @@ document.addEventListener('click',function(event){
     try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
     return saved.reduce((tot,b) => {
       const date=new Date(b.date || b.startedAt || 0);
-      if(!Number.isFinite(date.getTime()) || tctDayForSupply(date)!==dayKey) return tot;
+      if(!Number.isFinite(date.getTime()) || !supplyInReportWindow(date,dayKey)) return tot;
       const rewards=(b.items||[]).reduce((n,x)=>n+Math.max(0,Number(x.quantity)||0)*Math.max(0,Number(x.marketPrice)||Number(x.marketValue)||0),0);
       tot.rewardValue+=rewards;
       tot.cashRecovered+=Math.max(0,Number(b.cashRecovered)||0);
