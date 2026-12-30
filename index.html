@@ -4197,7 +4197,7 @@ document.addEventListener('click',function(event){
       if(!state.pending){
         const nextSaved=savedWindows.find(w=>w.from>state.next);
         const dayEnd=(Math.floor(state.next/86400)+1)*86400-1;
-        state.pending={from:state.next,to:Math.min(end,state.next+299,dayEnd,nextSaved?nextSaved.from-1:Infinity)};
+        state.pending={from:state.next,to:Math.min(end,dayEnd,nextSaved?nextSaved.from-1:Infinity)};
         saveAuto(state);
       }
       const w=state.pending, id="auto-supply-"+w.from+"-"+w.to;
@@ -4210,7 +4210,7 @@ document.addEventListener('click',function(event){
       for(let i=0;i<OPEN_LOG_IDS.length;i+=10){
         const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+w.from+"&to="+w.to,"Automatic opening logs");
         if(!Array.isArray(p.log))throw new Error("Opening log response is incomplete; retrying later.");
-        if(p.log.length>=100)throw new Error("Opening log window is full; automatic tracking paused to avoid missing records.");
+        if(p.log.length>=100)throw new Error("Daily opening log query reached its 100-record limit; automatic tracking paused rather than risk incomplete totals. This day needs smaller-window recovery.");
         if(p.log.length)found=true;
       }
       if(!found){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Checked "+new Date(w.from*1000).toISOString()+" to "+new Date(w.to*1000).toISOString()+": no opening logs. Next window pending.";return;}
