@@ -4082,7 +4082,7 @@ document.addEventListener('click',function(event){
       if(unpriced.length)throw new Error("Reward prices unavailable: "+unpriced.map(x=>x.name+" ("+x.itemId+")").join(", ")+". No batch was recorded. Retry Fetch later. "+(unpriced[0].priceError||""));
       const value=items.reduce((n,x)=>n+x.quantity*x.marketPrice,0),net=packRows.reduce((n,x)=>n+x.net,0);if(!(value>0))throw new Error("Reward market value is zero.");let allocated=0;
       const priced=items.map((x,i)=>{const cost=i===items.length-1?Math.max(0,net-allocated):net*x.quantity*x.marketPrice/value;allocated+=cost;const cat=catalogue.get(String(x.itemId));return {...x,marketValue:x.marketPrice,cityPrice:cityShopSellPrice(cat),allocatedCost:cost,unitCost:cost/x.quantity};});
-      openingPreview={...openingPreview,opened:packs,totalCost:spend,money:cashBack,items:priced};
+      openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,items:priced};
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Priced rewards could not be saved to the recovery preview: "+e.message);}
       renderBatches();
       const bid=opening.id+":batch:"+String(opening.fetchFrom||opening.date).replace(/[^0-9]/g,""),first=Math.min(...[...groups.values()].flatMap(g=>g.logs.map(x=>x.time))),tx=[];for(const g of groups.values())tx.push({id:bid+":consume:"+g.itemId,sourceLogId:bid+":consume:"+g.itemId,date:new Date(Math.min(...g.logs.map(x=>x.time))*1000).toISOString(),type:"consume",item:g.item,itemId:g.itemId,quantity:g.packs,price:g.packs?g.spend/g.packs:0,source:"Supply pack opening"});
