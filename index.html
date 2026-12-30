@@ -582,7 +582,16 @@ const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
 function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
 function potential(d){return d.ref-d.offer}
-function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}if(id==="market-opportunities"&&!gapScanAutoStarted){gapScanAutoStarted=true;gapScanAuto=true;scanMarketGapBatch();}}
+function showTab(id){
+  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));
+  const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
+  if(id!=="fast-movers")fastMoverAuto=false;
+  if(id!=="market-opportunities")gapScanAuto=false;
+  if(id!=="dashboard"){
+    top10ScanRunRequested=false;
+    if(top10ScanTimer){clearTimeout(top10ScanTimer);top10ScanTimer=null;}
+  }
+}
 document.getElementById("sectionNavigation")?.addEventListener("change",event=>showTab(event.target.value));
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
@@ -1231,6 +1240,7 @@ function renderFastMovers(){
   body.innerHTML=rows.length?rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(x.name)+'</a></td><td>'+x.count.toLocaleString("en-CA")+'</td><td>'+(x.units===null?'—':x.units.toLocaleString("en-CA"))+'</td><td>'+money(x.lowest)+'</td><td>'+(x.next?money(x.next):'—')+'</td><td>'+(x.reference?money(x.reference):'—')+'</td><td>'+(x.netRoi===null?'—':pct(x.netRoi))+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="9" class="empty">No qualifying live listings found in the scanned items.</td></tr>';
 }
 async function scanFastMoverBatch(){
+  if(!document.getElementById("fast-movers")?.classList.contains("active")){fastMoverAuto=false;return;}
   if(fastMoverBusy)return;fastMoverBusy=true;
   const button=document.getElementById("scanFastMovers"),badge=document.getElementById("fastMoverBadge"),status=document.getElementById("fastMoverStatus");
   if(button){button.disabled=true;button.textContent=fastMoverAuto?"Pause auto scan":"Scanning…";}if(badge)badge.textContent="SCANNING";
@@ -1321,6 +1331,7 @@ function renderGapOpportunities() {
   body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="10" class="empty">No qualifying profitable gaps found in the scanned items yet.</td></tr>';
 }
 async function scanMarketGapBatch() {
+  if(!document.getElementById("market-opportunities")?.classList.contains("active")){gapScanAuto=false;return;}
   if(gapScanBusy)return;
   gapScanBusy=true;
   const button=document.getElementById("scanMarketGaps"),badge=document.getElementById("gapScanBadge"),status=document.getElementById("gapScanStatus");
@@ -1392,6 +1403,7 @@ let top10ScanCursor = 0;
 let top10ScanBusy = false;
 let top10RefreshPending = false;
 let top10ScanTimer = null;
+let top10ScanRunRequested = false;
 let top10ScannedCount = 0;
 let top10Candidates = [];
 
@@ -1601,6 +1613,17 @@ async function top10ScanNext() {
       top10Save();
       top10Render();
       top10ScanTimer = setTimeout(top10ScanNext, 0);
+    } else if (!top10ScanRunRequested) {
+      const badge=document.getElementById("top10ScanBadge");
+      if(badge)badge.textContent="PAUSED";
+      top10ScanTimer=null;
+    } else if (top10ScanCursor===0) {
+      top10ScanRunRequested=false;
+      const badge=document.getElementById("top10ScanBadge");
+      const status=document.getElementById("top10ScanStatus");
+      if(badge)badge.textContent="COMPLETE";
+      if(status)status.textContent="Full catalogue scan complete: "+top10ScannedCount+" items checked. Press Refresh deals to run another scan.";
+      top10ScanTimer=null;
     } else if (document.hidden) {
       top10ScanTimer = setTimeout(top10ScanNext, 5000);
     } else if (bazaarScanEnabled && bazaarBatchCount >= BAZAAR_BATCH_SIZE) {
@@ -1621,7 +1644,7 @@ async function startTop10Scanner() {
     if (!scannerCatalogue.length) await loadScannerCatalogue();
     if (top10ScanCursor >= scannerCatalogue.length) top10ScanCursor = 0;
     top10Render();
-    if (!top10ScanTimer) top10ScanNext();
+    // Scanner history/catalogue loads on demand; no background scan starts here.
   } catch (error) {
     const status = document.getElementById("top10ScanStatus");
     if (status) status.textContent = "Could not start the live deal scan: " + error.message;
@@ -1639,14 +1662,14 @@ if (bazaarToggle) {
     if (status) status.textContent = bazaarScanEnabled ? "Bazaar checks enabled · scanning in batches of " + BAZAAR_BATCH_SIZE + "." : "Bazaar checks are OFF · Market scanning continues normally.";
     if (top10ScanTimer) clearTimeout(top10ScanTimer);
     top10ScanTimer = null;
-    if (!top10ScanBusy) top10ScanNext();
+    if (top10ScanRunRequested && !top10ScanBusy) top10ScanNext();
   });
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     if (top10ScanTimer) clearTimeout(top10ScanTimer);
     top10ScanTimer = null;
-  } else if (!top10ScanTimer && !top10ScanBusy) {
+  } else if (top10ScanRunRequested && !top10ScanTimer && !top10ScanBusy) {
     top10ScanTimer = setTimeout(top10ScanNext, 500);
   }
 });
@@ -1665,6 +1688,7 @@ document.getElementById("refreshTop10Deals")?.addEventListener("click", function
   if (top10ScanTimer) clearTimeout(top10ScanTimer);
   top10ScanTimer = null;
   top10ScanCursor = 0; top10ScannedCount = 0; top10Candidates = [];
+  top10ScanRunRequested = true;
   top10Save(); top10Render();
   const button = this; button.disabled = true; button.textContent = "Refreshing…";
   top10ScanNext().finally(() => { button.disabled = false; button.textContent = "Refresh deals"; });
@@ -1674,8 +1698,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   try { await fetchLiveDeals(); await startTop10Scanner(); }
   finally { this.disabled = false; this.textContent = "Refresh market"; }
 });
-document.addEventListener("DOMContentLoaded", () => { setTimeout(fetchLiveDeals, 12000); });
-document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scanner, 16000); });
+// Market catalogue and Top 10 scans are deliberately on-demand to keep mobile startup light.
 
 </script>
 
@@ -4272,9 +4295,30 @@ document.addEventListener("DOMContentLoaded", () => {
       if(row.cells.length===headers.cells.length && row.cells[index])row.cells[index].classList.add('sticky-item');
     }));
   }
-  function refresh(){document.querySelectorAll('.tablewrap table').forEach(pinLabels);}
-  refresh();
-  new MutationObserver(refresh).observe(document.body,{childList:true,subtree:true});
+  document.querySelectorAll('.tablewrap table').forEach(pinLabels);
+  const pending=new Set();
+  let scheduled=false;
+  const observer=new MutationObserver(records=>{
+    for(const record of records){
+      const target=record.target;
+      const table=target.nodeType===1?(target.closest('table')||(target.matches('table')?target:null)):target.parentElement?.closest('table');
+      if(table)pending.add(table);
+      for(const node of record.addedNodes||[]){
+        if(node.nodeType!==1)continue;
+        if(node.matches('table'))pending.add(node);
+        node.querySelectorAll?.('table').forEach(t=>pending.add(t));
+      }
+    }
+    if(!scheduled&&pending.size){
+      scheduled=true;
+      requestAnimationFrame(()=>{
+        scheduled=false;
+        for(const table of pending)pinLabels(table);
+        pending.clear();
+      });
+    }
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
 })();
 </script>
 <script>
