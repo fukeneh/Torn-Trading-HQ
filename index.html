@@ -193,9 +193,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Last 24 hours — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the last 24 hours. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>\n<div class="section" id="dashboardTradingReport"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section" id="dashboardLedgerAudit"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
-<div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Known remaining cost</div></div>
+<div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Recorded remaining cost; may include estimated costs</div></div>
 <div class="card"><div class="metric-label">Estimated inventory value</div><div class="metric" id="capValue">—</div><div class="small">After standard sale fee</div></div>
-<div class="card"><div class="metric-label">Estimated potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Priced stock with known cost only</div></div>
+<div class="card"><div class="metric-label">Estimated potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Only stock with fully verified cost basis; resale value is estimated</div></div>
 <div class="card"><div class="metric-label">Estimated portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
 <p class="small" id="activityDiagnostics" aria-live="polite">Torn log sync: waiting</p>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
@@ -2968,7 +2968,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     for(const tx of ledger.transactions||[]){
       const time=Date.parse(tx.date);if(!Number.isFinite(time)||time<cutoff||time>now.getTime())continue;
       const q=Number(tx.quantity),p=Number(tx.price);if(!(q>0)||!Number.isFinite(p))continue;
-      if(tx.type==="purchase"){spend+=q*p;continue;}
+      if(tx.type==="purchase"){if(tx.source!=="Supply pack opening")spend+=q*p;continue;}
       if(tx.type!=="sale")continue;
       const a=saleAccounting(tx),f=Number(tx.fees)||0;
       gross+=q*p;fees+=f;cost+=a.cost;profit+=a.profit;found+=a.foundProfit;unverified+=a.unknownProceeds;sales++;units+=q;
@@ -3024,7 +3024,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         (Number.isFinite(tornBaseValue)&&tornBaseValue>0 ? tornBaseValue : 0) ||
         activeMarketPrice(e.item);
       if(!(price>0)){missing+=q;continue;}
-      priced+=q;value+=q*price*.95;matchedCost+=c;knownCostValue+=Math.min(q,cq)*price*.95;
+      priced+=q;value+=q*price*.95;matchedCost+=c;if(Number(e.estimatedCostQuantity||0)===0&&unknown===0)knownCostValue+=q*price*.95;
     }
     $("capCost").textContent=fmt(cost);
     $("capValue").textContent=priced?fmt(value):"Unavailable";
@@ -3329,7 +3329,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const g=group(tx.item);
       const age=now-new Date(tx.date).getTime();
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.moved24=true;
-      if (tx.type === "purchase") {g.bought+=q; g.spend+=q*p; if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.boughtToday+=q; continue;}
+      if (tx.type === "purchase") {if(tx.source!=="Supply pack opening"){g.bought+=q;g.spend+=q*p;if(age>=0&&tctDay(new Date(tx.date))===tctDay(new Date(now)))g.boughtToday+=q;}continue;}
       g.sold+=q; g.gross+=q*p; g.fees+=Number(tx.fees||0);
       g.foundProfit+=saleAccounting(tx).foundProfit;
       if(age>=0 && tctDay(new Date(tx.date))===tctDay(new Date(now))) g.d24+=q;
@@ -3398,6 +3398,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     const byItem=new Map();
     for(const tx of periodTransactions){
       if(tx.type==="purchase"){
+        if(tx.source==="Supply pack opening")continue;
         const qty=Number(tx.quantity)||0, price=Number(tx.price)||0, amount=qty*price;
         lifetimeSpend+=amount;
         if(tctDay(new Date(tx.date))===today) todaySpend+=amount;
