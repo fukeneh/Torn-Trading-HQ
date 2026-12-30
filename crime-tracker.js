@@ -109,8 +109,6 @@
       const payload=await response.json();
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
-      if(!payload.sync?.backfillComplete)throw new Error("Torn activity history is still being imported. Automatic crime import will retry shortly.");
-      if(payload.sync?.lastError)throw new Error(payload.sync.lastError);
       const known=new Set(individual.map(x=>String(x.id)));
       const imported=[];
       for(const log of payload.logs){
@@ -123,7 +121,7 @@
         individual=[...individual,...imported].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status)status.textContent="Connected · "+payload.logs.length+" Torn log records checked · "+imported.length+" new individual crime(s) imported · checked "+new Date().toLocaleTimeString();
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Initial history import is still running":" · History import complete");status.textContent="Connected · "+payload.logs.length+" stored Torn log records checked · "+imported.length+" new individual crime(s) imported"+syncNote+" · checked "+new Date().toLocaleTimeString();}
     }catch(error){
       if(status)status.textContent="Automatic import unavailable: "+error.message+" · Manual records remain safe.";
     }finally{crimeSyncBusy=false;if(button)button.disabled=false;}
