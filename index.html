@@ -279,8 +279,8 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
     <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
     <p id="autoPackCountdown" class="small"></p><p id="autoPackTotals" class="small"></p>
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
-    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
-    <p class="small">Only confirmed pack activity is shown. Unknown purchase costs are not treated as zero. Historical session reports remain below.</p>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th><th>Reward item value</th><th>Avg. bought cost</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
+    <p class="small">Reward values use the first available market price after sync, not actual sale proceeds. Unknown costs and unpriced rewards are not treated as zero. Historical session reports remain below.</p>
   </div>
 
   <div class="section">
@@ -4656,17 +4656,28 @@ document.addEventListener('click',function(event){
  let state={logs:{},catalogue:{},checked:{}}, busy=false, selected=day();
  try {const saved=JSON.parse(localStorage.getItem(key)||"null");if(saved&&saved.logs&&saved.catalogue&&saved.checked)state=saved;}catch(_){}
  function save(){localStorage.setItem(key,JSON.stringify(state));}
+ // Reward prices are snapshots, not realized sale proceeds. Never write to inventory.
+ state.prices=state.prices||{};
+ function rewards(d){
+  const out=new Map();
+  const add=(id,q)=>{id=Number(id);q=Number(q??1);if(Number.isSafeInteger(id)&&id>0&&Number.isSafeInteger(q)&&q>0)out.set(id,(out.get(id)||0)+q);};
+  const value=(v,q)=>{if(Array.isArray(v)){v.forEach(x=>value(x));}else if(v&&typeof v==="object"){add(v.id,v.qty??v.quantity??q);}else add(v,q);};
+  if(Array.isArray(d.items))d.items.forEach(x=>value(x));
+  for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(m)value(d[k],d["qty"+m[1]]??d.quantity??1);}
+  return out;
+ }
  function render(){
   const start=Date.parse(selected+"T00:00:00Z")/1000,end=start+86400;
-  const rows=new Map(), known=new Set();
+  const rows=new Map(),known=new Set();
   for(const [id,x] of Object.entries(state.catalogue))if(/supply pack/i.test(String(x.type||"")))known.add(Number(id));
   for(const e of Object.values(state.logs))if(openingIds.includes(e.type)&&Number(e.data?.item)>0)known.add(Number(e.data.item));
-  function row(id){if(!rows.has(id))rows.set(id,{id,name:state.catalogue[id]?.name||"Supply Pack #"+id,bought:0,spend:0,unknown:false,opened:0,cash:0});return rows.get(id);}
+  function row(id){if(!rows.has(id))rows.set(id,{id,name:state.catalogue[id]?.name||"Supply Pack #"+id,bought:0,spend:0,unknown:false,opened:0,cash:0,reward:0,missing:0,items:new Map()});return rows.get(id);}
   for(const e of Object.values(state.logs)){
    if(e.time<start||e.time>=end)continue;
    const d=e.data||{};
-   if(openingIds.includes(e.type)){const id=Number(d.item);if(!known.has(id))continue;const r=row(id);r.opened++;r.cash+=Math.max(0,Number(d.money)||0);}
-   else if(buyIds.includes(e.type)){
+   if(openingIds.includes(e.type)){const id=Number(d.item);if(!known.has(id))continue;const r=row(id);r.opened++;r.cash+=Math.max(0,Number(d.money)||0);
+    for(const [item,q] of rewards(d)){r.items.set(item,(r.items.get(item)||0)+q);const price=Number(state.prices[item]?.price);if(price>0)r.reward+=q*price;else r.missing+=q;}
+   }else if(buyIds.includes(e.type)){
     const lines=Array.isArray(d.items)?d.items:(e.type===4201&&d.item!=null?[{id:d.item,qty:d.quantity??d.amount??1}]:[]);
     for(const x of lines){const id=Number(x.id),q=Number(x.qty??1);if(!known.has(id)||!Number.isSafeInteger(q)||q<1)continue;
      const r=row(id);r.bought+=q;const each=Number(d.cost_each),total=Number(d.cost_total);
@@ -4675,12 +4686,32 @@ document.addEventListener('click',function(event){
    }
   }
   const body=$("autoPackRows");body.replaceChildren();
-  const totals=[...rows.values()].reduce((a,r)=>({bought:a.bought+r.bought,opened:a.opened+r.opened,spend:a.spend+r.spend,cash:a.cash+r.cash,unknown:a.unknown||r.unknown}),{bought:0,opened:0,spend:0,cash:0,unknown:false});
-  $("autoPackTotals").textContent="Day total: "+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" spent · "+money(totals.cash)+" cash found.";
-  for(const r of [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name))){
-   const tr=document.createElement("tr");for(const v of [r.name,r.bought,r.unknown?money(r.spend)+" + unknown":money(r.spend),r.opened,money(r.cash)]){const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);}body.appendChild(tr);
+  const all=[...rows.values()], totals=all.reduce((a,r)=>({bought:a.bought+r.bought,opened:a.opened+r.opened,spend:a.spend+r.spend,cash:a.cash+r.cash,reward:a.reward+r.reward,missing:a.missing+r.missing,unknown:a.unknown||r.unknown}),{bought:0,opened:0,spend:0,cash:0,reward:0,missing:0,unknown:false});
+  $("autoPackTotals").textContent="Day: "+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" purchase spend · "+money(totals.cash)+" cash · "+money(totals.reward)+(totals.missing?" + unpriced rewards":"")+" item value.";
+  for(const r of all.sort((a,b)=>a.name.localeCompare(b.name))){
+   const tr=document.createElement("tr");
+   const cost=r.bought?r.spend/r.bought:null;
+   for(const v of [r.name,r.bought,r.unknown?money(r.spend)+" + unknown":money(r.spend),r.opened,money(r.cash),money(r.reward)+(r.missing?" + unpriced":""),cost===null||r.unknown?"Unknown":money(cost)]){
+    const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);
+   }
+   body.appendChild(tr);
+   if(r.items.size){const detail=document.createElement("tr"),td=document.createElement("td");td.colSpan=7;td.textContent="Rewards: "+[...r.items].map(([id,q])=>(state.catalogue[id]?.name||"Item #"+id)+" × "+q).join(" · ");detail.appendChild(td);body.appendChild(detail);}
   }
-  if(!rows.size){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No confirmed pack activity for this day yet.";tr.appendChild(td);body.appendChild(tr);}
+  if(!rows.size){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=7;td.textContent="No confirmed pack activity for this day yet.";tr.appendChild(td);body.appendChild(tr);}
+ }
+ async function priceRewards(dayKey){
+  const from=Date.parse(dayKey+"T00:00:00Z")/1000,ids=new Set();
+  for(const e of Object.values(state.logs))if(e.time>=from&&e.time<from+86400&&openingIds.includes(e.type))for(const id of rewards(e.data||{}).keys())ids.add(id);
+  for(const id of ids){
+   const old=state.prices[id];if(old?.price>0)continue;
+   try{
+    const p=await get(api+"/api/market/"+encodeURIComponent(id));
+    const market=p.itemmarket??p.market?.itemmarket??p;
+    const prices=(Array.isArray(market.listings)?market.listings:[]).map(x=>Number(x.price)).filter(x=>Number.isFinite(x)&&x>0);
+    if(prices.length){state.prices[id]={price:Math.min(...prices),checkedAt:new Date().toISOString()};save();}
+   }catch(_){/* Missing prices remain unknown and retry on the next sync. */}
+   await new Promise(resolve=>setTimeout(resolve,1100));
+  }
  }
  async function get(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("Torn request failed (HTTP "+r.status+")");const p=await r.json();if(p.error)throw Error(String(p.error));return p;}
  async function scan(dayKey){
@@ -4721,6 +4752,7 @@ document.addEventListener('click',function(event){
     state={...state,catalogue};
    }catch(_){}
    await scan(d);
+   await priceRewards(d);
    if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Checks every 30 seconds on this tab, every 2.5 minutes elsewhere while visible.";
   }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
   finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();}
