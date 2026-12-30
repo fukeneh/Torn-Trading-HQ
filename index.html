@@ -405,6 +405,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     <p class="small">Grouped by local calendar day. Profit and ROI use sales with known cost basis, after sale fees.</p>
     <div id="dailyProfitGraph" aria-label="Daily realized profit graph" style="display:grid;gap:8px;margin:16px 0"></div>
     <div class="tablewrap"><table><thead><tr><th>Day</th><th>Units bought</th><th>Purchase spend</th><th>Units sold</th><th>Gross sales</th><th>Fees</th><th>Cost of sold items</th><th>Realized profit</th><th>ROI %</th></tr></thead><tbody id="dailyHistoryRows"></tbody></table></div>
+    <h3 style="margin-top:20px">Today’s item-by-item ledger</h3><p class="small">Purchases, pack openings and market sales are shown separately. Opening ROI values the rewards at their recorded market prices; resale ROI uses actual sale proceeds after fees and known cost basis.</p><div class="tablewrap"><table><thead><tr><th>Item / pack type</th><th>Purchased</th><th>Opened</th><th>Sold</th><th>Purchase spend</th><th>Resale profit</th><th>Resale ROI</th><th>Opening profit</th><th>Opening ROI</th></tr></thead><tbody id="dailyItemLedgerRows"></tbody></table></div><div id="dailyItemLedgerEmpty" class="empty">No item activity recorded today.</div>
     <div id="dailyHistoryEmpty" class="empty">No daily activity recorded yet.</div>
   </div>
   <div class="section">
@@ -2825,6 +2826,24 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
       '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.sold ? fmt(d.profit) : "—") + (d.unknown ? " (includes $0 assumed cost)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.roiProfit/d.cost*100) : "—") + '</td></tr>'
     ).join("");
+    const itemLedger=new Map();
+    const getItem=(name)=>{const key=String(name||"Unknown");if(!itemLedger.has(key))itemLedger.set(key,{name:key,bought:0,opened:0,sold:0,spend:0,resaleProfit:0,resaleCost:0,openingProfit:0,openingCost:0});return itemLedger.get(key);};
+    const today=tctDay(new Date());
+    for(const tx of ledger.transactions||[]){
+      const dt=new Date(tx.date);if(tctDay(dt)!==today)continue;
+      const q=Math.max(0,Number(tx.quantity)||0),price=Math.max(0,Number(tx.price)||0);if(!q)continue;
+      const row=getItem(tx.item);
+      if(tx.type==="purchase"&&tx.source!=="Supply pack opening"){row.bought+=q;row.spend+=q*price;}
+      else if(tx.type==="consume"&&tx.source==="Supply pack opening"){row.opened+=q;row.openingCost+=q*price;}
+      else if(tx.type==="sale"){
+        row.sold+=q;const a=saleAccounting(tx);row.resaleProfit+=a.profit;row.resaleCost+=a.cost;
+      }
+    }
+    const openingStats=typeof window.getSupplyPackDailyTypeStats==="function"?window.getSupplyPackDailyTypeStats(today):[];
+    for(const p of openingStats){const row=getItem(p.item);row.opened=Math.max(row.opened,Number(p.packs)||0);row.openingCost=Number(p.netCost)||row.openingCost;row.openingProfit=(Number(p.rewardValue)||0)-row.openingCost;}
+    const ledgerRows=[...itemLedger.values()].filter(x=>x.bought||x.opened||x.sold).sort((a,b)=>(b.resaleProfit+b.openingProfit)-(a.resaleProfit+a.openingProfit));
+    const body=$("dailyItemLedgerRows");if(body)body.innerHTML=ledgerRows.map(x=>'<tr><td>'+escapeHtml(x.name)+'</td><td>'+x.bought.toLocaleString()+'</td><td>'+x.opened.toLocaleString()+'</td><td>'+x.sold.toLocaleString()+'</td><td>'+fmt(x.spend)+'</td><td class="'+(x.resaleProfit>=0?"green":"red")+'">'+(x.sold?fmt(x.resaleProfit):"—")+'</td><td>'+(x.resaleCost>0?pct(x.resaleProfit/x.resaleCost*100):"—")+'</td><td class="'+(x.openingProfit>=0?"green":"red")+'">'+(x.opened&&x.openingCost?fmt(x.openingProfit):"—")+'</td><td>'+(x.openingCost>0?pct(x.openingProfit/x.openingCost*100):"—")+'</td></tr>').join("");
+    $("dailyItemLedgerEmpty").style.display=ledgerRows.length?"none":"block";
     const graphDays = [...days.entries()].filter(([,d]) => d.sold > 0).sort((a,b)=>a[0].localeCompare(b[0]));
     const maxAbs = Math.max(1, ...graphDays.map(([,d])=>Math.abs(d.profit)));
     $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily realized profit (after fees; unknown cost assumed $0)</div>' + graphDays.map(([day,d]) => {
