@@ -371,7 +371,13 @@ app.get('/api/price-history/:itemId', async (req, res, next) => {
 app.get('/api/performance-period', async (_req, res, next) => {
   try {
     if (!await initStorage()) return res.status(503).json({error:'Database unavailable'});
-    res.json({since: await readState('performance-period')});
+    const since = await readState('performance-period');
+    if (!await readState('test-period-dec29-2026-initialized')) {
+      await saveState('performance-period', '2026-12-29T00:00:00.000Z');
+      await saveState('test-period-dec29-2026-initialized', true);
+      return res.json({since:'2026-12-29T00:00:00.000Z'});
+    }
+    res.json({since});
   } catch (error) { next(error); }
 });
 app.post('/api/performance-period', async (_req, res, next) => {
