@@ -15,7 +15,7 @@
     <div class="card"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit">$0</div></div>
     <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
    </div>
-   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Individual success, failure and critical-failure logs are imported automatically. Existing manual entries and Organized Crime records are preserved.</div></div>
+   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously imported records, manual entries and Organized Crime records are preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
     <h2>Record Individual Crime</h2>
@@ -58,7 +58,7 @@
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
   const CRIME_LOG_TYPES=[217,218,219,136];
-  const CRIME_LOG_FROM=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
+  const CRIME_WINDOW_SECONDS=24*60*60;
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
     for(const [key,value] of Object.entries(source)){
@@ -104,7 +104,9 @@
     if(button)button.disabled=true;
     if(status)status.textContent="Checking Torn crime logs…";
     try{
-      const params=new URLSearchParams({log:CRIME_LOG_TYPES.join(","),limit:"5000",from:String(CRIME_LOG_FROM)});
+      const windowEnd=Math.floor(Date.now()/1000);
+      const windowStart=windowEnd-CRIME_WINDOW_SECONDS;
+      const params=new URLSearchParams({log:CRIME_LOG_TYPES.join(","),limit:"5000",from:String(windowStart),to:String(windowEnd)});
       const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store"});
       const payload=await response.json();
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
@@ -121,7 +123,7 @@
         individual=[...individual,...imported].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Initial history import is still running":" · History import complete");status.textContent="Connected · "+payload.logs.length+" stored Torn log records checked · "+imported.length+" new individual crime(s) imported"+syncNote+" · checked "+new Date().toLocaleTimeString();}
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Last 24 hours · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+imported.length+" new individual crime(s) imported"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       if(status)status.textContent="Automatic import unavailable: "+error.message+" · Manual records remain safe.";
     }finally{crimeSyncBusy=false;if(button)button.disabled=false;}
