@@ -114,7 +114,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
  }
  record("script_start","startup diagnostics installed");
  document.addEventListener("DOMContentLoaded",()=>record("dom_content_loaded"));
- window.addEventListener("load",()=>{record("window_load");setTimeout(()=>send("window_load"),1500)},{once:true});
+ window.addEventListener("load",()=>{record("window_load");record("runtime_watch_started","capturing delayed errors, long tasks and API activity for 5 minutes");setTimeout(()=>send("runtime_5min"),5*60*1000)},{once:true});
  window.addEventListener("pagehide",()=>send("pagehide"),{once:true});
  window.__hqStartupRecord=record;
 })();
@@ -616,8 +616,10 @@ function addFeeSettings() {
   if (!calculator || !tradesSection) return;
 
   // Remove the old adjustable fee fields.
-  document.getElementById("calcFee").parentElement.remove();
-  document.getElementById("tradeFee").parentElement.remove();
+  const calcFeeField = document.getElementById("calcFee");
+  const tradeFeeField = document.getElementById("tradeFee");
+  if (calcFeeField?.parentElement) calcFeeField.parentElement.remove();
+  if (tradeFeeField?.parentElement) tradeFeeField.parentElement.remove();
 
   // Add layout styling.
   const style = document.createElement("style");
