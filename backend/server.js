@@ -571,9 +571,13 @@ app.post('/api/crimes', async (req,res,next) => {
       const rewards=Array.isArray(x.rewards)?x.rewards.slice(0,100).map(r=>{
         const name=String(r?.name||'').trim(),quantity=Number(r?.quantity||1),value=r?.marketValue===null||r?.marketValue===undefined?null:Number(r.marketValue);
         if(!name||name.length>120||!Number.isSafeInteger(quantity)||quantity<1||(value!==null&&(!Number.isFinite(value)||value<0))) throw new Error('An item reward has invalid fields.');
-        return {name,quantity,marketValue:value,...(Number.isSafeInteger(Number(r?.itemId))&&Number(r.itemId)>0?{itemId:Number(r.itemId)}:{})};
+        const unitMarketPrice=r?.unitMarketPrice===null||r?.unitMarketPrice===undefined?null:Number(r.unitMarketPrice);
+        if(unitMarketPrice!==null&&(!Number.isFinite(unitMarketPrice)||unitMarketPrice<0)) throw new Error('An item reward has an invalid unit market price.');
+        return {name,quantity,marketValue:value,...(Number.isSafeInteger(Number(r?.itemId))&&Number(r.itemId)>0?{itemId:Number(r.itemId)}:{}),unitMarketPrice};
       }):[];
-      return {id,crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
+      const sourceLogIds=Array.isArray(x.sourceLogIds)?x.sourceLogIds.slice(0,100).map(v=>String(v).slice(0,64)):[];
+      const outcomeId=x.outcomeId===null||x.outcomeId===undefined?null:String(x.outcomeId).slice(0,40);
+      return {id,crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,sourceLogIds,outcomeId,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
     });
     const cleanOrganized=organized.map(x=>{
       const id=String(x?.id||''),type=String(x?.crimeType||'').trim(),date=String(x?.date||'');
