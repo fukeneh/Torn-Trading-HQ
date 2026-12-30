@@ -2410,7 +2410,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         tx.fees = marketFee + anonymousFee;
         tx.knownCostBasis = knownSold * current.averageCost;
         tx.unknownCostSold = unknownSold;
-        tx.realizedProfit = gross - tx.fees - tx.knownCostBasis;
+        tx.realizedProfit = knownSold > 0 ? (gross - tx.fees) * knownSold / qty - tx.knownCostBasis : null;
         tx.assumedZeroCostQuantity = unknownSold;
         if (!current.costedQuantity) current.averageCost = 0;
         tx.averageCostAfter = current.costedQuantity ? current.averageCost : null;
@@ -2935,23 +2935,26 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
   // Allocate proceeds and fees proportionally to units with a tracked cost.
   function saleAccounting(tx) {
     const q=Number(tx.quantity), p=Number(tx.price), gross=q*p, fees=Number(tx.fees||0);
-    if (!(q>0) || !Number.isFinite(p)) return {cost:0,profit:0,units:0,foundUnits:0,foundProfit:0};
+    if (!(q>0) || !Number.isFinite(p)) return {cost:0,profit:0,units:0,foundUnits:0,foundProfit:0,unknownUnits:0,unknownProceeds:0};
     const hasBasis=tx.knownCostBasis!=null && Number.isFinite(Number(tx.knownCostBasis));
-    const inferredBasis=!hasBasis && tx.realizedProfit!=null && Number.isFinite(Number(tx.realizedProfit)) ? gross-fees-Number(tx.realizedProfit) : null;
-    const basis=hasBasis ? Math.max(0,Number(tx.knownCostBasis)) : inferredBasis!=null ? Math.max(0,inferredBasis) : null;
-    const rawUnknown=tx.unknownCostSold==null ? (basis==null ? q : 0) : Number(tx.unknownCostSold);
-    const foundUnits=Math.min(q,Math.max(0,Number.isFinite(rawUnknown)?rawUnknown:0));
-    const units=q-foundUnits;
-    const cost=basis==null ? 0 : basis;
-    const knownNet=(gross-fees)*units/q;
-    const foundProfit=(gross-fees)*foundUnits/q;
-    return {cost,profit:units>0 && basis!=null ? knownNet-cost : 0,units,foundUnits,foundProfit};
+    // Never infer a cost basis from a legacy profit figure: older versions could
+    // have included unknown-cost stock as if its acquisition cost were $0.
+    const rawUnknown=tx.unknownCostSold==null ? (hasBasis ? 0 : q) : Number(tx.unknownCostSold);
+    const unknownUnits=Math.min(q,Math.max(0,Number.isFinite(rawUnknown)?rawUnknown:q));
+    const verifiedFound=Math.min(unknownUnits,Math.max(0,Number(tx.verifiedFoundQuantity??tx.foundCostQuantity??0)||0));
+    const units=q-unknownUnits;
+    const cost=hasBasis ? Math.max(0,Number(tx.knownCostBasis)) : 0;
+    const net=gross-fees;
+    const knownNet=net*units/q;
+    const foundProfit=net*verifiedFound/q;
+    const unknownProceeds=net*Math.max(0,unknownUnits-verifiedFound)/q;
+    return {cost,profit:units>0&&hasBasis?knownNet-cost:0,units,foundUnits:verifiedFound,foundProfit,unknownUnits:Math.max(0,unknownUnits-verifiedFound),unknownProceeds};
   }
   function trackedSale(tx) {
     const split=saleAccounting(tx);
     return {cost:split.cost,profit:split.profit,units:split.units};
   }
-  function totalSaleProfit(tx) { return Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0)-Number(tx.knownCostBasis||0); }
+  function totalSaleProfit(tx) { const a=saleAccounting(tx);return a.profit+a.foundProfit; }
   function tctDay(d) { return Number.isFinite(d.getTime()) ? d.toISOString().slice(0,10) : ""; }
   function renderPeriodReport(){
     const sel=$("reportRange");if(!sel)return;
@@ -2960,7 +2963,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     if(sel.value==="week")start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
     if(sel.value==="month")start.setUTCDate(1);
     const cutoff=sel.value==="all"?0:start.getTime();
-    let spend=0,gross=0,fees=0,cost=0,profit=0,found=0,sales=0,units=0;
+    let spend=0,gross=0,fees=0,cost=0,profit=0,found=0,unverified=0,sales=0,units=0;
     const days=new Map(), items=new Map();
     for(const tx of ledger.transactions||[]){
       const time=Date.parse(tx.date);if(!Number.isFinite(time)||time<cutoff||time>now.getTime())continue;
@@ -2968,12 +2971,12 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       if(tx.type==="purchase"){spend+=q*p;continue;}
       if(tx.type!=="sale")continue;
       const a=saleAccounting(tx),f=Number(tx.fees)||0;
-      gross+=q*p;fees+=f;cost+=a.cost;profit+=a.profit;found+=a.foundProfit;sales++;units+=q;
+      gross+=q*p;fees+=f;cost+=a.cost;profit+=a.profit;found+=a.foundProfit;unverified+=a.unknownProceeds;sales++;units+=q;
       const d=tctDay(new Date(time));days.set(d,(days.get(d)||0)+a.profit);
       const key=String(tx.item||"Unknown");const g=items.get(key)||{units:0,profit:0,cost:0};g.units+=q;g.profit+=a.profit;g.cost+=a.cost;items.set(key,g);
     }
     const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+value+'</div></div>';
-    $("reportMetrics").innerHTML=metric("Purchase spend",fmt(spend))+metric("Gross sales",fmt(gross))+metric("Sale fees",fmt(fees))+metric("Realized trading profit",fmt(profit))+metric("Found / unknown-cost proceeds",fmt(found))+metric("Net trading cash movement",fmt(gross-fees-spend))+metric("ROI on known cost",cost>0?pct(profit/cost*100):"—")+metric("Average profit per sale",sales?fmt(profit/sales):"—");
+    $("reportMetrics").innerHTML=metric("Purchase spend",fmt(spend))+metric("Gross sales",fmt(gross))+metric("Sale fees",fmt(fees))+metric("Realized trading profit",fmt(profit))+metric("Verified found-item profit",fmt(found))+metric("Unverified sale proceeds",fmt(unverified))+metric("Net trading cash movement",fmt(gross-fees-spend))+metric("ROI on known cost",cost>0?pct(profit/cost*100):"—")+metric("Average verified profit per sale",sales?fmt(profit/sales):"—");
     $("reportItems").innerHTML=[...items.entries()].sort((a,b)=>b[1].profit-a[1].profit).map(([name,g])=>'<tr><td>'+escapeHtml(name)+'</td><td>'+g.units.toLocaleString()+'</td><td class="'+(g.profit>=0?"green":"red")+'">'+fmt(g.profit)+'</td><td>'+(g.cost>0?pct(g.profit/g.cost*100):"—")+'</td></tr>').join("");
     const sorted=[...days.entries()].sort((a,b)=>b[1]-a[1]);
     $("reportBreakdown").textContent=sales? sales+" sales · "+units+" units sold · Best day: "+sorted[0][0]+" ("+fmt(sorted[0][1])+")":"No sales in this period.";
@@ -2998,7 +3001,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     return Math.max(Math.ceil(required/.85),noAnonMax+1);
   }
   function renderCapitalOverview() {
-    let cost=0,value=0,matchedCost=0,priced=0,missing=0,unknown=0;
+    let cost=0,value=0,matchedCost=0,knownCostValue=0,priced=0,missing=0,unknown=0;
     for(const e of Object.values(ledger.inventory || {})){
       const q=Number(e.quantity)||0;if(q<=0)continue;
       const cq=Math.min(q,Math.max(0,e.costedQuantity==null?q:Number(e.costedQuantity)||0));
@@ -3021,15 +3024,15 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         (Number.isFinite(tornBaseValue)&&tornBaseValue>0 ? tornBaseValue : 0) ||
         activeMarketPrice(e.item);
       if(!(price>0)){missing+=q;continue;}
-      priced+=q;value+=q*price*.95;matchedCost+=c;
+      priced+=q;value+=q*price*.95;matchedCost+=c;knownCostValue+=Math.min(q,cq)*price*.95;
     }
     $("capCost").textContent=fmt(cost);
     $("capValue").textContent=priced?fmt(value):"Unavailable";
-    $("capPotential").textContent=priced?fmt(value-matchedCost):"—";
-    $("capPotential").className="metric "+(value-matchedCost>=0?"green":"red");
+    $("capPotential").textContent=priced?fmt(knownCostValue-matchedCost):"—";
+    $("capPotential").className="metric "+(knownCostValue-matchedCost>=0?"green":"red");
     const wallet=window.tornDashboardCash ?? null;
     $("capPortfolio").textContent=wallet==null?"Unavailable":(missing?"≥ ":"")+fmt(wallet+value);
-    $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Estimates exclude unpriced stock and optional anonymous fees.";
+    $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Potential profit includes only priced units with recorded cost basis; estimated market value is not confirmed sale proceeds.";
   }
   function renderDashboardDaily() {
     renderCapitalOverview();
@@ -3129,7 +3132,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       }
     }
     $("dailyHistoryRows").innerHTML = [...days.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([day,d]) =>
-      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.sold ? fmt(d.profit) : "—") + (d.unknown ? " (includes $0 assumed cost)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.roiProfit/d.cost*100) : "—") + '</td></tr>'
+      '<tr><td>' + day + '</td><td>' + d.bought + '</td><td>' + fmt(d.spend) + '</td><td>' + d.sold + '</td><td>' + fmt(d.gross) + '</td><td>' + fmt(d.fees) + '</td><td>' + (d.known ? fmt(d.cost) : "—") + '</td><td class="' + (d.profit >= 0 ? "green" : "red") + '">' + (d.sold ? fmt(d.profit) : "—") + (d.unknown ? " (unverified cost excluded)" : "") + '</td><td>' + (d.cost > 0 ? pct(d.roiProfit/d.cost*100) : "—") + '</td></tr>'
     ).join("");
     const itemLedger=new Map();
     const getItem=(name)=>{const key=String(name||"Unknown");if(!itemLedger.has(key))itemLedger.set(key,{name:key,bought:0,opened:0,sold:0,spend:0,resaleProfit:0,resaleCost:0,openingProfit:0,openingCost:0});return itemLedger.get(key);};
@@ -3151,12 +3154,12 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     $("dailyItemLedgerEmpty").style.display=ledgerRows.length?"none":"block";
     const graphDays = [...days.entries()].filter(([,d]) => d.sold > 0).sort((a,b)=>a[0].localeCompare(b[0]));
     const maxAbs = Math.max(1, ...graphDays.map(([,d])=>Math.abs(d.profit)));
-    $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily realized profit (after fees; unknown cost assumed $0)</div>' + graphDays.map(([day,d]) => {
+    $("dailyProfitGraph").innerHTML = graphDays.length ? '<div class="small">Daily verified profit (after fees; unknown acquisition cost excluded)</div>' + graphDays.map(([day,d]) => {
       const width = Math.abs(d.profit)/maxAbs*50;
       const left = d.profit < 0 ? 50-width : 50;
       const color = d.profit < 0 ? "#dc5353" : "#22a06b";
       return '<div style="display:grid;grid-template-columns:90px minmax(70px,1fr) 95px;gap:8px;align-items:center;font-size:12px"><span>' + day + '</span><div style="height:20px;position:relative;background:rgba(128,128,128,.12);border-radius:4px"><div style="position:absolute;left:50%;height:100%;border-left:1px solid #888"></div><div style="position:absolute;top:3px;height:14px;border-radius:3px;background:' + color + ';left:' + left + '%;width:' + width + '%"></div></div><span style="text-align:right;color:' + color + '">' + fmt(d.profit) + (d.unknown ? '*' : '') + '</span></div>';
-    }).join("") + (graphDays.some(([,d])=>d.unknown) ? '<div class="small">* Untracked acquisition costs are assumed $0.</div>' : '') : '<div class="small">No sales available to graph yet.</div>';
+    }).join("") + (graphDays.some(([,d])=>d.unknown) ? '<div class="small">* Untracked acquisition costs are unverified and excluded from profit.</div>' : '') : '<div class="small">No sales available to graph yet.</div>';
     $("dailyHistoryEmpty").style.display = days.size ? "none" : "block";
   }
   let performanceSince = null;
@@ -3345,7 +3348,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
     $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized trading profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees))+metric("Found item profit",fmt(total.foundProfit),"green");
     const note=$ (ids[1]);
-    if(note) note.textContent=total.unknown||total.unpriced?"Found item profit is net proceeds from $0-cost or unknown-cost units after fees. It is shown separately and excluded from realized trading profit and ROI. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+    if(note) note.textContent=total.unknown||total.unpriced?"Found item profit includes only explicitly verified zero-cost acquisitions. Unknown-cost proceeds are excluded from profit and ROI until their acquisition cost is verified. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
 
     const recentGroups=[...groups.entries()].filter(([,g])=>period ? (g.bought || g.sold) : g.moved24);
     const categoryOfName=name=>{
