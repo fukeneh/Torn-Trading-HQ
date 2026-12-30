@@ -271,6 +271,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. Sync the selected Torn day when you open this view or press Sync day. No timed polling or opening session is required. Existing session history is preserved.</p>
     <label for="autoPackDay">Torn day (UTC)</label>
     <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
+    <p id="autoPackTotals" class="small"></p>
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
     <p class="small">Only confirmed pack activity is shown. Unknown purchase costs are not treated as zero. Historical session reports remain below.</p>
@@ -4649,6 +4650,8 @@ document.addEventListener('click',function(event){
    }
   }
   const body=$("autoPackRows");body.replaceChildren();
+  const totals=[...rows.values()].reduce((a,r)=>({bought:a.bought+r.bought,opened:a.opened+r.opened,spend:a.spend+r.spend,cash:a.cash+r.cash,unknown:a.unknown||r.unknown}),{bought:0,opened:0,spend:0,cash:0,unknown:false});
+  $("autoPackTotals").textContent="Day total: "+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" spent · "+money(totals.cash)+" cash found.";
   for(const r of [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name))){
    const tr=document.createElement("tr");for(const v of [r.name,r.bought,r.unknown?money(r.spend)+" + unknown":money(r.spend),r.opened,money(r.cash)]){const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);}body.appendChild(tr);
   }
@@ -4683,7 +4686,7 @@ document.addEventListener('click',function(event){
  }
  async function refresh(){
   if(busy)return;busy=true;
-  const d=selected;
+  const d=selected; $("syncPackDay").disabled=true; $("autoPackDay").disabled=true;
   try{
    $("autoPackStatus").textContent="Checking Torn logs for "+d+" UTC…";
    try{
@@ -4695,7 +4698,7 @@ document.addEventListener('click',function(event){
    await scan(d);
    if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Refresh when needed.";
   }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
-  finally{busy=false;render();}
+  finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();}
  }
  $("autoPackDay").value=selected;$("autoPackDay").max=day();
  $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;render();refresh();});
