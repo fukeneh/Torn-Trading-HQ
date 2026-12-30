@@ -2641,7 +2641,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("capValue").textContent=priced?fmt(value):"Unavailable";
     $("capPotential").textContent=priced?fmt(value-matchedCost):"—";
     $("capPotential").className="metric "+(value-matchedCost>=0?"green":"red");
-    $("capPortfolio").textContent=currentCash==null?"Unavailable":(missing?"≥ ":"")+fmt(currentCash+value);
+    const wallet=window.tornDashboardCash ?? null;
+    $("capPortfolio").textContent=wallet==null?"Unavailable":(missing?"≥ ":"")+fmt(wallet+value);
     $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Estimates exclude unpriced stock and optional anonymous fees.";
   }
   function renderDashboardDaily() {
@@ -3231,6 +3232,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const data = await response.json();
       if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
       currentCash = Number(data.cash);
+      window.tornDashboardCash = currentCash;
+      if (typeof window.renderTradingDashboard === "function") window.renderTradingDashboard();
       if ($("dashboardCash")) $("dashboardCash").textContent = fmt(currentCash);
       if ($("dashboardCashUpdated")) $("dashboardCashUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
       return currentCash;
