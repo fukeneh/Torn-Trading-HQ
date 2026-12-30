@@ -629,6 +629,58 @@ if (process.env.DATABASE_URL) {
   setInterval(samplePrices, 30_000).unref();
 }
 
+
+const crimeOriginAllowed = req => {
+  const origin=req.get('origin');
+  return Boolean(origin && FRONTEND_ORIGIN.split(',').map(s=>s.trim()).includes(origin));
+};
+app.get('/api/crimes', async (_req,res,next) => {
+  try {
+    if(!await initStorage()) return res.status(503).json({error:'Database unavailable'});
+    const [individual,organized]=await Promise.all([
+      readState('crime-tracker-individual-v1'),readState('crime-tracker-organized-v1')
+    ]);
+    res.set('Cache-Control','no-store');
+    res.json({individual:Array.isArray(individual)?individual:[],organized:Array.isArray(organized)?organized:[]});
+  } catch(error){next(error);}
+});
+app.post('/api/crimes', async (req,res,next) => {
+  try {
+    if(!crimeOriginAllowed(req)) return res.status(403).json({error:'Origin not allowed.'});
+    const individual=req.body?.individual, organized=req.body?.organized;
+    if(!Array.isArray(individual)||!Array.isArray(organized)||individual.length>10000||organized.length>5000)
+      return res.status(400).json({error:'Invalid crime history payload.'});
+    const validDate=v=>Number.isFinite(Date.parse(v));
+    const cleanIndividual=individual.map(x=>{
+      const id=String(x?.id||''); const type=String(x?.crimeType||'').trim();
+      const date=String(x?.date||''); const outcome=x?.outcome;
+      const cash=Number(x?.cashReward||0), expenses=Number(x?.expenses||0);
+      if(!id||id.length>100||!type||type.length>100||!validDate(date)||!['success','failure'].includes(outcome)||
+         !Number.isFinite(cash)||cash<0||!Number.isFinite(expenses)||expenses<0) throw new Error('An individual crime record has invalid fields.');
+      const rewards=Array.isArray(x.rewards)?x.rewards.slice(0,100).map(r=>{
+        const name=String(r?.name||'').trim(),quantity=Number(r?.quantity||1),value=Number(r?.marketValue||0);
+        if(!name||name.length>120||!Number.isSafeInteger(quantity)||quantity<1||!Number.isFinite(value)||value<0) throw new Error('An item reward has invalid fields.');
+        return {name,quantity,marketValue:value};
+      }):[];
+      return {id,crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
+    });
+    const cleanOrganized=organized.map(x=>{
+      const id=String(x?.id||''),type=String(x?.crimeType||'').trim(),date=String(x?.date||'');
+      if(!id||id.length>100||!type||type.length>100||!validDate(date)||!['success','failure','pending'].includes(x.outcome))
+        throw new Error('An Organized Crime record has invalid fields.');
+      const allocations=Array.isArray(x.allocations)?x.allocations.slice(0,100).map(a=>{
+        const member=String(a?.member||'').trim(),amount=Number(a?.amount||0);
+        if(!member||member.length>100||!Number.isFinite(amount)||amount<0) throw new Error('An OC payout allocation has invalid fields.');
+        return {member,amount,status:a.status==='paid'?'paid':'pending'};
+      }):[];
+      return {id,crimeType:type,date:new Date(date).toISOString(),outcome:x.outcome,members:Array.isArray(x.members)?x.members.slice(0,100).map(v=>String(v).slice(0,100)):[],factionCash:Number.isFinite(Number(x.factionCash))?Math.max(0,Number(x.factionCash)):0,factionItemRewards:String(x.factionItemRewards||'').slice(0,1000),losses:Number.isFinite(Number(x.losses))?Math.max(0,Number(x.losses)):0,allocations,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
+    });
+    if(!await initStorage()) return res.status(503).json({error:'Database unavailable'});
+    await Promise.all([saveState('crime-tracker-individual-v1',cleanIndividual),saveState('crime-tracker-organized-v1',cleanOrganized)]);
+    res.json({saved:true,individual:cleanIndividual.length,organized:cleanOrganized.length});
+  } catch(error){ if(error instanceof Error && error.message.includes('invalid')) return res.status(400).json({error:error.message}); next(error); }
+});
+
 app.use((error, req, res, _next) => {
   const status = Number(error.status) || 500;
   // Log the upstream message (never the request URL or API key) so Torn failures can be diagnosed.
