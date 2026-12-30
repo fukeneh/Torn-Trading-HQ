@@ -268,9 +268,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="supply-packs" class="tab">
   <div class="section">
     <h2>Automatic daily pack activity</h2>
-    <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. Activity is checked while this app is open. No start or fetch button is required. This activity view does not change inventory or historical sessions.</p>
+    <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. Sync the selected Torn day when you open this view or press Sync day. No timed polling or opening session is required. Existing session history is preserved.</p>
     <label for="autoPackDay">Torn day (UTC)</label>
-    <input type="date" id="autoPackDay">
+    <input type="date" id="autoPackDay"> <button class="btn primary" type="button" id="syncPackDay">Sync day</button>
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
     <p class="small">Only confirmed pack activity is shown. Unknown purchase costs are not treated as zero. Historical session reports remain below.</p>
@@ -4627,7 +4627,7 @@ document.addEventListener('click',function(event){
  const $=id=>document.getElementById(id);
  const day=()=>new Date().toISOString().slice(0,10);
  const money=n=>"$"+Math.round(n).toLocaleString("en-CA");
- let state={logs:{},catalogue:{},checked:{}}, busy=false, selected=day(), autoDay=true;
+ let state={logs:{},catalogue:{},checked:{}}, busy=false, selected=day();
  try {const saved=JSON.parse(localStorage.getItem(key)||"null");if(saved&&saved.logs&&saved.catalogue&&saved.checked)state=saved;}catch(_){}
  function save(){localStorage.setItem(key,JSON.stringify(state));}
  function render(){
@@ -4693,14 +4693,14 @@ document.addEventListener('click',function(event){
     state={...state,catalogue};
    }catch(_){}
    await scan(d);
-   if(selected===d)$("autoPackStatus").textContent="Last checked "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Automatic checks every 2.5 minutes while open.";
-  }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained; retrying automatically.";}
+   if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Refresh when needed.";
+  }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
   finally{busy=false;render();}
  }
  $("autoPackDay").value=selected;$("autoPackDay").max=day();
- $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;autoDay=v===day();render();refresh();});
- function tick(){if(autoDay&&selected!==day()){selected=day();$("autoPackDay").value=selected;$("autoPackDay").max=selected;render();}refresh();}
- render();tick();setInterval(tick,150000);
+ $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;render();refresh();});
+ $("syncPackDay").addEventListener("click",()=>{if(selected===day())$("autoPackDay").max=day();refresh();});
+ render();refresh();
 })();
 </script>
 
