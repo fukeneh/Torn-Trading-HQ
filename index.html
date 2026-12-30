@@ -2580,6 +2580,15 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }
     $("ledgerAudit").textContent="Duplicate IDs: "+duplicates.length+" · Records needing review: "+issues.length+(duplicates.length?" · "+duplicates.join(", "):"")+(issues.length?" · "+issues.slice(0,20).join("; "):"");
   }
+  function targetUnitPrice(cost,quantity,multiple){
+    if(!(cost>=0)||!(quantity>0))return 0;
+    const required=cost*multiple;
+    const standard=Math.ceil(required/.95);
+    if(!includeAnonymousFee || standard*quantity<=1000000)return standard;
+    const noAnonMax=Math.floor(1000000/quantity);
+    if(standard<=noAnonMax)return standard;
+    return Math.max(Math.ceil(required/.85),noAnonMax+1);
+  }
   function renderCapitalOverview() {
     let cost=0,value=0,matchedCost=0,priced=0,missing=0,unknown=0;
     for(const e of Object.values(ledger.inventory || {})){
@@ -2990,9 +2999,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const catalogueMatch=resolveLedgerCatalogueItem(entry.item,entry.itemId);
         const itemId=catalogueMatch?Number(catalogueMatch.id):0;
         const image=itemId?'<img src="https://www.torn.com/images/items/'+itemId+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">':'';
-        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
+        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1.25)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
       }).join("");
-      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Assumed $0 cost units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Assumed $0 cost units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
     }).join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
     const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? totalSaleProfit(tx) : 0), 0);
