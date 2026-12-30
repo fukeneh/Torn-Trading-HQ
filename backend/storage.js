@@ -110,3 +110,14 @@ export async function saveCataloguePrices(records) {
   `, [JSON.stringify(safe)]);
   return Number(result.rows[0]?.updated || 0);
 }
+
+export async function readCurrentPricesBulk(itemIds) {
+  const ids = [...new Set((Array.isArray(itemIds) ? itemIds : [])
+    .map(Number).filter(id => Number.isSafeInteger(id) && id > 0 && id <= 99999999))].slice(0,250);
+  if (!ids.length || !await initStorage()) return [];
+  const result = await pool.query(
+    'SELECT item_id,source,price,observed_at,expires_at,payload FROM hq_item_prices WHERE item_id = ANY($1::int[]) ORDER BY item_id,source',
+    [ids]
+  );
+  return result.rows;
+}
