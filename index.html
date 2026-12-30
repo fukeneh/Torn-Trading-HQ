@@ -65,6 +65,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
+<div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
+<div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Known remaining cost</div></div>
+<div class="card"><div class="metric-label">Estimated inventory value</div><div class="metric" id="capValue">—</div><div class="small">After standard sale fee</div></div>
+<div class="card"><div class="metric-label">Potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Priced stock with known cost only</div></div>
+<div class="card"><div class="metric-label">Portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
@@ -2540,7 +2545,26 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   }
   function totalSaleProfit(tx) { return Number(tx.quantity)*Number(tx.price)-Number(tx.fees||0)-Number(tx.knownCostBasis||0); }
   function tctDay(d) { return Number.isFinite(d.getTime()) ? d.toISOString().slice(0,10) : ""; }
+  function renderCapitalOverview() {
+    let cost=0,value=0,matchedCost=0,priced=0,missing=0,unknown=0;
+    for(const e of Object.values(ledger.inventory || {})){
+      const q=Number(e.quantity)||0;if(q<=0)continue;
+      const cq=Math.min(q,Math.max(0,e.costedQuantity==null?q:Number(e.costedQuantity)||0));
+      const c=cq*(Number(e.averageCost)||0);cost+=c;unknown+=q-cq;
+      const live=inventoryLivePrices.get(String(e.itemId));
+      const price=Number(live?.marketPrice)||activeMarketPrice(e.item);
+      if(!(price>0)){missing+=q;continue;}
+      priced+=q;value+=q*price*.95;matchedCost+=c;
+    }
+    $("capCost").textContent=fmt(cost);
+    $("capValue").textContent=priced?fmt(value):"Unavailable";
+    $("capPotential").textContent=priced?fmt(value-matchedCost):"—";
+    $("capPotential").className="metric "+(value-matchedCost>=0?"green":"red");
+    $("capPortfolio").textContent=currentCash==null?"Unavailable":(missing?"≥ ":"")+fmt(currentCash+value);
+    $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Estimates exclude unpriced stock and optional anonymous fees.";
+  }
   function renderDashboardDaily() {
+    renderCapitalOverview();
     renderDashboardDetails();
     const now = new Date();
     const sameDay = d => tctDay(d) === tctDay(now);
