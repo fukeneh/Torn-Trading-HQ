@@ -113,7 +113,7 @@ app.get('/api/market/:itemId', async (req, res, next) => {
       const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
       const market = data.itemmarket ?? data.market?.itemmarket ?? data;
       const marketPrice = lowestListingPrice(market.listings);
-      await saveCurrentPrice(Number(itemId),'market',marketPrice,result,marketPrice ? 5*60_000 : 30_000);
+      await saveCurrentPrice(Number(itemId),'market',marketPrice,result,marketPrice ? 30_000 : 30_000);
       const entry = { at: Date.now(), data: result };
       cache.set(key, entry);
       await saveState(cacheKey, entry);
@@ -192,15 +192,17 @@ app.post('/api/prices/catalogue', async (req,res,next) => {
     if(!origin || !FRONTEND_ORIGIN.split(',').map(s=>s.trim()).includes(origin)) return res.status(403).json({error:'Origin not allowed.'});
     const items=req.body?.items;
     if(!Array.isArray(items) || items.length>500) return res.status(400).json({error:'Expected up to 500 catalogue price records.'});
+    const records=[];
     for(const item of items){
       const id=Number(item?.itemId);
-      if(!Number.isSafeInteger(id)||id<1) continue;
-      for(const [source,value] of [['city',item.cityPrice],['base',item.basePrice]]){
+      if(!Number.isSafeInteger(id)||id<1||id>99999999) continue;
+      for(const [source,value,ttlMs] of [['city',item.cityPrice',24*60*60_000],['base',item.basePrice,7*24*60*60_000]]){
         const price=Number(value);
-        if(Number.isFinite(price)&&price>0) await saveCurrentPrice(id,source,price,{catalogue:true},source==='city'?24*60*60_000:7*24*60*60_000);
+        if(Number.isFinite(price)&&price>0) records.push({itemId:id,source,price,ttlMs});
       }
     }
-    res.json({saved:true,received:items.length});
+    const saved=await saveCataloguePrices(records);
+    res.json({saved:true,received:items.length,updated:saved});
   } catch(error){next(error);}
 });
 app.get('/api/bazaar/:itemId', async (req, res, next) => {
@@ -236,7 +238,7 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
       }
       const result = { listings: data.listings, dataTime: data.dataTime ?? null, cached: false, fetchedAt: new Date().toISOString() };
       const bazaarPrice = lowestListingPrice(data.listings);
-      await saveCurrentPrice(Number(itemId),'bazaar',bazaarPrice,result,bazaarPrice ? 60_000 : 30_000);
+      await saveCurrentPrice(Number(itemId),'bazaar',bazaarPrice,result,bazaarPrice ? 150_000 : 30_000);
       const entry = { at: Date.now(), data: result };
       cache.set(key, entry);
       await saveState(cacheKey, entry);
