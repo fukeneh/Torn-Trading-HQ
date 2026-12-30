@@ -3696,11 +3696,20 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }
     return activityRefreshPending;
   };
-  // Import both sides on opening and periodically while the dashboard is visible.
-  setTimeout(() => { if (!document.hidden) void window.refreshSessionActivity(); }, 9000);
-  setInterval(() => {
-    if (!document.hidden) void window.refreshSessionActivity();
-  }, 5 * 60_000);
+  // Automatically import completed sales and purchases, even outside a trading session.
+  // Keep the existing shared in-flight guard and source-log deduplication.
+  function autoRefreshActivity() {
+    if (!document.hidden) void window.refreshSessionActivity().catch(error => {
+      console.error("Automatic Torn activity sync failed", error);
+      activityDiagnostics.sales = "Sync failed; will retry automatically: " + (error.message || "Unknown error");
+      showActivityDiagnostics();
+    });
+  }
+  setTimeout(autoRefreshActivity, 9000);
+  setInterval(autoRefreshActivity, 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) autoRefreshActivity();
+  });
   window.refreshTradingDashboard = async function () {
     await window.refreshSessionActivity();
     if (typeof window.refreshTornCash === "function") await window.refreshTornCash();
