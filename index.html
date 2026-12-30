@@ -1999,7 +1999,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     const from = Math.floor(Date.parse("2026-12-29T00:00:00Z") / 1000);
     let to = Math.floor(Date.now() / 1000), rows = [], seen = new Set();
     for (let page = 0; page < 1000 && to >= from; page++) {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=" + ids + "&limit=100&from=" + from + "&to=" + to, {cache:"no-store"});
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=" + ids + "&limit=5000&from=" + from + "&to=" + to, {cache:"no-store"});
       const payload = await response.json();
       if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn activity logs unavailable.");
       const entries = Array.isArray(payload?.log) ? payload.log : [];
@@ -2012,7 +2012,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         const id = String(entry.id ?? "");
         if (id && !seen.has(id) && timestamp >= from && timestamp <= to) { seen.add(id); rows.push(entry); added++; }
       }
-      if (entries.length < 100 || oldest <= from) break;
+      if (entries.length < 5000 || oldest <= from) break;
       if (!Number.isFinite(oldest) || oldest > to || !added) throw new Error("Activity log pagination did not advance; backfill may be incomplete.");
       to = oldest - 1;
     }
@@ -4154,7 +4154,7 @@ document.addEventListener('click',function(event){
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Rewards were identified but the browser could not save the recovery preview: "+e.message);}
       const previewRows=[...rewardPreview.values()].sort((a,b)=>(Number(b.quantity)||0)-(Number(a.quantity)||0)).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+Number(x.quantity||0).toLocaleString()+"</td><td>Looking up…</td><td>Pending</td></tr>").join("");output.innerHTML="<h3>Rewards found so far</h3><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+previewRows+"</tbody></table></div><p>Reward quantities are saved on this device. Market values will fill in after price lookups finish.</p>";renderBatches();
       const purchaseFrom=Math.min(from,Math.floor(Date.now()/1000)-30*86400);
-      const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=100&from="+purchaseFrom,"Pack purchase logs for historical tracking");
+      const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom,"Pack purchase logs for historical tracking");
       if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=100)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
       const costs=new Map();for(const e of (buyPayload.log||[])){const type=Number(e?.details?.id??e?.log),d=e?.data||{};if(![1112,1225,4201].includes(type))continue;const lines=Array.isArray(d.items)?d.items:(type===4201&&d.item!=null?[{id:d.item,qty:d.quantity??d.amount??1}]:[]),each=Number(d.cost_each),total=Number(d.cost_total);for(let i=0;i<lines.length;i++){const x=lines[i],id=Number(x.id),qty=Number(x.qty??1);if(!groups.has(id)||!Number.isSafeInteger(qty)||qty<1)continue;const hasAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;const price=hasAmount(d.cost_each)?each:(lines.length===1&&hasAmount(d.cost_total)?total/qty:NaN),v=costs.get(id)||{qty:0,spend:0,bad:0};v.qty+=qty;if(Number.isFinite(price)&&price>=0)v.spend+=qty*price;else v.bad+=qty;costs.set(id,v);}}
       const packRows=[];for(const g of groups.values()){const n=g.logs.length;let c=costs.get(g.itemId)||{qty:0,spend:0,bad:0};if(c.bad)throw new Error("Purchase cost missing for "+g.item+". Cannot safely calculate ROI.");if(c.qty<n){const prior=ledger.inventory[String(g.item).trim().toLowerCase()];const knownAvailable=Math.max(0,Number(prior?.costedQuantity)||0);const unknownAvailable=Math.max(0,Number(prior?.unknownCostQuantity)||0);const needed=n-c.qty;const fromPrior=Math.min(needed,knownAvailable);if(fromPrior){const avg=Number(prior?.averageCost)||0;if(!(avg>0))throw new Error("Average purchase cost is missing for existing "+g.item+" inventory. Cannot safely calculate this session.");c.qty+=fromPrior;c.spend+=fromPrior*avg;}if(c.qty<n&&unknownAvailable>0)throw new Error("Some "+g.item+" opened in this session have unknown historical cost. Please reconcile their purchase history before recording this session.");}const purchased=Math.min(n,c.qty),found=Math.max(0,n-c.qty);g.packs=n;g.purchased=purchased;g.found=found;g.spend=c.qty?c.spend*(purchased/c.qty):0;g.net=Math.max(0,g.spend-g.cash);packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend:g.spend,cash:g.cash,net:g.net});}
