@@ -3763,8 +3763,19 @@ document.addEventListener('click',function(event){
       const packRows=[];for(const g of groups.values()){const n=g.logs.length,c=costs.get(g.itemId)||{qty:0,spend:0,bad:0};if(c.bad)throw new Error("Purchase cost missing for "+g.item+". Cannot safely calculate ROI.");const purchased=Math.min(n,c.qty),found=Math.max(0,n-c.qty);g.packs=n;g.purchased=purchased;g.found=found;g.spend=c.qty?c.spend*(purchased/c.qty):0;g.net=Math.max(0,g.spend-g.cash);packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend:g.spend,cash:g.cash,net:g.net});}
       const rewards=new Map();for(const g of groups.values())for(const x of g.items.values()){const v=rewards.get(x.itemId)||{...x};v.quantity+=rewards.has(x.itemId)?x.quantity:0;rewards.set(x.itemId,v);}
       const items=[...rewards.values()];if(!items.length)throw new Error("Opening logs found but no item rewards were identified.");
-      for(let i=0;i<items.length;i++){status.textContent="Checking market prices "+(i+1)+" of "+items.length+"…";try{const p=await tradeItemPrice(items[i].itemId);items[i].marketPrice=Number(p.price)||0;}catch(_){items[i].marketPrice=0;}if(i<items.length-1)await new Promise(r=>setTimeout(r,1200));}
-      if(items.some(x=>!(x.marketPrice>0)))throw new Error("Some reward market prices are unavailable. Retry Fetch; nothing has been saved.");
+      for(const item of items)item.marketPrice=0;
+      for(let attempt=0;attempt<2;attempt++){
+        const missing=items.filter(x=>!(x.marketPrice>0));
+        if(!missing.length)break;
+        if(attempt){status.textContent="Retrying missing reward prices in 30 seconds. Successful prices are retained…";await new Promise(r=>setTimeout(r,30000));}
+        for(let i=0;i<missing.length;i++){
+          const item=missing[i];status.textContent="Checking reward prices "+(i+1)+" of "+missing.length+"…";
+          try{const p=await tradeItemPrice(item.itemId);item.marketPrice=Number(p.price)||0;item.priceSource=p.source;}catch(e){item.priceError=e.message;}
+          if(i<missing.length-1)await new Promise(r=>setTimeout(r,1500));
+        }
+      }
+      const unpriced=items.filter(x=>!(x.marketPrice>0));
+      if(unpriced.length)throw new Error("Reward prices unavailable: "+unpriced.map(x=>x.name+" ("+x.itemId+")").join(", ")+". No batch was recorded. Retry Fetch later. "+(unpriced[0].priceError||""));
       const value=items.reduce((n,x)=>n+x.quantity*x.marketPrice,0),net=packRows.reduce((n,x)=>n+x.net,0);if(!(value>0))throw new Error("Reward market value is zero.");let allocated=0;
       const priced=items.map((x,i)=>{const cost=i===items.length-1?Math.max(0,net-allocated):net*x.quantity*x.marketPrice/value;allocated+=cost;const cat=catalogue.get(String(x.itemId));return {...x,marketValue:x.marketPrice,cityPrice:cityShopSellPrice(cat),allocatedCost:cost,unitCost:cost/x.quantity};});
       const bid=opening.id+":batch:"+String(opening.fetchFrom||opening.date).replace(/[^0-9]/g,""),first=Math.min(...[...groups.values()].flatMap(g=>g.logs.map(x=>x.time))),tx=[];for(const g of groups.values())tx.push({id:bid+":consume:"+g.itemId,sourceLogId:bid+":consume:"+g.itemId,date:new Date(Math.min(...g.logs.map(x=>x.time))*1000).toISOString(),type:"consume",item:g.item,itemId:g.itemId,quantity:g.packs,price:g.packs?g.spend/g.packs:0,source:"Supply pack opening"});
