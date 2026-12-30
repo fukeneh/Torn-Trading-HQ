@@ -13,11 +13,14 @@
     #crimeRows tr.failure-row { background:rgba(220,38,38,.07); }
   </style>
   <div class="section"><div class="row"><h2>Crime Tracker</h2><span class="small" id="crimeSaveStatus">Loading saved crime history…</span></div>
-   <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    <div class="card"><div class="metric-label">Individual attempts</div><div class="metric" id="crimeAttempts">0</div></div>
-    <div class="card"><div class="metric-label">Success rate</div><div class="metric" id="crimeSuccessRate">—</div></div>
+   <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+    <div class="card"><div class="metric-label">Total attempts</div><div class="metric" id="crimeAttempts">0</div></div>
+    <div class="card"><div class="metric-label">Successful attempts</div><div class="metric green" id="crimeSuccesses">0</div></div>
+    <div class="card"><div class="metric-label">Success rate</div><div class="metric green" id="crimeSuccessRate">—</div></div>
+    <div class="card"><div class="metric-label">Failed attempts</div><div class="metric red" id="crimeFailures">0</div></div>
+    <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
+    <div class="card"><div class="metric-label">Failure streak</div><div class="metric red" id="crimeFailureStreak">0</div></div>
     <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
-    <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously recorded individual and Organized Crime history is preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
@@ -225,6 +228,8 @@
   function render(){
     const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
     let streak=0;for(const x of [...individual].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))){if(x.outcome!=="failure")break;streak++;}
+    const failures=individual.filter(x=>x.outcome==="failure").length;
+    $("crimeSuccesses").textContent=success.toLocaleString();$("crimeFailures").textContent=failures.toLocaleString();$("crimeFailureRate").textContent=attempts?(failures/attempts*100).toFixed(1)+"%":"—";
     $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");$("crimeFailureStreak").textContent=streak;
     $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>'<tr class="'+(x.outcome==="failure"?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>').join("");
     $("crimeEmpty").style.display=individual.length?"none":"block";
