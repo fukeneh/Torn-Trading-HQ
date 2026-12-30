@@ -1677,12 +1677,65 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     loadInventoryLivePrices.latestRedraw = redraw;
     if (loadInventoryLivePrices.busy) return;
 
+    // Hydrate inventory prices in a single bulk read before making any live requests.
+    // This avoids one database/API round-trip per item when opening a large inventory.
+    const inventoryIds = [...new Set(rows.map(item => Number(item.id)).filter(id => Number.isSafeInteger(id) && id > 0))];
+    for (let offset = 0; offset < inventoryIds.length; offset += 250) {
+      const ids = inventoryIds.slice(offset, offset + 250);
+      try {
+        const response = await fetch("https://torn-trading-hq-api.onrender.com/api/prices/bulk", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ids}), cache:"no-store"
+        });
+        if (!response.ok) continue;
+        const payload = await response.json();
+        for (const item of rows) {
+          const key = String(item.id);
+          const sources = payload?.prices?.[key];
+          if (!sources || inventoryLivePrices.has(key)) continue;
+          const market = sources.market;
+          const bazaar = sources.bazaar;
+          const hydrated = {checked:true,lastCheckedAt:Date.now()};
+          if (Number(market?.price) > 0) {
+            hydrated.marketPrice = Number(market.price);
+            hydrated.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(key);
+            hydrated.marketStale = Boolean(market.stale);
+          }
+          const listings = Array.isArray(bazaar?.data?.listings) ? bazaar.data.listings : [];
+          const valid = listings.map(x => ({
+            price:Number(x?.price),
+            playerId:Number(x?.player_id ?? x?.playerId ?? x?.user_id),
+            player:String(x?.player_name ?? x?.playerName ?? x?.name ?? "Bazaar seller"),
+            itemId:Number(x?.item_id ?? x?.itemId ?? key),
+            updated:String(x?.updated ?? x?.last_checked ?? x?.lastChecked ?? "")
+          })).filter(x => Number.isFinite(x.price) && x.price > 0 &&
+            Number.isSafeInteger(x.playerId) && x.playerId > 0 &&
+            Number.isSafeInteger(x.itemId) && x.itemId > 0);
+          valid.forEach(x => { x.observedAt = bazaarObservedAt(x,bazaar.data); });
+          valid.sort((a,b) => bazaarFreshnessRank(a.observedAt)-bazaarFreshnessRank(b.observedAt) || a.price-b.price);
+          if (valid.length) {
+            const listing=valid[0], params=new URLSearchParams({userId:String(listing.playerId),highlightItem:String(listing.itemId)});
+            if(listing.updated) params.set("v",listing.updated);
+            hydrated.bazaarPrice=listing.price;
+            hydrated.bazaarSeller=listing.player;
+            hydrated.bazaarObservedAt=listing.observedAt;
+            hydrated.bazaarUrl="https://www.torn.com/bazaar.php?"+params.toString()+"#/";
+            hydrated.bazaarStale=Boolean(bazaar?.stale);
+          } else if (Number(bazaar?.price)>0) {
+            hydrated.bazaarPrice=Number(bazaar.price);
+            hydrated.bazaarStale=Boolean(bazaar.stale);
+          }
+          if (hydrated.marketUrl || hydrated.bazaarUrl || hydrated.bazaarPrice) inventoryLivePrices.set(key,hydrated);
+        }
+      } catch (_) { /* Existing per-item lookup remains the safe fallback. */ }
+    }
+
     const now = Date.now();
     const queue = rows.filter(item => {
       if (!item.id) return false;
       const previous = inventoryLivePrices.get(String(item.id));
-      const missingMarket = !previous?.marketUrl;
-      const missingBazaar = !previous?.bazaarUrl;
+      const missingMarket = !previous?.marketUrl || previous?.marketStale;
+      const missingBazaar = !previous?.bazaarUrl || previous?.bazaarStale;
       return (missingMarket || missingBazaar) &&
         now - Number(previous?.lastCheckedAt || 0) >= 30_000;
     });
