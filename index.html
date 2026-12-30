@@ -289,6 +289,16 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 
 <script>
+window.addEventListener("error", function(e) {
+  const el=document.getElementById("activityDiagnostics");
+  if(el) el.textContent="Dashboard startup error: "+(e.message||"Unknown error")+" (line "+(e.lineno||"?")+")";
+});
+window.addEventListener("unhandledrejection", function(e) {
+  const el=document.getElementById("activityDiagnostics");
+  if(el) el.textContent="Dashboard sync error: "+(e.reason?.message||String(e.reason));
+});
+</script>
+<script>
 async function refreshTornAccountIdentity() {
   const identity = document.getElementById("tornAccountIdentity");
   if (!identity) return;
@@ -3099,7 +3109,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   void loadPerformancePeriod();
   loadLedger();
   removeManualLedgerEntries();
-  refreshTornInventory(); syncTypeFields(); render();
+  try { refreshTornInventory(); syncTypeFields(); render(); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
   window.renderInventoryLedger = render;
   $("refreshDashboard").addEventListener("click", async function () {
     this.disabled = true; this.textContent = "Refreshing…";
