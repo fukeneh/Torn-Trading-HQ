@@ -281,6 +281,11 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
     <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th><th>Reward item value</th><th>Avg. bought cost</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
     <p class="small">Reward values use the first available market price after sync, not actual sale proceeds. Unknown costs and unpriced rewards are not treated as zero. Historical session reports remain below.</p>
+    <h3>Supply Pack Buy Price Advisor</h3>
+    <p class="small">Based on all saved personal openings, not general drop rates. Maximum buy price targets your Metric Settings ROI, after a 5% reward resale fee. Estimates are not guaranteed profits. Missing reward prices prevent a recommendation.</p>
+    <p id="packAdvisorTarget" class="small"></p>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Opened</th><th>Avg. cash + net rewards</th><th>Max buy price</th><th>Confidence</th></tr></thead><tbody id="packAdvisorRows"></tbody></table></div>
+    <p class="small">Confidence is a sample-size indicator only: under 10 low, 10–29 developing, 30+ larger sample. Prices may change and rare rewards can skew averages.</p>
   </div>
 
   <div class="section">
@@ -4685,6 +4690,26 @@ document.addEventListener('click',function(event){
     }
    }
   }
+  // Advisor always uses all saved personal opening logs, independently of the day filter.
+  const advisor=new Map();
+  for(const e of Object.values(state.logs)){
+   if(!openingIds.includes(e.type))continue;
+   const d=e.data||{},id=Number(d.item);if(!known.has(id))continue;
+   const a=advisor.get(id)||{id,name:state.catalogue[id]?.name||"Supply Pack #"+id,n:0,cash:0,net:0,missing:0};
+   a.n++;a.cash+=Math.max(0,Number(d.money)||0);
+   for(const [item,q] of rewards(d)){const price=Number(state.prices[item]?.price);if(Number.isFinite(price)&&price>0)a.net+=q*price*0.95;else a.missing+=q;}
+   advisor.set(id,a);
+  }
+  const target=Number(window.hqMetrics?.minRoi);
+  const roi=Number.isFinite(target)&&target>=0?target:25;
+  $("packAdvisorTarget").textContent="Target ROI: "+roi+"% · All saved openings · 5% resale fee on item rewards";
+  const ab=$("packAdvisorRows");ab.replaceChildren();
+  for(const a of [...advisor.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+   const tr=document.createElement("tr"),average=(a.cash+a.net)/a.n;
+   const vals=[a.name,a.n,a.missing?"Incomplete pricing":money(average),a.missing?"Pending prices":money(Math.floor(average/(1+roi/100))),a.n<10?"Low":a.n<30?"Developing":"Larger sample"];
+   for(const v of vals){const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);}ab.appendChild(tr);
+  }
+  if(!advisor.size){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="Sync opening logs to generate personal buy prices.";tr.appendChild(td);ab.appendChild(tr);}
   const body=$("autoPackRows");body.replaceChildren();
   const all=[...rows.values()], totals=all.reduce((a,r)=>({bought:a.bought+r.bought,opened:a.opened+r.opened,spend:a.spend+r.spend,cash:a.cash+r.cash,reward:a.reward+r.reward,missing:a.missing+r.missing,unknown:a.unknown||r.unknown}),{bought:0,opened:0,spend:0,cash:0,reward:0,missing:0,unknown:false});
   $("autoPackTotals").textContent=($("autoPackAllDays").checked?"All saved days: ":"Day: ")+totals.bought+" bought · "+totals.opened+" opened · "+money(totals.spend)+(totals.unknown?" + unknown":"")+" purchase spend · "+money(totals.cash)+" cash · "+money(totals.reward)+(totals.missing?" + unpriced rewards":"")+" item value.";
