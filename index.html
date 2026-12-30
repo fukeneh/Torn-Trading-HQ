@@ -2618,6 +2618,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       $("periodSince").textContent = performanceSince ? "Reporting since " + new Date(performanceSince).toLocaleString() : "Reporting all imported history until first reset.";
       $("resetPerformance").disabled = false;
       renderTradePerformance(true);
+      renderBatches();
     } catch {
       $("periodSince").textContent = "Database unavailable. Refresh to load the reporting period.";
       $("resetPerformance").disabled = true;
@@ -3803,11 +3804,12 @@ document.addEventListener('click',function(event){
     $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
     $("supplyItemsValue").textContent=cash(itemValue);
     $("supplyPotentialRoi").textContent=potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
-    const allPacks=batches.reduce((n,b)=>n+(Number(b.packs)||0),0);
-    const allSpend=batches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
-    const allCash=batches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
-    const allNet=batches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
-    const allItemValue=batches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
+    const periodBatches=batches.filter(b=>!performanceSince || Date.parse(b.date)>=Date.parse(performanceSince));
+    const allPacks=periodBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
+    const allSpend=periodBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
+    const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
+    const allNet=periodBatches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
+    const allItemValue=periodBatches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
     const allRoi=allNet>0?(allItemValue-allNet)/allNet*100:null;
     $("supplyAllSpend").textContent=cash(allSpend);
     $("supplyAllNetCost").textContent=cash(allNet);
@@ -3821,8 +3823,8 @@ document.addEventListener('click',function(event){
       return '<tr><td>'+new Date(b.date).toLocaleString()+'</td><td>'+b.packs+'</td><td>'+cash(b.totalCost)+'</td><td>'+cash(b.cashRecovered)+'</td><td>'+cash(b.netCost)+'</td><td>'+(b.items||[]).reduce((n,x)=>n+x.quantity,0)+'</td><td>'+cash(value)+'</td><td class="'+(profit>=0?'green':'red')+'">'+cash(profit)+'</td><td>'+(b.netCost>0?((profit/b.netCost)*100).toFixed(1)+'%':'—')+'</td></tr>';
     });
     const typeTotals=new Map();
-    for(const batch of batches){for(const p of (batch.packTypes||[])){const key=String(p.itemId||p.item||"");const t=typeTotals.get(key)||{item:p.item,itemId:Number(p.itemId)||0,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};if(!t.itemId&&Number(p.itemId)>0)t.itemId=Number(p.itemId);t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;typeTotals.set(key,t);}}
-    for(const t of typeTotals.values()){const related=batches.filter(b=>(b.packTypes||[]).some(p=>(t.itemId&&Number(p.itemId)===t.itemId)||(!t.itemId&&p.item===t.item)));t.rewardValue=related.reduce((n,b)=>n+(b.packTypes||[]).filter(p=>(t.itemId&&Number(p.itemId)===t.itemId)||(!t.itemId&&p.item===t.item)).reduce((v,p)=>v+(Number(p.rewardValue)||0),0),0);t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
+    for(const batch of periodBatches){for(const p of (batch.packTypes||[])){const key=String(p.itemId||p.item||"");const t=typeTotals.get(key)||{item:p.item,itemId:Number(p.itemId)||0,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};if(!t.itemId&&Number(p.itemId)>0)t.itemId=Number(p.itemId);t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;typeTotals.set(key,t);}}
+    for(const t of typeTotals.values()){const related=periodBatches.filter(b=>(b.packTypes||[]).some(p=>(t.itemId&&Number(p.itemId)===t.itemId)||(!t.itemId&&p.item===t.item)));t.rewardValue=related.reduce((n,b)=>n+(b.packTypes||[]).filter(p=>(t.itemId&&Number(p.itemId)===t.itemId)||(!t.itemId&&p.item===t.item)).reduce((v,p)=>v+(Number(p.rewardValue)||0),0),0);t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
     $("supplyPackTypeRows").innerHTML=[...typeTotals.values()].map(t=>{
       const packId=Number(t.itemId)||Number((batches.flatMap(b=>b.packTypes||[]).find(p=>p.item===t.item)||{}).itemId)||0;
       const fallback=packId?"https://api.lazerpent.com/item/"+packId+".png":"";
