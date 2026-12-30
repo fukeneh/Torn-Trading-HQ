@@ -3955,6 +3955,14 @@ document.addEventListener('click',function(event){
   const BATCH_KEY = "tornTradingHQ.supplyPackBatches.v1";
   const $ = id => document.getElementById(id);
   const cash = n => "$" + Math.round(Number(n)||0).toLocaleString("en-CA");
+  async function fetchSupplyBankLogs(from,to) {
+    const params=new URLSearchParams({log:OPEN_LOG_IDS.join(","),limit:"5000",from:String(from),to:String(to)});
+    const payload=await fetchSupplyJson(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
+    if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central log bank returned an invalid response. No supply-pack data was changed.");
+    if(!payload.sync?.backfillComplete)throw new Error("Central log bank is still importing historical logs. Supply Packs will wait until the backfill is complete; existing history is untouched.");
+    if(payload.sync?.lastError)throw new Error("Central log bank reports an ingestion issue: "+payload.sync.lastError+". Existing supply-pack history is untouched.");
+    return payload.logs;
+  }
   async function fetchSupplyJson(url,label) {
     for(let attempt=0;attempt<3;attempt++) {
       let response, body, payload;
@@ -4130,16 +4138,13 @@ document.addEventListener('click',function(event){
     if(supplyProcessing)return false;
     if(!opening){status.textContent="Press Start before opening packs.";return false;}
     if(!opening.resumeBatchId&&batches.some(x=>x.openingId===opening.id)){status.textContent="This session was already recorded.";return;}
-    supplyProcessing=true;button.disabled=true;output.innerHTML="";status.textContent="Fetching Torn opening logs and reward prices…";
+    supplyProcessing=true;button.disabled=true;output.innerHTML="";status.textContent="Reading today’s openings from the central log bank and checking reward prices…";
     try{
       const from=Math.floor(new Date(opening.fetchFrom||opening.date).getTime()/1000);
       let all=[];
       if(autoFetchedLogs&&autoFetchedLogs.id===opening.id){all=autoFetchedLogs.logs;autoFetchedLogs=null;}
       else{
-        for(let i=0;i<OPEN_LOG_IDS.length;i+=10){
-          const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+from+(opening.autoTo?"&to="+opening.autoTo:""),"Opening logs");
-          if(Array.isArray(p.log))all.push(...p.log);
-        }
+        all=await fetchSupplyBankLogs(from,opening.autoTo||Math.floor(Date.now()/1000));
       }
       let catalogue=new Map();try{catalogue=await getTradeCatalogue();}catch(catalogueError){status.textContent="Torn catalogue is unavailable. Continuing with pack IDs from the opening logs; names will use item IDs until the catalogue returns.";}const groups=new Map(),seen=new Set();
       for(const log of all){const lid=String(log.id??"");if(!lid||seen.has(lid))continue;seen.add(lid);const d=log.data||{},pid=Number(d.item);if(!Number.isSafeInteger(pid)||pid<=0)continue;const pack=catalogue.get(String(pid));let g=groups.get(pid);if(!g){g={itemId:pid,item:pack?.name||("Supply Pack #"+pid),logs:[],items:new Map(),cash:0};groups.set(pid,g);}g.logs.push({id:lid,time:Number(log.timestamp)||from});g.cash+=Number(d.money)||0;const add=(id,q)=>{const itemId=Number(id),qty=Number(q)||1;if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(qty)||qty<=0)return;const item=catalogue.get(String(itemId));const old=g.items.get(itemId)||{itemId,name:item?.name||("Item #"+itemId),quantity:0};old.quantity+=qty;g.items.set(itemId,old);};const addValue=(v,q)=>{if(Array.isArray(v)){for(const x of v)addValue(x);return;}if(v&&typeof v==="object"){if(v.id!=null)add(v.id,v.qty??v.quantity??q);return;}const id=Number(v);if(Number.isSafeInteger(id)&&id>0)add(id,q);};if(Array.isArray(d.items))for(const x of d.items)addValue(x);for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(!m)continue;addValue(d[k],d["qty"+m[1]]??d.quantity??1);}}
@@ -4242,15 +4247,12 @@ document.addEventListener('click',function(event){
         return;
       }
       let found=false,allLogs=[],tooMany=false;
-      for(let i=0;i<OPEN_LOG_IDS.length;i+=10){
-        const p=await fetchSupplyJson(API+"/api/logs?log="+OPEN_LOG_IDS.slice(i,i+10).join(",")+"&limit=100&from="+w.from+"&to="+w.to,"Automatic opening logs");
-        if(!Array.isArray(p.log))throw new Error("Opening log response is incomplete; retrying later.");
-        if(p.log.length>=100){tooMany=true;break;}
-        if(p.log.length){found=true;allLogs.push(...p.log);}
-      }
+      allLogs=await fetchSupplyBankLogs(w.from,w.to);
+      found=allLogs.length>0;
+      if(allLogs.length>=5000)tooMany=true;
       if(tooMany){
         const span=w.to-w.from;
-        if(span<60)throw new Error("A one-minute opening-log window still exceeds the API limit. Automatic import needs a narrower log query.");
+        if(span<60)throw new Error("A one-minute central-bank window still exceeds 5,000 records. Automatic import needs a narrower time window.");
         const mid=Math.floor((w.from+w.to)/2);
         state.pending={from:w.from,to:mid};
         state.queue=[{from:mid+1,to:w.to},...(Array.isArray(state.queue)?state.queue:[])];
@@ -4268,7 +4270,7 @@ document.addEventListener('click',function(event){
       localStorage.setItem(DISPLAY_KEY,id);
       showOpening();
       const ok=await processSupplyOpening();
-      if(ok){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Automatic supply batch recorded.";}
+      if(ok){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Automatic supply batch recorded from the central log bank.";}
       else{
         // Keep the pending window and preview for retry; never discard saved batches.
         if(opening?.id===id){localStorage.removeItem(OPEN_KEY);opening=null;showOpening();}
