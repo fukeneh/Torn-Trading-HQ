@@ -64,6 +64,13 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
+<div class="section" id="hqRankedDeals">
+<h2>Ranked market opportunities</h2>
+<p class="small">From the existing market gap scan only. Estimated after the 5% sale fee; assumes the next price tier can be sold. No guarantee of sale. Recheck listings before buying.</p>
+<label class="small">Rank by <select id="hqRankMode"><option value="profit">Total estimated profit</option><option value="roi">Return on investment</option></select></label>
+<div id="hqRankRows" class="small" aria-live="polite">Open Market Opportunities to scan.</div>
+<button class="btn" type="button" data-hq-tab="market-opportunities">Open market scan</button>
+</div>
 <div class="section" id="hqIntelligence">
 <h2>Trader performance · Last 7 days</h2>
 <p class="small">Rolling seven-day known-cost sales. Found-item profit and unknown-cost sales are excluded.</p>
@@ -1177,7 +1184,24 @@ function analyseMarketGap(item, marketPayload, minJump) {
   }
   return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
 }
+function renderHQRankedDeals() {
+  const root=document.getElementById("hqRankRows");if(!root)return;
+  const mode=document.getElementById("hqRankMode")?.value||"profit";
+  const rows=[...gapOpportunityResults].filter(d=>Number(d.roi)>=25 && Number(d.profit)>0)
+    .sort((a,b)=>Number(b[mode])-Number(a[mode])).slice(0,5);
+  root.replaceChildren();
+  if(!rows.length){root.textContent="No scanned opportunities currently meet the 25% ROI target. Scan Market Opportunities first.";return;}
+  for(const d of rows){
+    const line=document.createElement("p"), link=document.createElement("a");
+    link.href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(Number(d.itemId));
+    link.target="_blank";link.rel="noopener noreferrer";link.className="inventory-price-link market";link.textContent=d.item;
+    line.append(link,document.createTextNode(" · "+money(d.profit)+" estimated profit · "+pct(d.roi)+" ROI · "+Number(d.units).toLocaleString()+" units"));
+    root.append(line);
+  }
+}
+document.getElementById("hqRankMode")?.addEventListener("change",renderHQRankedDeals);
 function renderGapOpportunities() {
+  renderHQRankedDeals();
   const body=document.getElementById("gapOpportunityRows");
   if(!body)return;
   const rows=[...gapOpportunityResults].sort((a,b)=>b.profit-a.profit);
@@ -1193,7 +1217,7 @@ async function scanMarketGapBatch() {
     if(!scannerCatalogue.length)await loadScannerCatalogue();
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
     const minJump=Math.max(5,Math.min(500,Number(document.getElementById("gapMinJump")?.value)||20));
-    const start=gapScanCursor, batch=scannerCatalogue.slice(start,start+30);
+    const start=gapScanCursor; let batch=scannerCatalogue.slice(start,start+30);
     if(!batch.length){gapScanCursor=0;batch=scannerCatalogue.slice(0,30);}
     let checked=0,found=0;
     for(let i=0;i<batch.length;i+=3){
