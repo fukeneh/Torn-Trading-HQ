@@ -3951,4 +3951,35 @@ document.addEventListener('click',function(event){
   showOpening();
 })();
 </script>
+
+<script>
+/* Section navigation: collapse reporting panels without changing their data. */
+(() => {
+  const style=document.createElement("style");
+  style.textContent=`
+    .section.section-foldable {position:relative}
+    .section-foldable > .section-fold-control {display:flex;justify-content:flex-end;margin:0 0 8px}
+    .section-fold-control button {font-size:12px;min-height:30px}
+    .section-foldable.is-folded > :not(.section-fold-control) {display:none !important}
+    .section-foldable.is-folded > .section-fold-control {justify-content:space-between;align-items:center;margin:0}
+    .section-fold-title {display:none;font-weight:600}
+    .section-foldable.is-folded .section-fold-title {display:block}
+  `;
+  document.head.appendChild(style);
+  document.querySelectorAll("section.tab > .section").forEach((section,i)=>{
+    if(section.id==="dashboardDetails" || section.id==="sessionDetailPanel" || section.hidden)return;
+    const heading=section.querySelector(":scope > h2, :scope > .row h2");
+    if(!heading)return;
+    const name=heading.textContent.trim();
+    const bar=document.createElement("div");bar.className="section-fold-control";
+    const title=document.createElement("span");title.className="section-fold-title";title.textContent=name;
+    const button=document.createElement("button");button.type="button";button.className="btn";button.textContent="Collapse";button.setAttribute("aria-expanded","true");button.setAttribute("aria-label","Collapse "+name);
+    const key="tornTradingHQ.sectionFold.v1."+(section.id||section.closest("section.tab").id+"-"+i);
+    const set=folded=>{section.classList.toggle("is-folded",folded);button.textContent=folded?"Expand":"Collapse";button.setAttribute("aria-expanded",String(!folded));button.setAttribute("aria-label",(folded?"Expand ":"Collapse ")+name);};
+    section.classList.add("section-foldable");bar.append(title,button);section.prepend(bar);
+    try{set(localStorage.getItem(key)==="1");}catch(_){}
+    button.addEventListener("click",()=>{const folded=!section.classList.contains("is-folded");set(folded);try{localStorage.setItem(key,folded?"1":"0");}catch(_){}});
+  });
+})();
+</script>
 </body></html>
