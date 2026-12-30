@@ -188,15 +188,15 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </style>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Supply-pack item value (non-cash): —</div>
+<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Estimated supply-pack reward value (non-cash): —</div>
 <button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading… · View breakdown</button></div></div>
 <div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Last 24 hours — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the last 24 hours. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>\n<div class="section" id="dashboardTradingReport"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section" id="dashboardLedgerAudit"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
 <div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Known remaining cost</div></div>
 <div class="card"><div class="metric-label">Estimated inventory value</div><div class="metric" id="capValue">—</div><div class="small">After standard sale fee</div></div>
-<div class="card"><div class="metric-label">Potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Priced stock with known cost only</div></div>
-<div class="card"><div class="metric-label">Portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
+<div class="card"><div class="metric-label">Estimated potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Priced stock with known cost only</div></div>
+<div class="card"><div class="metric-label">Estimated portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
 <p class="small" id="activityDiagnostics" aria-live="polite">Torn log sync: waiting</p>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
@@ -347,11 +347,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Net cost</div><div class="metric" id="supplyNetCost">$0</div></div>
       <div class="card"><div class="metric-label">Cash found</div><div class="metric" id="supplyCashRecovered">$0</div></div>
       <div class="card"><div class="metric-label">Actual average unit cost</div><div class="metric" id="supplyAverageUnitCost">$0</div></div>
-      <div class="card"><div class="metric-label">Value of items found</div><div class="metric" id="supplyItemsValue">$0</div></div>
-      <div class="card"><div class="metric-label">Potential ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
+      <div class="card"><div class="metric-label">Estimated market value of reward items</div><div class="metric" id="supplyItemsValue">$0</div></div>
+      <div class="card"><div class="metric-label">Estimated ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
     <h3 style="margin-top:18px">Pack types opened today (UTC)</h3>
-    <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Reward value</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Est. reward value</th><th>Est. profit</th><th>Est. ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
     <h3 style="margin-top:18px">Purchased pack stock and cost basis</h3>
     <p class="small" id="supplyPurchaseStatus">Loading Torn pack purchase history…</p>
@@ -399,8 +399,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Period net cost</div><div class="metric" id="supplyAllNetCost">$0</div></div>
       <div class="card"><div class="metric-label">Period cash found</div><div class="metric" id="supplyAllCashRecovered">$0</div></div>
       <div class="card"><div class="metric-label">Period average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
-      <div class="card"><div class="metric-label">Period reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
-      <div class="card"><div class="metric-label">Period potential ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
+      <div class="card"><div class="metric-label">Period estimated reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
+      <div class="card"><div class="metric-label">Period estimated ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
     </div>
   </div>
 </section>
@@ -3031,7 +3031,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     $("capPotential").textContent=priced?fmt(knownCostValue-matchedCost):"—";
     $("capPotential").className="metric "+(knownCostValue-matchedCost>=0?"green":"red");
     const wallet=window.tornDashboardCash ?? null;
-    $("capPortfolio").textContent=wallet==null?"Unavailable":(missing?"≥ ":"")+fmt(wallet+value);
+    $("capPortfolio").textContent=wallet==null?"Unavailable":"≈ "+fmt(wallet+value);
     $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Potential profit includes only priced units with recorded cost basis; estimated market value is not confirmed sale proceeds.";
   }
   function renderDashboardDaily() {
@@ -3074,9 +3074,9 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     const rewardValueLabel = $("dashboardPackRewardValue");
     
     const packSummary=typeof window.getSupplyPackDailySummary==="function"?window.getSupplyPackDailySummary("rolling"):{packs:0,purchased:0,found:0,purchaseCost:0,cashFound:0,itemValue:packRecovery.rewardValue};
-    if(rewardValueLabel)rewardValueLabel.textContent="Supply-pack item value (non-cash): "+fmt(packSummary.itemValue);
+    if(rewardValueLabel)rewardValueLabel.textContent="Estimated supply-pack reward value (non-cash): "+fmt(packSummary.itemValue);
     const packSummaryLabel=$("dashboardPackDailySummary");
-    if(packSummaryLabel)packSummaryLabel.textContent="Supply packs today: "+packSummary.packs.toLocaleString()+" opened ("+packSummary.purchased.toLocaleString()+" purchased · "+packSummary.found.toLocaleString()+" found) · Acquisition cost: "+fmt(packSummary.purchaseCost)+" · Cash found: "+fmt(packSummary.cashFound)+" · Net cash cost: "+fmt(Math.max(0,packSummary.purchaseCost-packSummary.cashFound))+" · Reward items: "+fmt(packSummary.itemValue);
+    if(packSummaryLabel)packSummaryLabel.textContent="Supply packs today: "+packSummary.packs.toLocaleString()+" opened ("+packSummary.purchased.toLocaleString()+" purchased · "+packSummary.found.toLocaleString()+" found) · Acquisition cost: "+fmt(packSummary.purchaseCost)+" · Cash found: "+fmt(packSummary.cashFound)+" · Net cash cost: "+fmt(Math.max(0,packSummary.purchaseCost-packSummary.cashFound))+" · Est. reward items: "+fmt(packSummary.itemValue);
     if(packSummaryLabel){
       packSummaryLabel.onclick=()=>{
         const panel=$("dashboardPackDailyDetails"),wasOpen=!panel.hidden;
@@ -3346,9 +3346,9 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     for(const g of groups.values()) for(const k of Object.keys(total)) total[k]+=g[k];
     const roi=(p,c,unknown=0)=>c>0?pct(p/c*100):"—";
     const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
-    $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized trading profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees))+metric("Found item profit",fmt(total.foundProfit),"green");
+    $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized trading profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees))+metric("Verified zero-cost item profit",fmt(total.foundProfit),"green");
     const note=$ (ids[1]);
-    if(note) note.textContent=total.unknown||total.unpriced?"Found item profit includes only explicitly verified zero-cost acquisitions. Unknown-cost proceeds are excluded from profit and ROI until their acquisition cost is verified. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+    if(note) note.textContent=total.unknown||total.unpriced?"Verified zero-cost item profit includes only explicitly verified zero-cost acquisitions. Unknown-cost proceeds are excluded from profit and ROI until their acquisition cost is verified. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
 
     const recentGroups=[...groups.entries()].filter(([,g])=>period ? (g.bought || g.sold) : g.moved24);
     const categoryOfName=name=>{
@@ -3372,7 +3372,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         const marketUrl=catalogueItem?"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(catalogueItem.id):"https://www.torn.com/page.php?sid=ItemMarket";
         return '<tr><td class="'+nameClass+'"><a class="performance-market-link" data-item-name="'+escapeHtml(g.item)+'" href="'+escapeHtml(marketUrl)+'" target="_blank" rel="noopener noreferrer" title="Open in Torn Market">'+escapeHtml(g.item)+'</a></td><td>'+stock.toLocaleString()+'</td><td>'+g.boughtToday.toLocaleString()+'</td><td>'+g.d24.toLocaleString()+'</td><td>'+g.d7.toLocaleString()+'</td><td>'+(avg===null?"—":fmt(avg))+'</td><td>'+(target===null?"—":fmt(target))+'</td><td>'+(g.sold?fmt(g.gross/g.sold):"—")+'</td><td>'+fmt(g.spend)+'</td><td>'+fmt(g.gross)+'</td><td>'+fmt(g.fees)+'</td><td class="'+(profit>=0?"green":"red")+'">'+(g.sold?fmt(profit):"—")+(g.unknown||g.unpriced?" *":"")+'</td><td class="green">'+(g.sold?fmt(g.foundProfit):"—")+'</td><td>'+roi(g.profit,g.cost,g.unknown||g.unpriced)+'</td></tr>';
       }).join("");
-      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+items.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Purchases</small><b>'+fmt(totals.spend)+'</b></span><span><small>Sales</small><b>'+fmt(totals.gross)+'</b></span><span><small>Trading profit</small><b class="'+(totals.profit>=0?"green":"red")+'">'+fmt(totals.profit)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Found item profit</th><th>ROI</th></tr></thead><tbody>'+itemRows+'</tbody></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+items.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Purchases</small><b>'+fmt(totals.spend)+'</b></span><span><small>Sales</small><b>'+fmt(totals.gross)+'</b></span><span><small>Trading profit</small><b class="'+(totals.profit>=0?"green":"red")+'">'+fmt(totals.profit)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>In stock</th><th>Bought today (TCT)</th><th>Sold today (TCT)</th><th>Sold 7d</th><th>Avg purchase (stock)</th><th>Recommended sale</th><th>Avg sale</th><th>Purchase total</th><th>Sales total</th><th>Fees</th><th>Realized trading profit</th><th>Verified zero-cost item profit</th><th>ROI</th></tr></thead><tbody>'+itemRows+'</tbody></table></div></details>';
     }).join(""):'<div class="empty">No purchases or sales in this period.</div>';
 
   }
