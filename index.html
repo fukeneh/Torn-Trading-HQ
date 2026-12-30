@@ -228,12 +228,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small">After opening packs in Torn, press Fetch opening results from Torn once. The app will identify rewards, retrieve prices, allocate net cost, update inventory and save the batch automatically.</p><p class="small" id="supplyPackStatus" aria-live="polite"></p>
   </div>
   <div class="section">
-    <h2>Cumulative results by pack type</h2>
+    <div class="row"><h2>Cumulative results by pack type</h2><button class="btn" type="button" id="resetSupplyReport">Reset supply reporting period</button></div><p class="small" id="supplyReportPeriod"></p>
     <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Total spent</th><th>Average cost / pack</th><th>Cash recovered</th><th>Net cost</th><th>Reward value</th><th>Estimated profit</th><th>ROI</th></tr></thead><tbody id="supplyPackTypeRows"></tbody></table></div><div class="empty" id="supplyPackTypeEmpty">No pack types recorded yet.</div>
   </div>
   <div class="section">
     <h2>Cumulative individual rewards</h2>
-    <div class="small">Combined across all saved opening batches, grouped by reward item. Values use the market prices recorded when each batch was processed.</div>
+    <div class="small">Combined across opening batches in the supply reporting period, grouped by reward item. Values use the market prices recorded when each batch was processed.</div>
     <div class="tablewrap"><table><thead><tr><th>Reward item</th><th>Quantity received</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value</th><th>Total market value</th><th>Potential profit</th><th>ROI</th></tr></thead><tbody id="supplyRewardRows"></tbody></table></div><div class="empty" id="supplyRewardEmpty">No individual rewards recorded yet.</div>
   </div>
   <div class="section">
@@ -242,15 +242,15 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="empty" id="supplyBatchEmpty">No supply pack opening batches recorded yet.</div>
   </div>
   <div class="section">
-    <h2>All-time Supply Pack Summary</h2>
-    <p class="small">Totals across every saved opening session. These figures remain accumulated when you close a session.</p>
+    <h2>Supply Pack Period Summary</h2>
+    <p class="small">Totals for the current reporting period. Resetting starts a new period without deleting saved batches or changing inventory.</p>
     <div class="grid">
-      <div class="card"><div class="metric-label">All-time spent</div><div class="metric" id="supplyAllSpend">$0</div></div>
-      <div class="card"><div class="metric-label">All-time net cost</div><div class="metric" id="supplyAllNetCost">$0</div></div>
-      <div class="card"><div class="metric-label">All-time cash found</div><div class="metric" id="supplyAllCashRecovered">$0</div></div>
-      <div class="card"><div class="metric-label">All-time average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
-      <div class="card"><div class="metric-label">All-time reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
-      <div class="card"><div class="metric-label">All-time potential ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
+      <div class="card"><div class="metric-label">Period spent</div><div class="metric" id="supplyAllSpend">$0</div></div>
+      <div class="card"><div class="metric-label">Period net cost</div><div class="metric" id="supplyAllNetCost">$0</div></div>
+      <div class="card"><div class="metric-label">Period cash found</div><div class="metric" id="supplyAllCashRecovered">$0</div></div>
+      <div class="card"><div class="metric-label">Period average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
+      <div class="card"><div class="metric-label">Period reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
+      <div class="card"><div class="metric-label">Period potential ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
     </div>
   </div>
 </section>
@@ -3804,7 +3804,9 @@ document.addEventListener('click',function(event){
     $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
     $("supplyItemsValue").textContent=cash(itemValue);
     $("supplyPotentialRoi").textContent=potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
-    const periodBatches=batches.filter(b=>!performanceSince || Date.parse(b.date)>=Date.parse(performanceSince));
+    const supplySince=localStorage.getItem("tornTradingHQ.supplyReportSince.v1");
+    const periodBatches=batches.filter(b=>!supplySince || Date.parse(b.date)>=Date.parse(supplySince));
+    $("supplyReportPeriod").textContent=supplySince?"Reporting since "+new Date(supplySince).toLocaleString():"Reporting all saved supply batches.";
     const allPacks=periodBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
     const allSpend=periodBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
     const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
@@ -3832,7 +3834,7 @@ document.addEventListener('click',function(event){
       return '<tr><td>'+image+esc(t.item)+'</td><td>'+t.packs+'</td><td>'+t.purchased+'</td><td>'+t.found+'</td><td>'+cash(t.spend)+'</td><td>'+cash(t.packs?t.spend/t.packs:0)+'</td><td>'+cash(t.cash)+'</td><td>'+cash(t.net)+'</td><td>'+cash(t.rewardValue)+'</td><td class="'+(t.profit>=0?"green":"red")+'">'+cash(t.profit)+'</td><td>'+(t.roi===null?"—":t.roi.toFixed(1)+"%")+'</td></tr>';
     }).join("");
     const rewardTotals=new Map();
-    for(const batch of batches){for(const item of (batch.items||[])){const id=Number(item.itemId);if(!Number.isSafeInteger(id))continue;const row=rewardTotals.get(id)||{itemId:id,name:item.name||("Item "+id),quantity:0,cost:0,marketValue:0};const qty=Number(item.quantity)||0,unitMarket=Number(item.marketPrice??item.marketValue)||0,allocated=Number(item.allocatedCost)||0;row.quantity+=qty;row.cost+=allocated;row.marketValue+=qty*unitMarket;rewardTotals.set(id,row);}}
+    for(const batch of periodBatches){for(const item of (batch.items||[])){const id=Number(item.itemId);if(!Number.isSafeInteger(id))continue;const row=rewardTotals.get(id)||{itemId:id,name:item.name||("Item "+id),quantity:0,cost:0,marketValue:0};const qty=Number(item.quantity)||0,unitMarket=Number(item.marketPrice??item.marketValue)||0,allocated=Number(item.allocatedCost)||0;row.quantity+=qty;row.cost+=allocated;row.marketValue+=qty*unitMarket;rewardTotals.set(id,row);}}
     const rewardRows=[...rewardTotals.values()].sort((a,b)=>b.marketValue-a.marketValue).map(x=>{const profit=x.marketValue-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td><a href=\"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(x.itemId)+"\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open item in Torn Market\"><img src=\"https://www.torn.com/images/items/"+x.itemId+"/large.png\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" style=\"width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px\" onerror=\"this.onerror=null;this.src=this.src.replace('https://www.torn.com/images/items/','https://api.lazerpent.com/item/').replace('/large.png','.png')\"></a>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+cash(x.quantity?x.marketValue/x.quantity:0)+"</td><td>"+cash(x.marketValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
     $("supplyRewardRows").innerHTML=rewardRows.join("");
     $("supplyRewardEmpty").style.display=rewardRows.length?"none":"block";
@@ -3840,6 +3842,9 @@ document.addEventListener('click',function(event){
     $("supplyBatchRows").innerHTML=savedRows.join("");
     $("supplyBatchEmpty").style.display=batches.length?"none":"block";
   }
+  $("resetSupplyReport").addEventListener("click",()=>{
+    if(!confirm("Start a new supply pack reporting period? Saved batches, opening history and inventory will be preserved."))return;
+    try{localStorage.setItem("tornTradingHQ.supplyReportSince.v1",new Date().toISOString());renderBatches();$("supplyPackStatus").textContent="Supply reporting period reset. History preserved.";}catch(_){$("supplyPackStatus").textContent="Could not save the reporting period.";}\n  });
   $("refreshSupplyBatches").addEventListener("click",()=>{
     try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
     renderBatches();
