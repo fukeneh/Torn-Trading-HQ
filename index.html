@@ -4793,14 +4793,18 @@ document.addEventListener('click',function(event){
     if(reconciliationBusy)return;
     reconciliationBusy=true;
     try{
-      const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
+      // Reconcile purchases against each opening using a 48-hour pre-opening lookback.
+      // This keeps older saved batches reconcilable without changing their opening dates.
+      const batchDates=originalSupplyBatches.map(b=>Date.parse(b.date||b.startedAt||"")).filter(Number.isFinite);
+      const earliest=batchDates.length?Math.min(...batchDates):Date.now();
+      const from=Math.floor((earliest-48*60*60*1000)/1000),to=Math.floor(Date.now()/1000);
       const [opens,buy]=await Promise.all([
         fetchSupplyBankLogs(from,to),
         fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Wallet purchase history")
       ]);
       if(!Array.isArray(buy.log)||buy.log.length>=5000)throw Error("Incomplete purchase history");
       const ids=new Set(originalSupplyBatches.flatMap(b=>(b.packTypes||[]).map(p=>Number(p.itemId))));
-      const events=[],seen=new Set(),costs=new Map(),pools=new Map();
+      const events=[],seen=new Set(),pools=new Map();
       const valid=v=>v!=null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
       for(const e of buy.log){
         const d=e.data||{},lines=Array.isArray(d.items)?d.items:(d.item!=null?[{id:d.item,qty:d.quantity??1}]:[]);
@@ -4819,47 +4823,61 @@ document.addEventListener('click',function(event){
         openIds.add(key);events.push({id,q:1,t:Number(e.timestamp),key,buy:false});
       }
       events.sort((a,b)=>a.t-b.t||(a.buy!==b.buy?(a.buy?-1:1):a.key.localeCompare(b.key)));
+      const costs=new Map();
       for(const e of events){
-        const p=pools.get(e.id)||{q:0,c:0,unknown:false};
-        if(e.buy){p.q+=e.q;if(e.unit===null)p.unknown=true;else p.c+=e.q*e.unit;}
-        else{
-          if(p.q<1){costs.set(e.key,null);}
-          else{const unit=p.c/p.q;costs.set(e.key,p.unknown?null:unit);p.c-=unit;p.q--;if(!p.q){p.c=0;p.unknown=false;}}
+        const queue=pools.get(e.id)||[];
+        if(e.buy){
+          // Store each purchased unit separately: one missing price must not make
+          // every other pack in the same item pool unverified.
+          for(let i=0;i<e.q;i++)queue.push(e.unit===null?null:e.unit);
+        }else{
+          // A purchase is consumed at most once. No preceding purchase means
+          // this opened pack was found and therefore has a $0 acquisition cost.
+          costs.set(e.key,queue.length?queue.shift():0);
         }
-        pools.set(e.id,p);
+        pools.set(e.id,queue);
       }
       const used=new Set();
       const result=originalSupplyBatches.map(b=>{
         const copy={...b,packTypes:(b.packTypes||[]).map(p=>({...p})),items:(b.items||[]).map(x=>({...x}))};
         let total=0,unknown=0;
         for(const p of copy.packTypes){
-          let logs=p.openingLogIds||[];
+          let logs=Array.isArray(p.openingLogIds)?p.openingLogIds.map(String):[];
           // Older automatic batches can be linked to their exact closed UTC window.
-          // Only accept a match when the per-type count agrees exactly.
           if(!logs.length){
-            const windowId=String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/);
+            const windowId=String(b.openingId||"").match(/^auto-supply-(\\d+)-(\\d+)$/);
             if(windowId){
               const candidates=opens.filter(e=>Number(e.data?.item)===Number(p.itemId)&&Number(e.timestamp)>=Number(windowId[1])&&Number(e.timestamp)<=Number(windowId[2]));
               if(candidates.length===Number(p.packs))logs=candidates.map(e=>String(e.id));
             }
           }
-          if(logs.length!==Number(p.packs)||!logs.length){unknown+=Number(p.packs)||0;continue;}
-          let spend=0,missing=0,count=0;
-          for(const raw of logs){const key=String(raw);if(used.has(key)||!costs.has(key)||costs.get(key)==null){missing++;continue;}used.add(key);spend+=costs.get(key);count++;}
-          p.openingLogIds=logs;p.spend=spend;p.purchased=count;p.found=0;p.unverified=missing;
-          p.net=Math.max(0,spend-(Number(p.cash)||0));total+=spend;unknown+=missing;
+          let spend=0,purchased=0,found=0,missing=0;
+          for(const key of logs){
+            if(used.has(key))continue;
+            used.add(key);
+            if(!costs.has(key)){found++;continue;}
+            const cost=costs.get(key);
+            if(cost===null){missing++;continue;}
+            spend+=cost;purchased++;
+          }
+          // Any opened packs without a recoverable open-log ID are conservatively
+          // classified as found at $0, never as purchased or as invented spend.
+          const unlinked=Math.max(0,(Number(p.packs)||0)-logs.length);
+          found+=unlinked;
+          p.openingLogIds=logs;p.spend=spend;p.purchased=purchased;p.found=found;p.unverified=missing;
+          p.net=Math.max(0,spend-(Number(p.cash)||0));
+          total+=spend;unknown+=missing;
         }
         copy.reconciliationUnverified=unknown;
-        if(!unknown){
-          copy.totalCost=total;copy.netCost=Math.max(0,total-(Number(copy.cashRecovered)||0));
-          const value=copy.items.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
-          let remaining=copy.netCost;
-          copy.items=copy.items.map((x,i)=>{
-            const v=(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0);
-            const cost=i===copy.items.length-1?remaining:(value>0?copy.netCost*v/value:0);
-            remaining-=cost;return {...x,allocatedCost:cost,unitCost:cost/(Number(x.quantity)||1)};
-          });
-        }
+        copy.totalCost=total;
+        copy.netCost=Math.max(0,total-(Number(copy.cashRecovered)||0));
+        const value=copy.items.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
+        let remaining=copy.netCost;
+        copy.items=copy.items.map((x,i)=>{
+          const v=(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0);
+          const cost=i===copy.items.length-1?remaining:(value>0?copy.netCost*v/value:0);
+          remaining-=cost;return {...x,allocatedCost:cost,unitCost:cost/(Number(x.quantity)||1)};
+        });
         return copy;
       });
       reconciledSupplyBatches=result;
