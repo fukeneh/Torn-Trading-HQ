@@ -4897,7 +4897,30 @@ document.addEventListener('click',function(event){
         }
         return copy;
       });
-      reconciledSupplyBatches=result;
+      // Exclude only proven duplicate manual sessions from report calculations.
+      // A manual batch is a duplicate only when its complete set of opening-log IDs
+      // exactly matches an automatic batch with the same pack count. Saved source
+      // records, rewards, and ledger transactions are never modified or deleted.
+      const batchLogIds=b=>new Set((b.packTypes||[]).flatMap(p=>(Array.isArray(p.openingLogIds)?p.openingLogIds:[]).map(String).filter(Boolean)));
+      const batchPackCount=b=>(b.packTypes||[]).reduce((n,p)=>n+(Number(p.packs)||0),0)||(Number(b.packs)||0);
+      const duplicateManualIds=new Set();
+      for(const manual of result){
+        if(!/^opening-/.test(String(manual.openingId||"")))continue;
+        const manualLogs=batchLogIds(manual),manualCount=batchPackCount(manual);
+        if(!manualCount||manualLogs.size!==manualCount)continue;
+        for(const automatic of result){
+          if(!/^auto-supply-/.test(String(automatic.openingId||""))||batchPackCount(automatic)!==manualCount)continue;
+          const automaticLogs=batchLogIds(automatic);
+          if(automaticLogs.size!==manualCount||automaticLogs.size!==manualLogs.size)continue;
+          if([...manualLogs].every(id=>automaticLogs.has(id))){duplicateManualIds.add(manual.id||manual.openingId);break;}
+        }
+      }
+      const reportBatches=result.filter(b=>!duplicateManualIds.has(b.id||b.openingId));
+      reconciledSupplyBatches=reportBatches;
+      if(duplicateManualIds.size){
+        const el=$("supplyImportStatus");
+        if(el)el.textContent="Supply history reconciled. Excluded "+duplicateManualIds.size+" confirmed duplicate manual opening record(s) from reports; original saved records and inventory remain untouched.";
+      }
       renderBatches();
     }catch(e){const el=$("supplyImportStatus");if(el)el.textContent="Historical reconciliation unavailable: "+e.message+". Original history preserved.";}
     finally{reconciliationBusy=false;}
