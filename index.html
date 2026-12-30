@@ -4383,7 +4383,7 @@ document.addEventListener('click',function(event){
         for(let i=purchaseAllocations.length-1;i>=0;i--)if(!purchaseAllocations[i].allocatedQty)purchaseAllocations.splice(i,1);
         const found=Math.max(0,n-purchased);
         g.packs=n;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
-        packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend,cash:g.cash,net:g.net,purchaseAllocations});
+        packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend,cash:g.cash,net:g.net,purchaseAllocations,openingLogIds:g.logs.map(x=>x.id)});
       }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
@@ -4423,7 +4423,7 @@ document.addEventListener('click',function(event){
         for(const x of priced){const prior=itemMap.get(Number(x.itemId));if(prior){prior.quantity=(Number(prior.quantity)||0)+x.quantity;prior.allocatedCost=(Number(prior.allocatedCost)||0)+x.allocatedCost;prior.marketPrice=x.marketPrice;prior.marketValue=x.marketValue;prior.cityPrice=x.cityPrice;prior.unitCost=prior.quantity?prior.allocatedCost/prior.quantity:0;}else itemMap.set(Number(x.itemId),{...x});}
         existing.items=[...itemMap.values()];
         const typeMap=new Map((existing.packTypes||[]).map(x=>[Number(x.itemId),{...x}]));
-        for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);prior.purchaseAllocations=[...(prior.purchaseAllocations||[]),...(x.purchaseAllocations||[])];}else typeMap.set(Number(x.itemId),{...x});}
+        for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);prior.purchaseAllocations=[...(prior.purchaseAllocations||[]),...(x.purchaseAllocations||[])];prior.openingLogIds=[...new Set([...(prior.openingLogIds||[]),...(x.openingLogIds||[])])];}else typeMap.set(Number(x.itemId),{...x});}
         existing.packTypes=[...typeMap.values()];
       }else batches.push({id:bid,openingId:opening.id,startedAt:opening.startedAt||opening.date,date:new Date(first*1000).toISOString(),startedAt:opening.startedAt||opening.date,packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
       if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
@@ -4543,18 +4543,19 @@ document.addEventListener('click',function(event){
     
     const currentBatch=sessionBatches[0]||null;
     const previewActive=!!(opening&&openingPreview&&String(opening.date||"").slice(0,10)===utcDay);
-    const currentItems=previewActive?(openingPreview.items||[]):sessionBatches.flatMap(b=>b.items||[]).reduce((acc,x)=>{
+    const dailyParts=sessionBatches.filter(b=>!previewActive||b.openingId!==opening.id);
+    const currentItems=[...dailyParts.flatMap(b=>b.items||[]),...(previewActive?(openingPreview.items||[]):[])].reduce((acc,x)=>{
       const id=Number(x.itemId);const prior=acc.find(v=>Number(v.itemId)===id);
       if(prior){prior.quantity=(Number(prior.quantity)||0)+(Number(x.quantity)||0);prior.marketPrice=Number(x.marketPrice??x.marketValue)||Number(prior.marketPrice)||0;prior.marketValue=prior.marketPrice;prior.allocatedCost=(Number(prior.allocatedCost)||0)+(Number(x.allocatedCost)||0);}
       else acc.push({...x});
       return acc;
     },[]);
-    const currentPacks=previewActive?(Number(openingPreview.opened)||0):sessionBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
-    const currentPackTypes=previewActive?(openingPreview.packTypes||[]):sessionBatches.flatMap(b=>b.packTypes||[]).reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
+    const currentPacks=dailyParts.reduce((n,b)=>n+(Number(b.packs)||0),0)+(previewActive?(Number(openingPreview.opened)||0):0);
+    const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
     const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+(Number(p.found)||0).toLocaleString()+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
-    const currentSpend=previewActive?(Number(openingPreview.totalCost)||0):sessionBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
-    const currentCash=previewActive?(Number(openingPreview.money)||0):sessionBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
-    const currentNet=previewActive?Math.max(0,currentSpend-currentCash):Math.max(0,currentSpend-currentCash);
+    const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
+    const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
+    const currentNet=Math.max(0,currentSpend-currentCash);
     const itemValue=currentItems.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
     const averageUnitCost=currentPacks>0?currentSpend/currentPacks:0;
     const potentialRoi=currentNet>0?(itemValue-currentNet)/currentNet*100:null;
