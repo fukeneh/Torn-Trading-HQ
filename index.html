@@ -1782,6 +1782,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             const marketPrices = listings.map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
             if (marketPrices.length) {
               result.marketPrice = Math.min(...marketPrices);
+              result.marketStale = false;
               result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
             } else {
               result.marketError = "No active listings";
@@ -1820,6 +1821,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             if (valid.length) {
               const listing = valid[0];
               result.bazaarPrice = listing.price;
+              result.bazaarStale = false;
               result.bazaarSeller = listing.player;
               result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
