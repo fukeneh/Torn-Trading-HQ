@@ -72,6 +72,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Estimated inventory value</div><div class="metric" id="capValue">—</div><div class="small">After standard sale fee</div></div>
 <div class="card"><div class="metric-label">Potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Priced stock with known cost only</div></div>
 <div class="card"><div class="metric-label">Portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
+<p class="small" id="activityDiagnostics" aria-live="polite">Torn log sync: waiting</p>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
@@ -1916,6 +1917,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (button) button.disabled = true;
     try {
       const entries = await loadTradingActivityLogs("1112,1225,4201");
+      activityDiagnostics.purchases = entries.length + " logs returned"; showActivityDiagnostics();
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const purchases = [];
@@ -1956,10 +1958,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       }
       if (purchases.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
       render();
+      activityDiagnostics.purchases += ", " + purchases.length + " imported, " + skipped + " skipped"; showActivityDiagnostics();
       status.textContent = purchases.length
         ? "Imported " + purchases.length + " purchase line(s) from Torn logs. Re-importing will not duplicate them."
         : "Torn market, bazaar and abroad purchase logs checked. No new purchases to import." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
     } catch (error) {
+      activityDiagnostics.purchases = "ERROR: " + (error.message || "Unknown error"); showActivityDiagnostics();
       status.textContent = "Could not import Torn purchases: " + (error.message || "Unknown error") + ". Your saved ledger was not changed.";
     } finally { if (button) button.disabled = false; }
   }
@@ -1970,6 +1974,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (button) button.disabled = true;
     try {
       const entries = await loadTradingActivityLogs("1113,1226,4211");
+      activityDiagnostics.sales = entries.length + " logs returned"; showActivityDiagnostics();
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const sales = [];
@@ -2029,10 +2034,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         if (!syncResponse.ok) throw new Error("Sales were saved locally, but actual sale prices could not be synced to the database.");
       }
       render();
+      activityDiagnostics.sales += ", " + imported.length + " imported, " + skipped + " skipped"; showActivityDiagnostics();
       status.textContent = imported.length
         ? "Imported " + imported.length + " sale line(s) from Torn logs. " + "" + "Re-importing will not duplicate imported sales."
         : "Torn sale logs checked. No new sales found." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
     } catch (error) {
+      activityDiagnostics.sales = "ERROR: " + (error.message || "Unknown error"); showActivityDiagnostics();
       status.textContent = "Could not import Torn sales: " + (error.message || "Unknown error") + ". Your saved ledger was not changed.";
     } finally { if (button) button.disabled = false; }
   }
@@ -3106,6 +3113,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     try { await loadPerformancePeriod(); renderTradePerformance(true); }
     finally { this.disabled = false; this.textContent = "Refresh data"; }
   });
+  const activityDiagnostics = {purchases:"Not checked", sales:"Not checked"};
+  function showActivityDiagnostics() {
+    const el = $("activityDiagnostics");
+    if (el) el.textContent = "Torn log sync — Purchases: " + activityDiagnostics.purchases + " | Sales: " + activityDiagnostics.sales;
+  }
   let activityRefreshPending = null;
   window.refreshSessionActivity = function () {
     if (!activityRefreshPending) {
