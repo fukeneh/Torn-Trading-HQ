@@ -2632,7 +2632,12 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const q=Number(e.quantity)||0;if(q<=0)continue;
       const cq=Math.min(q,Math.max(0,e.costedQuantity==null?q:Number(e.costedQuantity)||0));
       const c=cq*(Number(e.averageCost)||0);cost+=c;unknown+=q-cq;
-      const live=inventoryLivePrices.get(String(e.itemId));
+      // Ledger rows are keyed by item name and may not carry Torn's item ID.
+      // Resolve the catalogue ID so found/zero-cost stock can use the same live
+      // Market prices displayed in the Torn inventory tab.
+      const catalogueMatch=inventoryCatalogue.find(item=>String(item?.name||"").trim().toLowerCase()===String(e.item||"").trim().toLowerCase());
+      const itemId=Number(e.itemId)||Number(catalogueMatch?.id)||0;
+      const live= itemId ? inventoryLivePrices.get(String(itemId)) : null;
       const price=Number(live?.marketPrice)||activeMarketPrice(e.item);
       if(!(price>0)){missing+=q;continue;}
       priced+=q;value+=q*price*.95;matchedCost+=c;
