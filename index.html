@@ -71,6 +71,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div id="hqRankRows" class="small" aria-live="polite">Open Market Opportunities to scan.</div>
 <button class="btn" type="button" data-hq-tab="market-opportunities">Open market scan</button>
 </div>
+<div class="section" id="hqBazaarAdvisor">
+<h2>Fresh Bazaar opportunities</h2>
+<p class="small">Existing scanner results only, ranked by estimated ROI after selected sale fees. Minimum 25% ROI. Requires a fresh observed listing; verify price, quantity and resale demand before buying. Estimates are per unit, not guaranteed profit.</p>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy / unit</th><th>Resale reference</th><th>Net profit / unit</th><th>ROI</th><th>Listing</th></tr></thead><tbody id="hqBazaarRows"><tr><td colspan="6">Waiting for scanner.</td></tr></tbody></table></div>
+</div>
 <div class="section" id="hqAdvisor">
 <h2>Inventory sell advisor</h2>
 <p class="small">Read-only estimates using fresh Market quotes and recorded cost. Assumes the full quantity sells at the quoted price, with the selected sale fees. Verify demand and prices before selling.</p>
@@ -89,7 +94,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div><p class="small" id="hqWeekCoverage"></p>
 </div>
 <div class="section"><h2>Trading history backup</h2>
-<p class="small">Export this browser's ledger and saved supply-pack records before testing resets. This does not include API keys, connection settings or all server-side records. Restore is not yet available here.</p>
+<p class="small">Export this browser's ledger and saved supply-pack records before testing resets. This does not include API keys, connection settings or all server-side records. Use the local recovery panel below for local-only restore.</p>
 <button type="button" class="btn" id="hqExportLedger">Export ledger JSON</button>
 <p class="small" id="hqExportStatus" aria-live="polite"></p></div>
 <div class="section" id="hqBriefing">
@@ -1364,7 +1369,28 @@ function bigMoneyRender() {
     badge.className = "pill " + (ranked.length ? "green" : "yellow");
   }
 }
+
+// Read-only shortlist of Bazaar entries already found by the existing scanner.
+function renderHQBazaarAdvisor() {
+  const body=document.getElementById("hqBazaarRows");
+  if(!body)return;
+  const now=Date.now();
+  const rows=top10Candidates.filter(d=>d.buySource==="Bazaar" &&
+    Number(d.buyPrice)>0 && Number(d.resalePrice)>0 &&
+    Number(d.checkedAt)>0 && now-Number(d.checkedAt)>=0 &&
+    now-Number(d.checkedAt)<BAZAAR_FRESH_MS &&
+    bazaarFreshnessRank(d.bazaarObservedAt)===0)
+    .map(d=>{
+      const cost=Number(d.buyPrice), net=saleFees(Number(d.resalePrice)).net;
+      const profit=net-cost;
+      return {...d,profit,roi:profit/cost*100};
+    }).filter(d=>d.roi>=25 && d.profit>0)
+    .sort((a,b)=>b.roi-a.roi||b.profit-a.profit).slice(0,10);
+  body.innerHTML=rows.length?rows.map(d=>'<tr><td>'+scannerEscapeHtml(d.item)+'</td><td>'+money(d.buyPrice)+'</td><td>'+money(d.resalePrice)+'</td><td>'+money(d.profit)+'</td><td>'+pct(d.roi)+'</td><td><a href="'+scannerEscapeHtml(d.buyUrl)+'" target="_blank" rel="noopener noreferrer">Open Bazaar</a></td></tr>').join(""):'<tr><td colspan="6">No fresh qualifying Bazaar offers in the current scan.</td></tr>';
+}
+
 function top10Render() {
+  renderHQBazaarAdvisor();
   bigMoneyRender();
   const body = document.getElementById("top10DealRows");
   if (!body) return;
@@ -2840,7 +2866,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if(cq!==q||!live||live.marketStale||!(Number(live.marketPrice)>0)||
          !(Number(live.marketExpiresAt)>now)){excluded++;continue;}
       const price=Number(live.marketPrice), gross=price*q;
-      const feeRate=includeAnonymousFee&&gross>1000000?0.15:0.05;
+      const feeRate=includeAnonymousFee?0.15:0.05;
       const cost=cq*avg, net=gross*(1-feeRate), profit=net-cost;
       const roi=cost>0?profit/cost*100:null;
       rows.push({name:e.item,qty:q,price,cost,profit,roi,id,feeRate});
