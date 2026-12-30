@@ -1942,7 +1942,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
               const listing = valid[0];
               result.bazaarPrice = listing.price;
               result.bazaarStale = false;
-              result.bazaarExpiresAt = Date.now() + 150_000;
+              result.bazaarExpiresAt = Date.now() + 120_000;
               result.bazaarSeller = listing.player;
               result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
@@ -2002,9 +2002,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       }
     }
   }
-  // Refresh already-found Market prices every five minutes while the app is open.
+  // Refresh already-found Market prices every 30 seconds after the previous batch while the app is open.
   // This never changes Torn inventory quantities or financial ledger records.
-  function scheduleInventoryMarketRefresh(delay = 5 * 60_000) {
+  function scheduleInventoryMarketRefresh(delay = 30_000) {
     if (scheduleInventoryMarketRefresh.timer) return;
     scheduleInventoryMarketRefresh.timer = window.setTimeout(async () => {
       scheduleInventoryMarketRefresh.timer = null;
@@ -2054,6 +2054,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
               ...previous,
               marketPrice: Math.min(...prices),
               marketCheckedAt: Date.now(),
+              marketExpiresAt: Date.now() + 30_000,
               marketError: ""
             });
             refreshed++;
@@ -2087,7 +2088,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (status) {
         status.textContent = "Inventory loaded. Market prices refreshed: " + refreshed +
           (failed ? " · " + failed + " kept their last known price." : ".") +
-          " Next Market refresh in 5 minutes.";
+          " Next Market refresh in 30 seconds after this batch.";
       }
     } finally {
       if (typeof window.renderTradingSession === "function") window.renderTradingSession();
