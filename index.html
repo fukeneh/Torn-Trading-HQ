@@ -56,9 +56,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .deal-item-link{text-decoration:none}.deal-item-link:hover,.deal-item-link:focus-visible{text-decoration:underline}
 </style>
 <script>
-window.hqMetricsDefaults={marketSeconds:30,cashSeconds:30,minRoi:25,bigMoneyProfit:100000};
+window.hqMetricsDefaults={marketSeconds:30,cashSeconds:30,bazaarSeconds:120,minRoi:25,bigMoneyProfit:100000};
 window.hqMetrics=Object.assign({},window.hqMetricsDefaults);
-try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");for(const [k,min,max] of [["marketSeconds",15,60],["cashSeconds",15,60],["minRoi",0,500],["bigMoneyProfit",0,1000000000]]){const n=Number(v[k]);if(v[k]!=null&&Number.isFinite(n)&&n>=min&&n<=max)window.hqMetrics[k]=n;}}catch(_){}
+try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");for(const [k,min,max] of [["marketSeconds",15,60],["cashSeconds",15,60],["bazaarSeconds",30,120],["minRoi",0,500],["bigMoneyProfit",0,1000000000]]){const n=Number(v[k]);if(v[k]!=null&&Number.isFinite(n)&&n>=min&&n<=max)window.hqMetrics[k]=n;}}catch(_){}
 </script>
 </head>
 <body>
@@ -68,7 +68,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 <nav>
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="metrics">Stable Metrics</button><button data-tab="settings">Connection Setup</button>
 </nav>
-<section id="metrics" class="tab"><div class="section"><h2>Stable Metrics</h2><p class="small">Saved on this device. Changes apply to future calculations and refresh cycles; historical transactions are not changed.</p><form id="metricsForm"><div class="grid"><label>Market refresh (seconds)<input id="metricMarket" type="number" min="15" max="60" required></label><label>Cash refresh (seconds)<input id="metricCash" type="number" min="15" max="60" required></label><label>Minimum deal ROI (%)<input id="metricRoi" type="number" min="0" max="500" step="0.1" required></label><label>Big Money minimum profit ($)<input id="metricProfit" type="number" min="0" max="1000000000" required></label></div><button class="btn primary" type="submit">Save metrics</button> <button class="btn" type="button" id="resetMetrics">Restore defaults</button><p id="metricsStatus" class="small" aria-live="polite"></p></form><p class="small">Bazaar target: 120 seconds. API limits and scan duration can delay updates. Fees are not editable here.</p></div></section>
+<section id="metrics" class="tab"><div class="section"><h2>Stable Metrics</h2><p class="small">Saved on this device. Changes apply to future calculations and refresh cycles; historical transactions are not changed.</p><form id="metricsForm"><div class="grid"><label>Market refresh (seconds)<input id="metricMarket" type="number" min="15" max="60" required></label><label>Cash refresh (seconds)<input id="metricCash" type="number" min="15" max="60" required></label><label>Bazaar freshness target (seconds)<input id="metricBazaar" type="number" min="30" max="120" required></label><label>Minimum deal ROI (%)<input id="metricRoi" type="number" min="0" max="500" step="0.1" required></label><label>Big Money minimum profit ($)<input id="metricProfit" type="number" min="0" max="1000000000" required></label></div><button class="btn primary" type="submit">Save metrics</button> <button class="btn" type="button" id="resetMetrics">Restore defaults</button><p id="metricsStatus" class="small" aria-live="polite"></p></form><p class="small">Bazaar freshness target is not a guarantee of a new listing. API limits and scan duration can delay updates. Fees are not editable here.</p></div></section>
 <section id="dashboard" class="tab active">
 <div class="section" id="hqRankedDeals">
 <h2>Ranked market opportunities</h2>
@@ -79,7 +79,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 </div>
 <div class="section" id="hqBazaarAdvisor">
 <h2>Fresh Bazaar opportunities</h2>
-<p class="small">Existing scanner results only, ranked by estimated ROI after selected sale fees. Minimum 25% ROI. Requires a fresh observed listing; verify price, quantity and resale demand before buying. Estimates are per unit, not guaranteed profit.</p>
+<p class="small">Existing scanner results only, ranked by estimated ROI after selected sale fees. Configured minimum ROI. Requires a fresh observed listing; verify price, quantity and resale demand before buying. Estimates are per unit, not guaranteed profit.</p>
 <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy / unit</th><th>Resale reference</th><th>Net profit / unit</th><th>ROI</th><th>Listing</th></tr></thead><tbody id="hqBazaarRows"><tr><td colspan="6">Waiting for scanner.</td></tr></tbody></table></div>
 </div>
 <div class="section" id="hqAdvisor">
@@ -177,7 +177,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 <div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
 <div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
-  <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market listings, with optional Bazaar checks. Only estimated net ROI of 25% or higher is shown.</div></div><div class="controls"><label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="bazaarScanEnabled" checked style="width:auto"> Include Bazaar</label><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div></div><p class="small" id="bazaarScanStatus">Bazaar checks run in small batches and pause between batches.</p>
+  <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market listings, with optional Bazaar checks. Only deals meeting the configured minimum ROI are shown.</div></div><div class="controls"><label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="bazaarScanEnabled" checked style="width:auto"> Include Bazaar</label><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div></div><p class="small" id="bazaarScanStatus">Bazaar checks run in small batches and pause between batches.</p>
   <p class="small" id="top10ScanStatus" aria-live="polite">Loading Torn item catalogue…</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy from</th><th>Buy price</th><th>Est. resale</th><th>City sell</th><th>Better exit</th><th>Net profit</th><th>Net ROI</th><th>Links</th></tr></thead><tbody id="top10DealRows"><tr><td colspan="9" class="empty">Waiting for live market data…</td></tr></tbody></table></div>
   <div class="small">Estimates use Torn's item-market average price as the resale benchmark, less sale fees. Listings and prices can change; this is a shortlist, not a profit guarantee. Scan continues while this page is open.</div>
@@ -1948,7 +1948,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
               const listing = valid[0];
               result.bazaarPrice = listing.price;
               result.bazaarStale = false;
-              result.bazaarExpiresAt = Date.now() + 120_000;
+              result.bazaarExpiresAt = Date.now() + window.hqMetrics.bazaarSeconds * 1000;
               result.bazaarSeller = listing.player;
               result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
@@ -2735,7 +2735,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const fees = Number(tx.fees || 0);
       if (purchaseView) {
         const netFactor = saleFees(1).net;
-        const recommended = Math.ceil(price * 1.25 / netFactor);
+        const recommended = Math.ceil(price * (1+window.hqMetrics.minRoi/100) / netFactor);
         const projected = saleFees(recommended * qty).net - gross;
         return '<tr><td>' + new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false}) + '</td><td>' + escapeHtml(tx.item) + (tx.channel === "Abroad" ? ' <small>· Abroad</small>' : "") + '</td><td>' + qty.toLocaleString() + '</td><td>' + fmt(price) + '</td><td>' + fmt(gross) + '</td><td class="green">' + fmt(recommended) + '</td><td class="green">' + fmt(projected) + '</td></tr>';
       }
@@ -3238,7 +3238,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const stock=entry?Number(entry.quantity)||0:0;
         const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
         const factor=saleFees(1).net;
-        const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
+        const target=avg!==null&&factor>0?Math.ceil(avg*(1+window.hqMetrics.minRoi/100)/factor):null;
         const profit=g.profit;
         const itemRoi=g.sold>0&&g.cost>0?g.profit/g.cost*100:null;
         const nameClass=itemRoi===null?"roi-unsold":itemRoi>=25?"green":itemRoi>=5?"yellow":"red";
@@ -3357,7 +3357,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const catalogueMatch=resolveLedgerCatalogueItem(entry.item,entry.itemId);
         const itemId=catalogueMatch?Number(catalogueMatch.id):0;
         const image=itemId?'<img src="https://www.torn.com/images/items/'+itemId+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">':'';
-        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1.25)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
+        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1+window.hqMetrics.minRoi/100)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
       }).join("");
       return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Assumed $0 cost units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
     }).join("");
@@ -3681,7 +3681,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const catalogueItem = sessionCatalogue.find(entry => String(entry.name||"").toLowerCase() === item.name.toLowerCase());
       const itemId = Number(catalogueItem?.id);
       const remaining = Math.max(0, item.bought-item.sold);
-      if (!Number.isSafeInteger(itemId) || itemId <= 0) { const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0; const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0; return '<div class="session-product"><div class="session-product-name">'+escapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining · '+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div><div class="small">Torn item image/link unavailable</div><div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+(averagePurchase > 0 ? fmt(averagePurchase) : "$0 · found/free")+'</b></div><div><span class="small">Recommended list</span><b>'+(recommendedList > 0 ? fmt(recommendedList) : "—")+'</b></div><div><span class="small">Current market</span><b>Unavailable</b></div></div></div>'; }
+      if (!Number.isSafeInteger(itemId) || itemId <= 0) { const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0; const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * (1+window.hqMetrics.minRoi/100)) / 0.95) : 0; return '<div class="session-product"><div class="session-product-name">'+escapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining · '+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div><div class="small">Torn item image/link unavailable</div><div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+(averagePurchase > 0 ? fmt(averagePurchase) : "$0 · found/free")+'</b></div><div><span class="small">Recommended list</span><b>'+(recommendedList > 0 ? fmt(recommendedList) : "—")+'</b></div><div><span class="small">Current market</span><b>Unavailable</b></div></div></div>'; }
       const marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(itemId);
       const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
       const liveQuantities = typeof window.getTradingLiveInventoryQuantities === "function" ? window.getTradingLiveInventoryQuantities() : null;
@@ -3693,7 +3693,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!(currentMarket > 0) && Number.isSafeInteger(itemId) && itemId > 0) requestSessionMarketPrice(itemId);
       if (!(currentMarket > 0)) currentMarket = sessionMarketPrices.get(String(itemId)) || 0;
       // Suggested ask targets 25% ROI after the mandatory 5% market sale fee.
-      const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * 1.25) / 0.95) : 0;
+      const recommendedList = averagePurchase > 0 ? Math.ceil((averagePurchase * (1+window.hqMetrics.minRoi/100)) / 0.95) : 0;
       const priceLine = '<div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+ (averagePurchase > 0 ? fmt(averagePurchase) : '$0 · found/free') +'</b></div><div><span class="small">Recommended list</span><b class="recommended-price">'+(recommendedList > 0 ? fmt(recommendedList) : '—')+'</b></div><div><span class="small">Current market</span><b class="market-price">'+(currentMarket > 0 ? fmt(currentMarket) : 'Unavailable')+'</b></div></div>';
       const listingStatus = !liveQuantityKnown ? 'Inventory status unavailable · sync inventory' : (needsListing ? 'NEEDS LISTING · '+liveQuantity.toLocaleString()+' in inventory' : 'ALREADY LISTED · not found in inventory');
       const cardPrices = needsListing ? priceLine : '';
@@ -4715,6 +4715,6 @@ document.addEventListener('click',function(event){
 </script>
 
 <script>
-(()=>{const ids={marketSeconds:"metricMarket",cashSeconds:"metricCash",minRoi:"metricRoi",bigMoneyProfit:"metricProfit"};const el=id=>document.getElementById(id);function fill(){for(const [k,id] of Object.entries(ids))el(id).value=window.hqMetrics[k];}function persist(){try{localStorage.setItem("tornTradingHQ.metrics.v1",JSON.stringify(window.hqMetrics));el("metricsStatus").textContent="Saved. Refresh targets apply on the next cycle; new deal scans use the updated thresholds.";}catch(e){el("metricsStatus").textContent="Could not save settings on this device.";}}fill();el("metricsForm").addEventListener("submit",e=>{e.preventDefault();if(!e.currentTarget.reportValidity())return;for(const [k,id] of Object.entries(ids))window.hqMetrics[k]=Number(el(id).value);persist();});el("resetMetrics").addEventListener("click",()=>{Object.assign(window.hqMetrics,window.hqMetricsDefaults);fill();persist();});})();
+(()=>{const ids={marketSeconds:"metricMarket",cashSeconds:"metricCash",bazaarSeconds:"metricBazaar",minRoi:"metricRoi",bigMoneyProfit:"metricProfit"};const el=id=>document.getElementById(id);function fill(){for(const [k,id] of Object.entries(ids))el(id).value=window.hqMetrics[k];}function persist(){try{localStorage.setItem("tornTradingHQ.metrics.v1",JSON.stringify(window.hqMetrics));el("metricsStatus").textContent="Saved. Refresh targets apply on the next cycle; new deal scans use the updated thresholds.";}catch(e){el("metricsStatus").textContent="Could not save settings on this device.";}}fill();el("metricsForm").addEventListener("submit",e=>{e.preventDefault();if(!e.currentTarget.reportValidity())return;for(const [k,id] of Object.entries(ids))window.hqMetrics[k]=Number(el(id).value);persist();});el("resetMetrics").addEventListener("click",()=>{Object.assign(window.hqMetrics,window.hqMetricsDefaults);fill();persist();});})();
 </script>
 </body></html>
