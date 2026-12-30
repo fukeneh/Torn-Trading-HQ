@@ -1148,7 +1148,12 @@ function fastMoverQuantity(listing){
   }
   return null;
 }
+function isNonResellableTradingItem(item){
+  const name=typeof item==="string"?item:(item?.name||"");
+  return String(name).trim().toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").replace(/ies$/,"y").replace(/s$/,"") === "halloween basket frightful";
+}
 function analyseFastMover(item,payload,minRoi){
+  if(isNonResellableTradingItem(item))return null;
   const market=payload?.itemmarket??payload?.market?.itemmarket??payload;
   const details=market?.item??{};
   const listings=(Array.isArray(market?.listings)?market.listings:[])
@@ -1224,6 +1229,7 @@ function gapListingQuantity(listing) {
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 function analyseMarketGap(item, marketPayload, minJump) {
+  if(isNonResellableTradingItem(item))return null;
   const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
   const listings = (Array.isArray(market?.listings) ? market.listings : [])
     .map(x => ({price:Number(x?.price), quantity:gapListingQuantity(x)}))
@@ -1449,6 +1455,7 @@ function top10Render() {
   }
 }
 async function top10CheckItem(item) {
+  if(isNonResellableTradingItem(item)) { top10Candidates=top10Candidates.filter(x=>Number(x.itemId)!==Number(item.id)); return; }
   const marketPromise = fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id))
     .then(async response => {
       if (!response.ok) throw new Error("Market unavailable");
@@ -2650,14 +2657,22 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasSuggested ? suggested : (hasMarket ? market : 0));
       // Recover only explicitly assumed-zero estimates when real reference prices arrive.
       // Never reprice verified purchases or genuine zero-cost acquisitions.
-      if (entry.costEstimateSource === "assumed $0" && estimate > 0 && Number(entry.estimatedCostQuantity) > 0 && entry.costedQuantity > 0) {
+      if (isNonResellableInventoryItem(live.item)) {
+        entry.averageCost = 0;
+        entry.estimatedCostQuantity = 0;
+        entry.costEstimateSource = "genuine $0 · non-resellable";
+        entry.marketCostEstimateAt = null;
+        entry.unknownCostQuantity = 0;
+        saveLedger();
+      }
+      if (!isNonResellableInventoryItem(live.item) && entry.costEstimateSource === "assumed $0" && estimate > 0 && Number(entry.estimatedCostQuantity) > 0 && entry.costedQuantity > 0) {
         const recover = Math.min(entry.costedQuantity, Number(entry.estimatedCostQuantity));
         entry.averageCost = ((Number(entry.averageCost)||0)*entry.costedQuantity + recover*estimate)/entry.costedQuantity;
         entry.costEstimateSource = hasSuggested ? "Torn suggested price" : "player Market";
         entry.marketCostEstimateAt = new Date().toISOString();
         saveLedger();
       }
-      if (entry.unknownCostQuantity > 0) {
+      if (!isNonResellableInventoryItem(live.item) && entry.unknownCostQuantity > 0) {
         const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
         entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * estimate) / (known + missing);
         entry.costEstimateSource = hasSuggested ? "Torn suggested price" : (hasMarket ? "player Market" : "assumed $0");
