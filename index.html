@@ -4212,9 +4212,24 @@ document.addEventListener('click',function(event){
   function readAuto(){try{return JSON.parse(localStorage.getItem(AUTO_KEY)||"null");}catch(_){return null;}}
   function saveAuto(v){localStorage.setItem(AUTO_KEY,JSON.stringify(v));}
   async function autoSupply(){
-    if(autoBusy||supplyProcessing||(opening&&!String(opening.id).startsWith("auto-supply-")))return;
-    autoBusy=true;
     const status=$("openingLogStatus");
+    const reportStatus=$("supplyImportStatus");
+    if(autoBusy){if(reportStatus)reportStatus.textContent="Supply history import is already running…";return;}
+    if(supplyProcessing){if(reportStatus)reportStatus.textContent="Finishing the current supply-pack calculation…";return;}
+    if(opening&&!String(opening.id).startsWith("auto-supply-")){
+      try{
+        const archiveKey="tornTradingHQ.legacyManualOpeningBackup.v1."+opening.id;
+        localStorage.setItem(archiveKey,JSON.stringify({opening,preview:openingPreview,displaySessionId}));
+        if(!localStorage.getItem(archiveKey))throw new Error("Legacy session backup could not be verified.");
+        localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);
+        opening=null;openingPreview=null;
+      }catch(error){
+        const message="Supply history paused: an older manual opening session could not be safely backed up ("+error.message+"). Existing data is preserved.";
+        if(status)status.textContent=message;if(reportStatus)reportStatus.textContent=message;return;
+      }
+    }
+    autoBusy=true;
+    if(status)status.textContent="Connecting to the central supply log bank…";
     try{
       let state=readAuto();
       const now=Math.floor(Date.now()/1000);
@@ -4244,6 +4259,7 @@ document.addEventListener('click',function(event){
         saveAuto(state);
       }
       const w=state.pending, id="auto-supply-"+w.from+"-"+w.to;
+      status.textContent="Reading individual supply-pack opening records from "+new Date(w.from*1000).toISOString()+"…";
       if(batches.some(b=>b.openingId===id)){
         state.next=w.to+1;delete state.pending;saveAuto(state);
         if(opening?.id===id){localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();}
