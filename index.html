@@ -2263,6 +2263,9 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     } finally { if (button) button.disabled = false; }
   }
 
+  function isNonResellableInventoryItem(name) {
+    return normalizeLedgerItemName(name) === normalizeLedgerItemName("Halloween Basket : Frightful");
+  }
   function normalizeLedgerItemName(name) {
     return String(name || "").trim().toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").replace(/ies$/,"y").replace(/s$/,"");
   }
@@ -2644,7 +2647,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const market = Number(prices?.marketPrice);
       const hasSuggested = Number.isFinite(suggested) && suggested > 0;
       const hasMarket = Number.isFinite(market) && market > 0;
-      const estimate = hasSuggested ? suggested : (hasMarket ? market : 0);
+      const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasSuggested ? suggested : (hasMarket ? market : 0));
       // Recover only explicitly assumed-zero estimates when real reference prices arrive.
       // Never reprice verified purchases or genuine zero-cost acquisitions.
       if (entry.costEstimateSource === "assumed $0" && estimate > 0 && Number(entry.estimatedCostQuantity) > 0 && entry.costedQuantity > 0) {
@@ -2710,6 +2713,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     }
   }
   function activeMarketPrice(item) {
+    if (isNonResellableInventoryItem(item)) return 0;
     const found = typeof activeDeals === "function" ? activeDeals().find(d => d.item.toLowerCase() === item.toLowerCase()) : null;
     return found ? safeNum(found.ref) : 0;
   }
