@@ -887,8 +887,25 @@ function renderScannerWatchlist() {
 async function loadScannerCatalogue() {
   const response = await fetch(TORN_API_BASE + "/api/items");
   if (!response.ok) throw new Error("Could not load Torn item catalogue (HTTP " + response.status + ").");
-  scannerCatalogue = catalogueItems(await response.json()).filter(item => item && item.name && Number.isFinite(Number(item.id)));
+  const cataloguePayload = await response.json();
+  const rawCatalogue = cataloguePayload?.items ?? cataloguePayload?.torn?.items ?? [];
+  const rawItems = Array.isArray(rawCatalogue) ? rawCatalogue : Object.entries(rawCatalogue || {}).map(([id,item]) => ({id:item?.id ?? Number(id),...(item||{})}));
+  scannerCatalogue = catalogueItems(cataloguePayload).filter(item => item && item.name && Number.isFinite(Number(item.id)));
   if (!scannerCatalogue.length) throw new Error("Torn returned an empty item catalogue.");
+  // Keep catalogue-derived City buy-back and base values in the same central store as live Market/Bazaar prices.
+  const priceRecords = rawItems.map(item => ({
+    itemId:Number(item?.id),
+    cityPrice:cityShopSellPrice(item),
+    basePrice:Number(item?.value?.market_price ?? item?.market_price ?? 0)
+  })).filter(item => Number.isSafeInteger(item.itemId) && item.itemId > 0);
+  for (let i=0;i<priceRecords.length;i+=500) {
+    try {
+      await fetch(TORN_API_BASE + "/api/prices/catalogue", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({items:priceRecords.slice(i,i+500)})
+      });
+    } catch (_) { /* Live Market/Bazaar lookups remain available if catalogue sync is offline. */ }
+  }
   renderScannerWatchlist();
 }
 async function addScannerItem() {
@@ -3225,13 +3242,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   function requestSessionMarketPrice(itemId) {
     const key = String(itemId);
     if (!key || sessionMarketPrices.has(key) || sessionMarketRequests.has(key) || Date.now() < (sessionMarketRetryAt.get(key) || 0)) return;
-    const request = fetch("https://torn-trading-hq-api.onrender.com/api/market/" + encodeURIComponent(key), {cache:"no-store"})
-      .then(response => { if (!response.ok) throw new Error("Market lookup HTTP " + response.status); return response.json(); })
+    const request = fetch("https://torn-trading-hq-api.onrender.com/api/prices/" + encodeURIComponent(key), {cache:"no-store"})
+      .then(response => { if (!response.ok) throw new Error("Central Market lookup HTTP " + response.status); return response.json(); })
       .then(payload => {
-        const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
-        const listings = Array.isArray(market?.listings) ? market.listings : [];
-        const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
-        if (prices.length) sessionMarketPrices.set(key, Math.min(...prices));
+        const price = Number(payload?.prices?.market?.price);
+        if (Number.isFinite(price) && price > 0) sessionMarketPrices.set(key, price);
         else sessionMarketRetryAt.set(key, Date.now() + 30_000);
       })
       .catch(() => { sessionMarketRetryAt.set(key, Date.now() + 30_000); })
