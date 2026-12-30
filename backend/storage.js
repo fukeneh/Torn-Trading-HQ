@@ -46,11 +46,8 @@ export async function saveLogs(entries) {
     FROM jsonb_to_recordset($1::jsonb) AS x(
       log_id text, log_type integer, occurred_at timestamptz, payload jsonb
     )
-    ON CONFLICT(log_id) DO UPDATE SET
-      log_type=COALESCE(EXCLUDED.log_type,hq_logs.log_type),
-      occurred_at=EXCLUDED.occurred_at,
-      payload=EXCLUDED.payload
-    RETURNING (xmax = 0) AS inserted
+    ON CONFLICT(log_id) DO NOTHING
+    RETURNING log_id
   `, [JSON.stringify(safe)]);
   return result.rowCount || 0;
 }
