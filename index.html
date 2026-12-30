@@ -3088,6 +3088,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
   }
+  // Shared by independently-scoped feature scripts (including Supply Packs session recovery).
+  window.escapeHtml = escapeHtml;
   function exportCsv() {
     const headers = ["Date","Type","Item","Quantity","Price per item","Market fee","Anonymous fee","Total fees","Anonymous selected","Cost per unit","Cost basis","Realized profit","ROI %","Average cost after"];
     const rows = ledger.transactions.map(tx => [tx.date,tx.type,tx.item,tx.quantity,tx.price,tx.marketFee,tx.anonymousFee,tx.fees,tx.anonymous,tx.type === "purchase" ? tx.price : tx.type === "sale" && tx.knownCostBasis != null && Number(tx.quantity) - Number(tx.unknownCostSold || 0) > 0 ? Number(tx.knownCostBasis) / (Number(tx.quantity) - Number(tx.unknownCostSold || 0)) : "",tx.type === "sale" ? tx.knownCostBasis : tx.type === "purchase" ? tx.quantity * tx.price : "",tx.realizedProfit,tx.type === "sale" && tx.realizedProfit != null && Number(tx.knownCostBasis) > 0 ? Number(tx.realizedProfit) / Number(tx.knownCostBasis) * 100 : "",tx.averageCostAfter]);
