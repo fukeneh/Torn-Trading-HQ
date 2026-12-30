@@ -1300,6 +1300,9 @@ function analyseMarketGap(item, marketPayload, minJump) {
     .filter(x => Number.isFinite(x.price) && x.price > 0 && x.quantity > 0)
     .sort((a,b) => a.price-b.price);
   if (listings.length < 2) return null;
+  // Catalogue market value is a sanity check, not a guaranteed sale price.
+  const reference=Number(item?.basePrice);
+  if(!Number.isFinite(reference) || reference<=0) return null;
   const tiers = [];
   for (const listing of listings) {
     const last = tiers[tiers.length-1];
@@ -1311,6 +1314,11 @@ function analyseMarketGap(item, marketPayload, minJump) {
     const low=tiers[i], high=tiers[i+1];
     const jump=(high.price-low.price)/low.price*100;
     if (jump < minJump) continue;
+    // Reject isolated or implausibly expensive resale tiers.
+    // Require at least three distinct listings near the proposed resale price.
+    if(high.price>reference*1.5 || low.price<reference*0.05) continue;
+    const support=listings.filter(x=>x.price>=high.price && x.price<=high.price*1.05);
+    if(support.length<3) continue;
     const sellNet=high.price*0.95;
     let units=0,total=0,maxBuy=0;
     for (const tier of tiers.slice(0,i+1)) {
