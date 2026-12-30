@@ -3107,8 +3107,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   $("resetPerformance").disabled = true;
   $("resetPerformance").addEventListener("click", resetPerformancePeriod);
   void loadPerformancePeriod();
-  loadLedger();
-  removeManualLedgerEntries();
+  try { loadLedger(); } catch (error) { const el=$("activityDiagnostics"); if(el) el.textContent="Ledger startup error: "+error.message; console.error(error); }
+  // Never delete existing transactions during startup.
   try { refreshTornInventory(); syncTypeFields(); render(); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
   window.renderInventoryLedger = render;
   $("refreshDashboard").addEventListener("click", async function () {
@@ -3131,6 +3131,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   let activityRefreshPending = null;
   window.refreshSessionActivity = function () {
     if (!activityRefreshPending) {
+      activityDiagnostics.purchases="Checking…"; activityDiagnostics.sales="Checking…"; showActivityDiagnostics();
       activityRefreshPending = (async () => {
         await loadInventoryCatalogue();
         await importTornPurchases();
