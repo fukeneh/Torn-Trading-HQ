@@ -4357,6 +4357,7 @@ document.addEventListener('click',function(event){
         let purchased=0,spend=0,bad=0;
         for(const rec of list){
           if(purchased>=n)break;
+          if(rec.timestamp>Math.min(...g.logs.map(x=>x.time)))continue;
           const take=Math.min(rec.qty,n-purchased);if(!take)continue;
           if(!Number.isFinite(rec.unitCost)||rec.unitCost<0){bad+=take;continue;}
           purchased+=take;spend+=take*rec.unitCost;
@@ -4366,9 +4367,20 @@ document.addEventListener('click',function(event){
         // Legacy batches have no purchase-log provenance. Only reserve their
         // quantities when their opening timestamp falls inside this session's
         // 48-hour lookback window; do not subtract unrelated historical batches.
-        const legacyReserved=batches.filter(b=>!((b.packTypes||[]).some(p=>(p.purchaseAllocations||[]).length))&&Number(b.date?new Date(b.date).getTime()/1000:0)>=purchaseFrom&&Number(b.date?new Date(b.date).getTime()/1000:0)<from)
-          .reduce((sum,b)=>sum+(b.packTypes||[]).filter(p=>Number(p.itemId)===g.itemId).reduce((v,p)=>v+(Number(p.purchased)||0),0),0);
-        if(legacyReserved>0){const reserve=Math.min(purchased,legacyReserved);let left=reserve;for(let i=purchaseAllocations.length-1;i>=0&&left>0;i--){const a=purchaseAllocations[i],cut=Math.min(left,a.allocatedQty);a.allocatedQty-=cut;left-=cut;}purchaseAllocations.splice(0,purchaseAllocations.length,...purchaseAllocations.filter(a=>a.allocatedQty>0));purchased-=reserve;spend=purchaseAllocations.reduce((v,a)=>v+a.allocatedQty*a.unitCost,0);}
+        // Legacy batches have no source-log IDs. Reserve only purchases that
+        // existed at the time of each legacy opening, never later purchases.
+        const legacy=batches.filter(b=>!(b.packTypes||[]).some(p=>(p.purchaseAllocations||[]).length))
+          .map(b=>({time:Math.floor(Date.parse(b.date||"")/1000),qty:(b.packTypes||[]).filter(p=>Number(p.itemId)===g.itemId).reduce((v,p)=>v+(Number(p.purchased)||0),0)}))
+          .filter(b=>Number.isFinite(b.time)&&b.qty>0).sort((a,b)=>a.time-b.time);
+        for(const old of legacy){
+          let left=old.qty;
+          for(const a of purchaseAllocations){
+            if(left<=0)break;
+            if(a.timestamp>old.time)continue;
+            const cut=Math.min(left,a.allocatedQty);a.allocatedQty-=cut;left-=cut;purchased-=cut;spend-=cut*a.unitCost;
+          }
+        }
+        for(let i=purchaseAllocations.length-1;i>=0;i--)if(!purchaseAllocations[i].allocatedQty)purchaseAllocations.splice(i,1);
         const found=Math.max(0,n-purchased);
         g.packs=n;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
         packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend,cash:g.cash,net:g.net,purchaseAllocations});
@@ -4616,8 +4628,8 @@ document.addEventListener('click',function(event){
     status.textContent="Reading Torn supply-pack purchase logs…";
     try{
       const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
-      const payload=await fetchSupplyJson(API+"/api/logs?log=1112&limit=5000&from="+from+"&to="+to,"Supply-pack purchase history");
-      if(!Array.isArray(payload.log))throw new Error("Torn purchase history response is incomplete.");
+      const payload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Supply-pack purchase history");
+      if(!Array.isArray(payload.log)||payload.log.length>=5000)throw new Error("Torn purchase history response is incomplete.");
       const catalogue=await getTradeCatalogue(),types=new Map();
       const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
       const allocated=new Map();
@@ -4627,7 +4639,7 @@ document.addEventListener('click',function(event){
         row.set(itemId,(row.get(itemId)||0)+Math.max(0,Number(a.allocatedQty)||0));allocated.set(id,row);
       }
       for(const entry of payload.log){
-        if(Number(entry?.log??entry?.details?.id)!==1112)continue;
+        if(![1112,1225,4201].includes(Number(entry?.log??entry?.details?.id)))continue;
         const data=entry.data||{},lines=Array.isArray(data.items)?data.items:[];
         for(const line of lines){
           const id=Number(line?.id??line?.item_id),qty=Number(line?.qty??line?.quantity??1),item=catalogue.get(String(id));
@@ -4635,7 +4647,7 @@ document.addEventListener('click',function(event){
           const category=packCategory(item);
           const knownPack=batches.some(b=>(b.packTypes||[]).some(p=>Number(p.itemId)===id));
           if(!knownPack&&!category.includes("supply pack"))continue;
-          const each=Number(data.cost_each),total=Number(data.cost_total),unit=Number.isFinite(each)&&each>=0?each:(lines.length===1&&Number.isFinite(total)&&total>=0?total/qty:NaN);
+          const validAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;const each=Number(data.cost_each),total=Number(data.cost_total),unit=validAmount(data.cost_each)?each:(lines.length===1&&validAmount(data.cost_total)?total/qty:NaN);
           if(!Number.isFinite(unit)||unit<0)continue;
           const key=String(id),row=types.get(key)||{itemId:id,item:item.name||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
           row.logs++;row.purchased+=qty;row.spend+=qty*unit;
