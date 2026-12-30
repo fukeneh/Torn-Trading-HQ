@@ -3975,6 +3975,23 @@ document.addEventListener('click',function(event){
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); return true; } catch (_) { return false; } }
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
+  window.getSupplyPackDailyTypeStats = function(dayKey) {
+    let saved=batches;
+    try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
+    const totals=new Map();
+    for(const b of saved){
+      const date=new Date(b.date||b.startedAt||0);if(!Number.isFinite(date.getTime())||tctDayForSupply(date)!==dayKey)continue;
+      for(const p of b.packTypes||[]){
+        const key=String(p.item||("Supply Pack #"+(p.itemId||"")));
+        const row=totals.get(key)||{item:key,packs:0,netCost:0,rewardValue:0};
+        row.packs+=Number(p.packs)||0;
+        row.netCost+=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0));
+        row.rewardValue+=Number(p.rewardValue)||0;
+        totals.set(key,row);
+      }
+    }
+    return [...totals.values()];
+  };
   window.getSupplyPackDailyCashRecovery = function(dayKey) {
     let saved = batches;
     try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
