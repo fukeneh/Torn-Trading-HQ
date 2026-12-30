@@ -259,7 +259,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
   <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Build test session from last 15 minutes</button>
 </div>
 <div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Session purchases checked against your latest live Torn inventory. Missing from inventory = marked already listed. Items still in inventory show pricing and a clickable picture to open Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
-<div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
+<div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span><span class="small" id="sessionSyncCountdown"></span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
 <div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th><th>Actions</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed sessions will appear here.</div></div>
 </section>
 <section id="player-trades" class="tab">
@@ -3777,7 +3777,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       refreshSessionButton.textContent = originalLabel;
     }
   });
+  let sessionNextSync=0;
+  setInterval(()=>{const el=$("sessionSyncCountdown");if(el)el.textContent=!active()||paused(active())?"Auto sync paused":busy?"Syncing…":"Next sync in "+Math.max(0,Math.ceil((sessionNextSync-Date.now())/1000))+"s";},1000);
   async function sync() {
+    sessionNextSync=Date.now()+30000;
     if (busy || !active() || paused(active()) || typeof window.refreshSessionActivity !== "function") return;
     busy = true; $("sessionLastSync").textContent = "Syncing Torn logs…";
     try { await window.refreshSessionActivity(); $("sessionLastSync").textContent = "Last synced " + new Date().toLocaleTimeString(); }
@@ -3919,9 +3922,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     if (!timer) timer=setInterval(sync,30000);
     alert("Recovered a session using " + recent.length + " Torn purchase/sale transaction(s) from the last 15 minutes. This is a test session; the start time is estimated from the earliest matching transaction.");
   });
-  $("syncTradingSession").addEventListener("click", sync);
+  $("syncTradingSession").addEventListener("click", () => { if(timer){clearInterval(timer);timer=setInterval(sync,30000);} void sync(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
-  if (active() && !paused(active())) { timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
+  if (active() && !paused(active())) { sessionNextSync=Date.now()+30000; timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
   render();
 })();
 </script>
