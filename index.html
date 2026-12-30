@@ -215,8 +215,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="supply-packs" class="tab">
   <div class="section">
-    <div class="row"><h2>Current Session</h2><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
-    <p class="small">Record each opening session as one batch. Cash recovered reduces the batch's cost before the remaining cost is allocated across the items received by relative market value. Item costs feed into your shared weighted-average inventory, daily ROI and profit.</p>
+    <div class="row"><h2>Current UTC Day</h2><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
+    <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 30, 2026. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
       <div class="card"><div class="metric-label">Net cost</div><div class="metric" id="supplyNetCost">$0</div></div>
@@ -225,10 +225,10 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Value of items found</div><div class="metric" id="supplyItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Potential ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
-    <h3 style="margin-top:18px">Pack types opened this session</h3>
+    <h3 style="margin-top:18px">Pack types opened today (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Reward value</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
-    <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear here after you fetch the opening results.</div>
-    <h3 style="margin-top:18px">Rewards from this session</h3>
+    <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
+    <h3 style="margin-top:18px">Rewards received today (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value / item</th><th>Total market value</th><th>Potential profit</th><th>Potential ROI</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentRewardsEmpty">Rewards will appear here after you fetch the opening results.</div>
   </div>
