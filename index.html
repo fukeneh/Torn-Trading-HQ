@@ -165,7 +165,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
+<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Supply-pack item value (non-cash): —</div></div></div>
 <div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
@@ -329,6 +329,10 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <h3 style="margin-top:18px">Pack types opened today (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Reward value</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
+    <h3 style="margin-top:18px">Purchased pack stock and cost basis</h3>
+    <p class="small" id="supplyPurchaseStatus">Loading Torn pack purchase history…</p>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Purchase logs</th><th>Purchased units</th><th>Opened from purchases</th><th>Remaining purchased</th><th>Total purchase spend</th><th>Average cost / pack</th><th>Remaining stock cost</th><th>Found and opened</th></tr></thead><tbody id="supplyPurchaseInventoryRows"></tbody></table></div>
+    <div class="empty" id="supplyPurchaseInventoryEmpty" style="display:none">No supply-pack purchases found in the connected Torn log history.</div>
     <h3 style="margin-top:18px">Rewards received today (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value / item</th><th>Total market value</th><th>Potential profit</th><th>Potential ROI</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentRewardsEmpty">Rewards will appear here after you fetch the opening results.</div>
@@ -2898,7 +2902,9 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     const packRecovery = typeof window.getSupplyPackDailyCashRecovery === "function"
       ? window.getSupplyPackDailyCashRecovery(tctDay(now))
       : { rewardValue:0, cashRecovered:0 };
-    const cashMovement = sales - fees - spend + packRecovery.rewardValue + packRecovery.cashRecovered;
+    const cashMovement = sales - fees - spend + packRecovery.cashRecovered;
+    const rewardValueLabel = $("dashboardPackRewardValue");
+    if (rewardValueLabel) rewardValueLabel.textContent = "Supply-pack item value (non-cash): " + fmt(packRecovery.rewardValue);
     $("dashboardCashDailyProfit").textContent = (cashMovement < 0 ? "-" : cashMovement > 0 ? "+" : "") + fmt(Math.abs(cashMovement));
     $("dashboardCashDailyProfit").className = cashMovement >= 0 ? "green" : "red";
     $("dailyCostSold").textContent = fmt(cost);
@@ -2919,7 +2925,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       const key = tctDay(date);
       if (!days.has(key)) days.set(key, { bought:0, spend:0, sold:0, gross:0, fees:0, cost:0, profit:0, roiProfit:0, known:0, unknown:0 });
       const d = days.get(key), qty = Number(tx.quantity), price = Number(tx.price);
-      if (tx.type === "purchase") { d.bought += qty; d.spend += qty * price; }
+      if (tx.type === "purchase" && tx.source !== "Supply pack opening") { d.bought += qty; d.spend += qty * price; }
       else {
         d.sold += qty; d.gross += qty * price; d.fees += Number(tx.fees || 0);
         if (tx.realizedProfit != null && tx.knownCostBasis != null && Number.isFinite(Number(tx.realizedProfit)) && Number.isFinite(Number(tx.knownCostBasis))) {
@@ -4552,6 +4558,51 @@ document.addEventListener('click',function(event){
     $("supplyBatchRows").innerHTML=savedRows.join("");
     $("supplyBatchEmpty").style.display=batches.length?"none":"block";
   }
+  async function refreshSupplyPurchaseInventory(){
+    const status=$("supplyPurchaseStatus"),body=$("supplyPurchaseInventoryRows"),empty=$("supplyPurchaseInventoryEmpty");
+    if(!status||!body)return;
+    status.textContent="Reading Torn supply-pack purchase logs…";
+    try{
+      const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
+      const payload=await fetchSupplyJson(API+"/api/logs?log=1112&limit=5000&from="+from+"&to="+to,"Supply-pack purchase history");
+      if(!Array.isArray(payload.log))throw new Error("Torn purchase history response is incomplete.");
+      const catalogue=await getTradeCatalogue(),types=new Map();
+      const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
+      const allocated=new Map();
+      for(const batch of batches)for(const pack of batch.packTypes||[])for(const a of pack.purchaseAllocations||[]){
+        const id=String(a.logId||"");if(!id)continue;
+        const row=allocated.get(id)||new Map(),itemId=Number(pack.itemId)||0;
+        row.set(itemId,(row.get(itemId)||0)+Math.max(0,Number(a.allocatedQty)||0));allocated.set(id,row);
+      }
+      for(const entry of payload.log){
+        if(Number(entry?.log??entry?.details?.id)!==1112)continue;
+        const data=entry.data||{},lines=Array.isArray(data.items)?data.items:[];
+        for(const line of lines){
+          const id=Number(line?.id??line?.item_id),qty=Number(line?.qty??line?.quantity??1),item=catalogue.get(String(id));
+          if(!Number.isSafeInteger(id)||!Number.isSafeInteger(qty)||qty<1||!item)continue;
+          const category=packCategory(item);
+          const knownPack=batches.some(b=>(b.packTypes||[]).some(p=>Number(p.itemId)===id));
+          if(!knownPack&&!category.includes("supply pack"))continue;
+          const each=Number(data.cost_each),total=Number(data.cost_total),unit=Number.isFinite(each)&&each>=0?each:(lines.length===1&&Number.isFinite(total)&&total>=0?total/qty:NaN);
+          if(!Number.isFinite(unit)||unit<0)continue;
+          const key=String(id),row=types.get(key)||{itemId:id,item:item.name||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
+          row.logs++;row.purchased+=qty;row.spend+=qty*unit;
+          const used=Math.min(qty,allocated.get(String(entry.id))?.get(id)||0);
+          row.opened+=used;row.remaining+=qty-used;row.remainingCost+=(qty-used)*unit;
+          types.set(key,row);
+        }
+      }
+      for(const batch of batches)for(const pack of batch.packTypes||[]){
+        const id=Number(pack.itemId);if(!id)continue;
+        const row=types.get(String(id))||{itemId:id,item:pack.item||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
+        row.found+=Number(pack.found)||0;types.set(String(id),row);
+      }
+      body.innerHTML=[...types.values()].sort((a,b)=>a.item.localeCompare(b.item)).map(x=>"<tr><td>"+escapeHtml(x.item)+"</td><td>"+x.logs.toLocaleString()+"</td><td>"+x.purchased.toLocaleString()+"</td><td>"+x.opened.toLocaleString()+"</td><td>"+x.remaining.toLocaleString()+"</td><td>"+cash(x.spend)+"</td><td>"+cash(x.purchased?x.spend/x.purchased:0)+"</td><td>"+cash(x.remainingCost)+"</td><td>"+x.found.toLocaleString()+"</td></tr>").join("");
+      empty.style.display=types.size?"none":"block";
+      const totalLogs=[...types.values()].reduce((n,x)=>n+x.logs,0),totalUnits=[...types.values()].reduce((n,x)=>n+x.purchased,0),totalSpend=[...types.values()].reduce((n,x)=>n+x.spend,0);
+      status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Opened quantities are deducted by exact purchase-log allocation; unused purchased packs remain available for future openings.";
+    }catch(error){status.textContent="Could not load supply-pack purchases: "+error.message+" Existing opening history and inventory were not changed.";}
+  }
   $("resetSupplyReport").addEventListener("click",()=>{
     if(!confirm("Start a new supply pack reporting period? Saved batches, opening history and inventory will be preserved."))return;
     try{localStorage.setItem("tornTradingHQ.supplyReportSince.v1",new Date().toISOString());renderBatches();$("supplyPackStatus").textContent="Supply reporting period reset. History preserved.";}catch(_){$("supplyPackStatus").textContent="Could not save the reporting period.";}
@@ -4559,6 +4610,7 @@ document.addEventListener('click',function(event){
   $("refreshSupplyBatches").addEventListener("click",()=>{
     try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
     renderBatches();
+    void refreshSupplyPurchaseInventory();
     $("supplyPackStatus").textContent="Summary refreshed from saved batches. No records were changed.";
   });
 ;
@@ -4651,6 +4703,7 @@ document.addEventListener('click',function(event){
     finally{trade._loading=false;renderPlayerTrades();}
   });
   renderBatches();
+  void refreshSupplyPurchaseInventory();
   showOpening();
 })();
 </script>
