@@ -1695,7 +1695,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
           if (!sources || inventoryLivePrices.has(key)) continue;
           const market = sources.market;
           const bazaar = sources.bazaar;
-          const hydrated = {checked:true,lastCheckedAt:Date.now()};
+          const hydrated = {checked:true,lastCheckedAt:0};
           if (Number(market?.price) > 0) {
             hydrated.marketPrice = Number(market.price);
             hydrated.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(key);
