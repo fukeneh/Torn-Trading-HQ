@@ -90,7 +90,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   const resources=performance.getEntriesByType("resource").filter(x=>x.name.includes("torn-trading-hq-api")).slice(-80).map(x=>({path:(()=>{try{const u=new URL(x.name);return u.pathname}catch{return "unknown"}})(),duration:Math.round(x.duration),size:x.transferSize||0}));
   const payload={session:sid,reason,startedAt:new Date(Date.now()-performance.now()).toISOString(),durationMs:Math.round(performance.now()),navigation:nav?{domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),response:Math.round(nav.responseEnd),transferSize:nav.transferSize}:null,events,resources};
   const body=JSON.stringify(payload);
-  try{if(navigator.sendBeacon)navigator.sendBeacon(API+"/api/startup-diagnostics",new Blob([body],{type:"application/json"}));else originalFetch(API+"/api/startup-diagnostics",{method:"POST",headers:{"Content-Type":"application/json"},body,keepalive:true}).catch(()=>{})}catch{}
+  try{originalFetch(API+"/api/startup-diagnostics",{method:"POST",headers:{"Content-Type":"application/json"},body,keepalive:true}).then(response=>{record("diagnostics_saved","HTTP "+response.status)}).catch(error=>{record("diagnostics_send_error",error?.message||"fetch failed");sent=false})}catch(error){record("diagnostics_send_error",error?.message||"send failed");sent=false}
  }
  record("script_start","startup diagnostics installed");
  document.addEventListener("DOMContentLoaded",()=>record("dom_content_loaded"));
