@@ -2615,14 +2615,17 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       // Freeze the estimate once assigned; later market movements are not purchases.
       entry.estimatedCostQuantity = Math.min(entry.costedQuantity, Math.max(0, Number(entry.estimatedCostQuantity) || 0));
       const prices = inventoryLivePrices.get(String(id));
-      const market = Number(prices?.marketPrice), bazaar = Number(prices?.lowestPlayerPrice || prices?.bazaarPrice);
-      // Prefer Torn Market; use the observed player Bazaar price only if Market is unavailable.
-      const estimate = Number.isFinite(market) && market > 0 ? market :
-        (Number.isFinite(bazaar) && bazaar > 0 ? bazaar : 0);
+      // Cost fallback: Torn's suggested catalogue price, then player Item Market.
+      // Bazaar prices are never used for inventory cost basis.
+      const suggested = Number(catalogueById.get(String(id))?.value?.market_price);
+      const market = Number(prices?.marketPrice);
+      const hasSuggested = Number.isFinite(suggested) && suggested > 0;
+      const hasMarket = Number.isFinite(market) && market > 0;
+      const estimate = hasSuggested ? suggested : (hasMarket ? market : 0);
       if (entry.unknownCostQuantity > 0) {
         const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
         entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * estimate) / (known + missing);
-        entry.costEstimateSource = Number.isFinite(market) && market > 0 ? "Torn Market" : (Number.isFinite(bazaar) && bazaar > 0 ? "player Bazaar" : "assumed $0");
+        entry.costEstimateSource = hasSuggested ? "Torn suggested price" : (hasMarket ? "player Market" : "assumed $0");
         entry.costedQuantity = known + missing;
         entry.estimatedCostQuantity += missing;
         entry.unknownCostQuantity = 0;
