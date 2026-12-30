@@ -64,7 +64,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </nav>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s trading profit: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
+<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
 <button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
@@ -2567,8 +2567,9 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySales").textContent = fmt(sales);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
-    $("dashboardCashDailyProfit").textContent = (profit < 0 ? "-" : "") + fmt(Math.abs(profit));
-    $("dashboardCashDailyProfit").className = profit >= 0 ? "green" : "red";
+    const cashMovement = sales - fees - spend;
+    $("dashboardCashDailyProfit").textContent = (cashMovement < 0 ? "-" : cashMovement > 0 ? "+" : "") + fmt(Math.abs(cashMovement));
+    $("dashboardCashDailyProfit").className = cashMovement >= 0 ? "green" : "red";
     $("dailyCostSold").textContent = fmt(cost);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
     $("dailyFoundProfit").textContent = fmt(foundProfit);
