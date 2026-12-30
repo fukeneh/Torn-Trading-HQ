@@ -679,6 +679,13 @@ async function syncCentralLogBank() {
       state.backfillFetched = Number(state.backfillFetched || 0) + entries.length;
       state.backfillInserted = Number(state.backfillInserted || 0) + inserted;
       state.backfillLastPageCount = entries.length;
+      // Drain historical pages separately; do not make a second Torn API call
+      // for live logs in the same cycle while the backfill is still running.
+      if (!state.backfillComplete) {
+        state.lastError = null;
+        await saveState('central-log-bank-v1',state);
+        return;
+      }
     } else if (!state.backfillComplete) {
       state.backfillComplete = true;
       state.backfillCompletedAt = new Date().toISOString();
@@ -717,4 +724,4 @@ async function syncCentralLogBank() {
 
 app.listen(PORT, '0.0.0.0', () => console.log(`Torn Trading HQ API listening on ${PORT}`));
 setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
-setInterval(() => { void syncCentralLogBank(); }, 10_000).unref();
+setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
