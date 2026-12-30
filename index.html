@@ -4172,7 +4172,7 @@ document.addEventListener('click',function(event){
         state={...state,next:historyStart,historyStart};delete state.pending;saveAuto(state);
       }
       // Skip already recorded automatic windows, and never overlap the next one.
-      const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\\d+)-(\\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
+      const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
       for(const w of savedWindows){if(state.next>=w.from&&state.next<=w.to){state.next=w.to+1;delete state.pending;saveAuto(state);}}
 
       // Allow Torn logs to settle before reading a closed time window.
