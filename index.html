@@ -4238,9 +4238,13 @@ document.addEventListener('click',function(event){
       // cursor before the central log bank was populated. Replay the supported
       // history window once; already-saved batch IDs are skipped below, so no
       // batch or ledger transaction is duplicated or deleted.
-      if(!state || state.schemaVersion!==2 || state.historyStart!==historyStart){
-        state={schemaVersion:2,next:historyStart,historyStart};
+      if(!state || state.schemaVersion!==3 || state.historyStart!==historyStart){
+        // Force a one-time replay after the earlier importer could have advanced
+        // its cursor while pack parsing was blocked. Saved batch windows are
+        // detected below and skipped, so this does not duplicate completed work.
+        state={schemaVersion:3,next:historyStart,historyStart};
         saveAuto(state);
+        if(status)status.textContent="Restarting historical pack import from 29 December UTC; saved batches will be retained.";
       }
       // Skip already recorded automatic windows, and never overlap the next one.
       const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
