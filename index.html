@@ -2686,6 +2686,10 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     for (const entry of Object.values(ledger.inventory || {})) {
       const id = Number(entry.itemId);
       if (id > 0) costs[String(id)] = {
+        item: entry.item || String(id),
+        quantity: Number(entry.quantity) || 0,
+        estimatedCostQuantity: Number(entry.estimatedCostQuantity) || 0,
+        costEstimateSource: entry.costEstimateSource || "not recorded",
         costedQuantity: Number(entry.costedQuantity) || 0,
         averageCost: Number(entry.averageCost) || 0
       };
@@ -5035,6 +5039,9 @@ document.addEventListener('click',function(event){
    if(d){lines.push("Refresh: "+d.state+"; categories "+d.completed+"/"+d.total+"; current "+d.category);for(const f of (d.failed||[]))lines.push("Failure: "+f);if(d.error)lines.push("Refresh error: "+d.error);}
    const status=document.getElementById("tornInventoryStatus");if(status)lines.push("Inventory status: "+status.textContent);
    lines.push("Cost entries: "+costs.length+"; zero average: "+costs.filter(x=>Number(x.averageCost)===0).length+"; incomplete: "+costs.filter(x=>Number(x.costedQuantity)<Number(x.quantity)).length);
+   const zero=costs.filter(x=>Number(x.averageCost)===0 && Number(x.quantity)>0);
+   lines.push("Zero-cost entries with stock: "+zero.length);
+   for(const x of zero) lines.push("Zero cost: "+x.item+"; stock="+x.quantity+"; costed="+x.costedQuantity+"; estimated="+x.estimatedCostQuantity+"; source="+x.costEstimateSource);
    const ids=Object.keys(view?.quantities||{}).filter(x=>Number(x)>0).slice(0,5);
    const get=async(path)=>{const r=await fetch("https://torn-trading-hq-api.onrender.com"+path,{cache:"no-store",signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status);return r.json();};
    try{
