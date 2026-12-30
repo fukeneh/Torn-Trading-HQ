@@ -273,11 +273,13 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Start auto scan</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
     <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent listing price levels</div></div>
+    <div class="card"><div class="metric-label">Minimum net ROI (%)</div><input id="gapMinRoi" type="number" min="0" step="5" value="25" style="width:100%"><div class="small">Required profit after the 5% selling fee</div></div>
+    <div class="card"><div class="metric-label">Available wallet cash</div><div class="metric" id="gapWallet">Checking…</div><div class="small">Bulk purchases limited to current cash on hand</div></div>
     <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Units available</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="10" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="small">Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
+  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -1259,6 +1261,7 @@ async function scanFastMoverBatch(){
       }));
       checked+=group.length;
       for(const result of results){if(result){fastMoverResults=fastMoverResults.filter(x=>x.id!==result.id);fastMoverResults.push(result);}}
+      recalculateGapResults();
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+fastMoverResults.length+" qualifying items ranked.";
       renderFastMovers();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
@@ -1286,13 +1289,28 @@ let gapScanBusy = false;
 let gapScanAuto = false;
 let gapScanAutoStarted = false;
 let gapOpportunityResults = [];
+const gapRawResults = new Map();
+function recalculateGapResults(){
+ const raw=document.getElementById("gapMinRoi")?.value;
+ const roi=raw===""?25:Math.max(0,Number(raw)||0);
+ const cash=window.tornDashboardCash;
+ const budget=cash==null?null:(Number.isFinite(Number(cash))&&Number(cash)>=0?Number(cash):null);
+ const wallet=document.getElementById("gapWallet");
+ if(wallet)wallet.textContent=budget==null?"Unavailable":money(budget);
+ gapOpportunityResults=[];
+ if(budget!=null)for(const entry of gapRawResults.values()){
+  const result=analyseMarketGap(entry.item,entry.payload,entry.minJump,roi,budget);
+  if(result)gapOpportunityResults.push(result);
+ }
+ renderGapOpportunities();
+}
 function gapListingQuantity(listing) {
   const raw = listing?.quantity ?? listing?.qty ?? listing?.amount ?? listing?.count;
   if (raw === undefined || raw === null || raw === "") return 0;
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
-function analyseMarketGap(item, marketPayload, minJump) {
+function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
   if(isNonResellableTradingItem(item))return null;
   const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
   const listings = (Array.isArray(market?.listings) ? market.listings : [])
@@ -1318,13 +1336,14 @@ function analyseMarketGap(item, marketPayload, minJump) {
     let units=0,total=0,maxBuy=0;
     for (const tier of tiers.slice(0,i+1)) {
       if (tier.price > sellNet) break;
-      const take=tier.quantity;
+      const take=Math.min(tier.quantity,Math.floor((budget-total)/tier.price));
+      if(take<=0) break;
       units+=take; total+=take*tier.price; maxBuy=tier.price;
     }
     if (!units || !(sellNet > total/units)) continue;
     const profit=units*sellNet-total;
     // Require at least 25% return after the market selling fee.
-    if(total<=0 || profit/total<0.25) continue;
+    if(total<=0 || profit/total<minRoi/100) continue;
     candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:low.price,highPrice:high.price,units,total,average:total/units,maxBuy,profit,roi:total>0?profit/total*100:0,marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
   }
   return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
@@ -1355,7 +1374,7 @@ async function scanMarketGapBatch() {
         try{
           const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(item.id));
           if(!response.ok)throw new Error("Market request failed");
-          return analyseMarketGap(item,await response.json(),minJump);
+          return {item,payload:await response.json(),minJump};
         }catch(_){return null;}
       }));
       checked+=group.length;
@@ -1365,7 +1384,8 @@ async function scanMarketGapBatch() {
         const itemId=Number(group[j].id);
         gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==itemId);
         const result=results[j];
-        if(result){gapOpportunityResults.push(result);found++;}
+        gapRawResults.delete(itemId);
+        if(result){gapRawResults.set(itemId,result);found++;}
       }
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
       renderGapOpportunities();
@@ -1388,9 +1408,10 @@ async function scanMarketGapBatch() {
 }
 document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
   if(gapScanAuto){gapScanAuto=false;const button=document.getElementById("scanMarketGaps");if(button)button.textContent="Start auto scan";const badge=document.getElementById("gapScanBadge");if(badge)badge.textContent="PAUSED";const status=document.getElementById("gapScanStatus");if(status)status.textContent="Auto scan paused. Press Start auto scan to resume from the next batch.";return;}
-  if(gapScanCursor===0 && gapOpportunityResults.length){gapOpportunityResults=[];renderGapOpportunities();}
+  if(gapScanCursor===0){gapRawResults.clear();gapOpportunityResults=[];renderGapOpportunities();}
   gapScanAuto=true;scanMarketGapBatch();
 });
+document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
 function activeDeals() { return liveDeals; }
 function renderDeals() {
   const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
@@ -3762,6 +3783,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
       currentCash = Number(data.cash);
       window.tornDashboardCash = currentCash;
+      if(document.getElementById("market-opportunities")?.classList.contains("active")) recalculateGapResults();
       if (typeof window.renderTradingDashboard === "function") window.renderTradingDashboard();
       if ($("dashboardCash")) $("dashboardCash").textContent = fmt(currentCash);
       if ($("dashboardCashUpdated")) $("dashboardCashUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
