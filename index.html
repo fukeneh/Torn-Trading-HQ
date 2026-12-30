@@ -5092,18 +5092,34 @@ document.addEventListener('click',function(event){
     });
     // Supply-pack reporting runs in its own script scope; do not reference the inventory tab's private catalogue.
     const canonicalPack=p=>({name:String(p.item||p.name||"").trim(),id:Number(p.itemId)||0});
-    const typeTotals=new Map();
-    for(const batch of batches){for(const p of (batch.packTypes||[])){const canonical=canonicalPack(p);const key=canonical.id?String(canonical.id):canonical.name.toLowerCase();const t=typeTotals.get(key)||{item:canonical.name,itemId:canonical.id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};if(!t.itemId&&Number(p.itemId)>0)t.itemId=Number(p.itemId);t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;typeTotals.set(key,t);}}
-    for(const batch of batches)for(const p of (batch.packTypes||[])){const c=canonicalPack(p),key=c.id?String(c.id):c.name.toLowerCase(),t=typeTotals.get(key);if(t)t.rewardValue+=Number(p.rewardValue)||0;}
+    // Merge by either stable item ID or normalized name. Some older saved
+    // records lack item IDs; keying those by name while keyed records use ID
+    // incorrectly split one real pack type into two display rows.
+    const typeTotals=[];
+    const findPackTotal=p=>{
+      const c=canonicalPack(p),name=c.name.toLocaleLowerCase().replace(/\\s+/g," ").trim();
+      return typeTotals.find(t=>(c.id>0&&t.itemId===c.id)||(name&&t.normalizedName===name));
+    };
+    for(const batch of batches)for(const p of (batch.packTypes||[])){
+      const c=canonicalPack(p),name=c.name.toLocaleLowerCase().replace(/\\s+/g," ").trim();
+      let t=findPackTotal(p);
+      if(!t){t={item:c.name,itemId:c.id,normalizedName:name,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};typeTotals.push(t);}
+      if(!t.itemId&&c.id>0)t.itemId=c.id;
+      if(!t.item&&c.name)t.item=c.name;
+      t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;
+    }
+    for(const batch of batches)for(const p of (batch.packTypes||[])){
+      const t=findPackTotal(p);if(t)t.rewardValue+=Number(p.rewardValue)||0;
+    }
     const legacyBatches=batches.filter(b=>!(b.packTypes||[]).length);
     if(legacyBatches.length){
-      const t={item:"Unclassified (older batches)",itemId:0,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};
+      const t={item:"Unclassified (older batches)",itemId:0,normalizedName:"",packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};
       for(const b of legacyBatches){t.packs+=Number(b.packs)||0;t.spend+=Number(b.totalCost)||0;t.cash+=Number(b.cashRecovered)||0;t.net+=Number(b.netCost)||0;t.rewardValue+=(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);}
-      typeTotals.set("legacy",t);
+      typeTotals.push(t);
     }
-    for(const t of typeTotals.values()){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
-    $("supplyPackTypeRows").innerHTML=[...typeTotals.values()].map(t=>{
-      const packId=Number(t.itemId)||Number((batches.flatMap(b=>b.packTypes||[]).find(p=>p.item===t.item)||{}).itemId)||0;
+    for(const t of typeTotals){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
+    $("supplyPackTypeRows").innerHTML=typeTotals.map(t=>{
+      const packId=Number(t.itemId)||Number((batches.flatMap(b=>b.packTypes||[]).find(p=>String(p.item||p.name||"").toLocaleLowerCase().replace(/\\s+/g," ").trim()===t.normalizedName)||{}).itemId)||0;
       const fallback=packId?"https://api.lazerpent.com/item/"+packId+".png":"";
       const image=packId?'<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+packId+'" target="_blank" rel="noopener noreferrer" title="Open pack in Torn Market"><img src="https://www.torn.com/images/items/'+packId+'/large.png" alt="'+esc(t.item)+'" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=&quot;'+fallback+'&quot;}else{this.style.display=none}"></a>':'';
       return '<tr><td>'+image+esc(t.item)+'</td><td>'+t.packs+'</td><td>'+t.purchased+'</td><td>'+t.found+'</td><td>'+cash(t.spend)+'</td><td>'+cash(t.packs?t.spend/t.packs:0)+'</td><td>'+cash(t.cash)+'</td><td>'+cash(t.net)+'</td><td>'+cash(t.rewardValue)+'</td><td class="'+(t.profit>=0?"green":"red")+'">'+cash(t.profit)+'</td><td>'+(t.roi===null?"—":t.roi.toFixed(1)+"%")+'</td></tr>';
