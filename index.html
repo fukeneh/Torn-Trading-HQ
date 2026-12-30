@@ -4333,70 +4333,52 @@ document.addEventListener('click',function(event){
       const purchaseTo=Number.isSafeInteger(Number(opening.autoTo))?Number(opening.autoTo):Math.floor(Date.now()/1000);
       const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
       if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=5000)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
-      // Match purchases from the 48 hours before this opening period. Keep
-      // source log IDs on each allocation so later sessions consume the exact
-      // same purchase quantities, never an unrelated purchase of the same pack.
-      const purchaseRecords=new Map(),allocatedByLog=new Map();
-      for(const priorBatch of batches)for(const priorPack of (priorBatch.packTypes||[])){
-        for(const a of (priorPack.purchaseAllocations||[])){
-          const key=String(a.logId||"");if(!key)continue;
-          allocatedByLog.set(key,(allocatedByLog.get(key)||0)+Math.max(0,Number(a.allocatedQty)||0));
-        }
-      }
-      for(const e of (buyPayload.log||[])){
-        const type=Number(e?.details?.id??e?.log??e?.type),d=e?.data&&typeof e.data==="object"?e.data:{};
-        if(![1112,1225,4201].includes(type))continue;
-        const rawLines=Array.isArray(d.items)?d.items:(Array.isArray(e?.items)?e.items:null);
-        const single=d.item&&typeof d.item==="object"?d.item:(e?.item&&typeof e.item==="object"?e.item:null);
-        const itemIdOf=x=>Number(x?.id??x?.item_id??x?.itemId??x?.item??x?.details?.id);
-        const qtyOf=x=>Number(x?.qty??x?.quantity??x?.amount??x?.count??1);
-        const lines=rawLines||(single?[single]:d.item!=null?[{id:d.item,qty:d.quantity??d.amount??d.count??1}]:e?.item_id!=null?[{id:e.item_id,qty:e.quantity??e.amount??1}]:[]);
-        const hasAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
+      // Replay purchases and openings in time order. Keep original records
+      // untouched; unknown opening stock is not silently classified as free.
+      const history=await fetchSupplyBankLogs(purchaseFrom,purchaseTo);
+      const events=[];
+      const amount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
+      for(const e of buyPayload.log){
+        const d=e.data||{}, lines=Array.isArray(d.items)?d.items:(d.item!=null?[{id:d.item,qty:d.quantity??1}]:[]);
         for(const x of lines){
-          const id=itemIdOf(x),qty=qtyOf(x),logId=String(e.id??"");
-          if(!groups.has(id)||!logId||!Number.isSafeInteger(qty)||qty<1)continue;
-          const unit=[d.cost_each,d.price_each,d.unit_price,d.price,x?.cost_each,x?.price_each,x?.unit_price,x?.price].find(hasAmount);
-          const total=[d.cost_total,d.total_cost,d.total,d.amount,x?.cost_total,x?.total_cost,x?.total].find(hasAmount);
-          const price=unit!==undefined?Number(unit):(lines.length===1&&total!==undefined?Number(total)/qty:NaN);
-          const used=Math.min(qty,allocatedByLog.get(logId)||0),remaining=qty-used;
-          const record={logId,timestamp:Number(e.timestamp)||0,itemId:id,qty:remaining,unitCost:price};
-          const list=purchaseRecords.get(id)||[];list.push(record);purchaseRecords.set(id,list);
+          const id=Number(x.id??x.item_id),qty=Number(x.qty??x.quantity??1);
+          if(!groups.has(id)||!Number.isSafeInteger(qty)||qty<1)continue;
+          const unit=amount(d.cost_each)?Number(d.cost_each):(lines.length===1&&amount(d.cost_total)?Number(d.cost_total)/qty:null);
+          events.push({kind:"buy",id,qty,unit,time:Number(e.timestamp),logId:String(e.id||"")});
         }
       }
-      for(const list of purchaseRecords.values())list.sort((a,b)=>a.timestamp-b.timestamp||a.logId.localeCompare(b.logId));
+      const seenHistory=new Set();
+      for(const e of history){
+        const logId=String(e.id||""),id=Number(e.data?.item);
+        if(!logId||seenHistory.has(logId)||!groups.has(id))continue;
+        seenHistory.add(logId);
+        events.push({kind:"open",id,qty:1,time:Number(e.timestamp),logId});
+      }
+      events.sort((a,b)=>a.time-b.time||(a.kind===b.kind?a.logId.localeCompare(b.logId):(a.kind==="buy"?-1:1)));
+      const pools=new Map(),costByOpening=new Map();
+      for(const e of events){
+        let p=pools.get(e.id)||{qty:0,cost:0,unknown:0};
+        if(e.kind==="buy"){
+          p.qty+=e.qty;
+          if(e.unit===null)p.unknown+=e.qty;else p.cost+=e.qty*e.unit;
+        }else{
+          // If the observed stock is incomplete, do not invent a zero cost.
+          if(p.qty<1||p.unknown>0){costByOpening.set(e.logId,null);if(p.qty>0){const fraction=1/p.qty;p.cost*=1-fraction;p.unknown=Math.max(0,p.unknown*(1-fraction));p.qty--;}}
+          else {const unit=p.cost/p.qty;costByOpening.set(e.logId,unit);p.cost-=unit;p.qty--;if(!p.qty)p.cost=0;}
+        }
+        pools.set(e.id,p);
+      }
       const packRows=[];
       for(const g of groups.values()){
-        const n=g.logs.length,list=purchaseRecords.get(g.itemId)||[],purchaseAllocations=[];
-        let purchased=0,spend=0,bad=0;
-        for(const rec of list){
-          if(purchased>=n)break;
-          if(rec.timestamp>Math.min(...g.logs.map(x=>x.time)))continue;
-          const take=Math.min(rec.qty,n-purchased);if(!take)continue;
-          if(!Number.isFinite(rec.unitCost)||rec.unitCost<0){bad+=take;continue;}
-          purchased+=take;spend+=take*rec.unitCost;
-          purchaseAllocations.push({logId:rec.logId,timestamp:rec.timestamp,allocatedQty:take,unitCost:rec.unitCost});
+        let spend=0,purchased=0,unverified=0;
+        for(const log of g.logs){
+          const unit=costByOpening.get(log.id);
+          if(unit==null||!Number.isFinite(unit)){unverified++;continue;}
+          spend+=unit;purchased++;
         }
-        if(bad)throw new Error("Purchase cost missing for "+g.item+". Cannot safely calculate ROI.");
-        // Legacy batches have no purchase-log provenance. Only reserve their
-        // quantities when their opening timestamp falls inside this session's
-        // 48-hour lookback window; do not subtract unrelated historical batches.
-        // Legacy batches have no source-log IDs. Reserve only purchases that
-        // existed at the time of each legacy opening, never later purchases.
-        const legacy=batches.filter(b=>!(b.packTypes||[]).some(p=>(p.purchaseAllocations||[]).length))
-          .map(b=>({time:Math.floor(Date.parse(b.date||"")/1000),qty:(b.packTypes||[]).filter(p=>Number(p.itemId)===g.itemId).reduce((v,p)=>v+(Number(p.purchased)||0),0)}))
-          .filter(b=>Number.isFinite(b.time)&&b.qty>0).sort((a,b)=>a.time-b.time);
-        for(const old of legacy){
-          let left=old.qty;
-          for(const a of purchaseAllocations){
-            if(left<=0)break;
-            if(a.timestamp>old.time)continue;
-            const cut=Math.min(left,a.allocatedQty);a.allocatedQty-=cut;left-=cut;purchased-=cut;spend-=cut*a.unitCost;
-          }
-        }
-        for(let i=purchaseAllocations.length-1;i>=0;i--)if(!purchaseAllocations[i].allocatedQty)purchaseAllocations.splice(i,1);
-        const found=0; const unverified=Math.max(0,n-purchased);
-        g.packs=n;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
-        packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,unverified,spend,cash:g.cash,net:g.net,purchaseAllocations,openingLogIds:g.logs.map(x=>x.id)});
+        const found=0;
+        g.packs=g.logs.length;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
+        packRows.push({itemId:g.itemId,item:g.item,packs:g.packs,purchased,found,unverified,spend,cash:g.cash,net:g.net,openingLogIds:g.logs.map(x=>x.id),costMethod:"observed-weighted-average"});
       }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
