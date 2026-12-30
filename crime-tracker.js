@@ -15,6 +15,7 @@
     <div class="card"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit">$0</div></div>
     <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
    </div>
+   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Individual success, failure and critical-failure logs are imported automatically. Existing manual entries and Organized Crime records are preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
     <h2>Record Individual Crime</h2>
@@ -54,8 +55,79 @@
    <div id="crimeStatsPanel" hidden><h2>Crime Statistics</h2><div id="crimeStats"></div><p class="small">Item reward market value is reported separately from cash earned. Only individual crime cash, item values and expenses are included in this crime report; Organized Crime remains faction-only.</p></div>
   </div>`;
   main.appendChild(section);
-  let individual=[],organized=[],activeView="individual";
+  let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
+  const CRIME_LOG_TYPES=[217,218,219,136];
+  const CRIME_LOG_FROM=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
+  function nestedValue(source,keys,depth=0){
+    if(!source||typeof source!=="object"||depth>4)return null;
+    for(const [key,value] of Object.entries(source)){
+      if(keys.includes(key.toLowerCase())&&value!==null&&value!==undefined&&value!==""){
+        const n=Number(value);if(Number.isFinite(n))return n;
+      }
+    }
+    for(const value of Object.values(source)){
+      if(value&&typeof value==="object"){const found=nestedValue(value,keys,depth+1);if(found!==null)return found;}
+    }
+    return null;
+  }
+  function nestedText(source,keys,depth=0){
+    if(!source||typeof source!=="object"||depth>4)return "";
+    for(const [key,value] of Object.entries(source))if(keys.includes(key.toLowerCase())&&typeof value==="string"&&value.trim())return value.trim();
+    for(const value of Object.values(source))if(value&&typeof value==="object"){const found=nestedText(value,keys,depth+1);if(found)return found;}
+    return "";
+  }
+  function parseCrimeLog(log){
+    const category=Number(log.log??log.type??log.details?.id)||0;
+    const title=String(log.title||log.details?.title||log.name||"Crime activity");
+    const titleLower=title.toLowerCase();
+    let outcome=category===217?"success":category===218||category===219?"failure":"";
+    if(!outcome&&/crime.*success|success.*crime/.test(titleLower))outcome="success";
+    if(!outcome&&/crime.*(fail|critical)|critical.*crime/.test(titleLower))outcome="failure";
+    if(!outcome)return null;
+    const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
+    const crimeName=nestedText(data,["crime_name","crime","crime_type","crimetype","name"]);
+    const type=(crimeName||title.replace(/^crime\s*(success|fail(?:ure)?|critical fail(?:ure)?)\s*[:\-–]?\s*/i,"").trim()||title).slice(0,100);
+    const moneyValue=nestedValue(data,["cash_reward","money_reward","money","cash","money_gain","money_loss"]);
+    const cashReward=outcome==="success"&&moneyValue!==null?Math.max(0,moneyValue):0;
+    const expenses=outcome==="failure"&&moneyValue!==null?Math.max(0,Math.abs(moneyValue)):0;
+    const itemName=nestedText(data,["item_name","reward_item","item"]);
+    const itemQty=nestedValue(data,["item_quantity","quantity","qty"]);
+    const rewards=itemName?[{name:itemName,quantity:Math.max(1,Math.floor(itemQty||1)),marketValue:0}]:[];
+    const timestamp=Number(log.timestamp)||Math.floor(Date.now()/1000);
+    return {id:"torn-log-"+String(log.id),crimeType:type,date:new Date(timestamp*1000).toISOString(),outcome,cashReward,expenses,rewards,notes:"Automatically imported from Torn log "+log.id+" · "+(category===219?"Critical failure":category===218?"Failure":category===217?"Success":"Crime log")+" · "+JSON.stringify(data).slice(0,650),createdAt:new Date().toISOString()};
+  }
+  async function syncCrimeLogs(){
+    if(crimeSyncBusy)return;
+    crimeSyncBusy=true;
+    const button=$("crimeSyncNow"),status=$("crimeAutoStatus");
+    if(button)button.disabled=true;
+    if(status)status.textContent="Checking Torn crime logs…";
+    try{
+      const params=new URLSearchParams({log:CRIME_LOG_TYPES.join(","),limit:"5000",from:String(CRIME_LOG_FROM)});
+      const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
+      if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
+      if(!payload.sync?.backfillComplete)throw new Error("Torn activity history is still being imported. Automatic crime import will retry shortly.");
+      if(payload.sync?.lastError)throw new Error(payload.sync.lastError);
+      const known=new Set(individual.map(x=>String(x.id)));
+      const imported=[];
+      for(const log of payload.logs){
+        const id="torn-log-"+String(log.id??"");
+        if(!log.id||known.has(id))continue;
+        const record=parseCrimeLog(log);
+        if(record){known.add(id);imported.push(record);}
+      }
+      if(imported.length){
+        individual=[...individual,...imported].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+        await persist();render();
+      }
+      if(status)status.textContent="Connected · "+payload.logs.length+" Torn log records checked · "+imported.length+" new individual crime(s) imported · checked "+new Date().toLocaleTimeString();
+    }catch(error){
+      if(status)status.textContent="Automatic import unavailable: "+error.message+" · Manual records remain safe.";
+    }finally{crimeSyncBusy=false;if(button)button.disabled=false;}
+  }
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
   $("crimeDate").value=localDate();$("ocDate").value=localDate();
@@ -111,5 +183,9 @@
     const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
   });
   document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll("main.wrap > section.tab").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab));}));
-  load();view("individual");
+  $("crimeSyncNow").addEventListener("click",()=>void syncCrimeLogs());
+  load().then(()=>void syncCrimeLogs());
+  setInterval(()=>{if(!document.hidden)void syncCrimeLogs();},30000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)void syncCrimeLogs();});
+  view("individual");
 })();
