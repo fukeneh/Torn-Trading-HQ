@@ -2335,7 +2335,8 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         const gross = qty * price;
         const marketFee = tx.channel === "Abroad" ? 0 : gross * 0.05;
         const anonymousFee = tx.channel !== "Abroad" && tx.anonymous && gross > 1000000 ? gross * 0.10 : 0;
-        current.costedQuantity -= knownSold;
+        current.estimatedCostQuantity = Math.max(0, (Number(current.estimatedCostQuantity) || 0) - knownSold);
+      current.costedQuantity -= knownSold;
         current.unknownCostQuantity -= unknownSold;
         current.quantity -= qty;
         tx.marketFee = marketFee;
@@ -2608,6 +2609,19 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       entry.costedQuantity = Math.min(live.quantity, priorCosted);
       entry.unknownCostQuantity = Math.max(0, live.quantity - entry.costedQuantity);
       if (!entry.costedQuantity) entry.averageCost = 0;
+      // Preserve verified costs. Only fill the missing portion from Torn Market.
+      // Freeze the estimate once assigned; later market movements are not purchases.
+      entry.estimatedCostQuantity = Math.min(entry.costedQuantity, Math.max(0, Number(entry.estimatedCostQuantity) || 0));
+      const market = Number(inventoryLivePrices.get(String(id))?.marketPrice);
+      if (entry.unknownCostQuantity > 0 && Number.isFinite(market) && market > 0) {
+        const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
+        entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * market) / (known + missing);
+        entry.costedQuantity = known + missing;
+        entry.estimatedCostQuantity += missing;
+        entry.unknownCostQuantity = 0;
+        entry.marketCostEstimateAt = new Date().toISOString();
+        saveLedger();
+      }
     }
   }
   function removeManualLedgerEntries() {
@@ -3329,9 +3343,9 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         const catalogueMatch=resolveLedgerCatalogueItem(entry.item,entry.itemId);
         const itemId=catalogueMatch?Number(catalogueMatch.id):0;
         const image=itemId?'<img src="https://www.torn.com/images/items/'+itemId+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">':'';
-        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost):'$0 (assumed)')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1.25)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
+        return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost)+(Number(entry.estimatedCostQuantity)>0?' (market est.)':''):'Unverified')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1.25)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
       }).join("");
-      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Assumed $0 cost units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Unpriced units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
     }).join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
     const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? totalSaleProfit(tx) : 0), 0);
