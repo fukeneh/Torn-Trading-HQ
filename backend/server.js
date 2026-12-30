@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, saveCataloguePrices } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -186,6 +186,30 @@ app.get('/api/prices/:itemId', async (req, res, next) => {
     res.json({itemId,prices,fetchedAt:new Date().toISOString()});
   } catch (error) { next(error); }
 });
+app.post('/api/prices/bulk', async (req,res,next) => {
+  try {
+    const ids=req.body?.ids;
+    if(!Array.isArray(ids)||ids.length>250) return res.status(400).json({error:'Expected up to 250 item IDs.'});
+    const safe=[...new Set(ids.map(Number).filter(id=>Number.isSafeInteger(id)&&id>0&&id<=99999999))];
+    if(!await initStorage()) return res.status(503).json({error:'Central pricing database is unavailable.'});
+    const rows=await readCurrentPricesBulk(safe);
+    const prices={};
+    for(const row of rows){
+      const id=String(row.item_id);
+      if(!prices[id]) prices[id]={};
+      prices[id][row.source]={
+        price:row.price===null?null:Number(row.price),
+        observedAt:row.observed_at,
+        expiresAt:row.expires_at,
+        stale:Boolean(row.expires_at&&new Date(row.expires_at).getTime()<=Date.now()),
+        data:row.payload
+      };
+    }
+    res.set('Cache-Control','no-store');
+    res.json({prices,returned:Object.keys(prices).length});
+  } catch(error){next(error);}
+});
+
 app.post('/api/prices/catalogue', async (req,res,next) => {
   try {
     const origin=req.get('origin');
