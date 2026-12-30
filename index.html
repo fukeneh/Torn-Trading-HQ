@@ -332,7 +332,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
     <h3 style="margin-top:18px">Purchased pack stock and cost basis</h3>
     <p class="small" id="supplyPurchaseStatus">Loading Torn pack purchase history…</p>
-    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Purchase logs</th><th>Purchased units</th><th>Opened from purchases</th><th>Remaining purchased</th><th>Total purchase spend</th><th>Average cost / pack</th><th>Remaining stock cost</th><th>Found and opened</th></tr></thead><tbody id="supplyPurchaseInventoryRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Purchase logs</th><th>Purchased units</th><th>Opened from purchases</th><th>Live inventory</th><th>Total purchase spend</th><th>Average cost / pack</th><th>Known stock cost</th><th>Found and opened</th></tr></thead><tbody id="supplyPurchaseInventoryRows"></tbody></table></div>
     <div class="empty" id="supplyPurchaseInventoryEmpty" style="display:none">No supply-pack purchases found in the connected Torn log history.</div>
     <h3 style="margin-top:18px">Rewards received today (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value / item</th><th>Total market value</th><th>Potential profit</th><th>Potential ROI</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
@@ -4676,10 +4676,28 @@ document.addEventListener('click',function(event){
         const row=types.get(String(id))||{itemId:id,item:pack.item||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
         row.found+=Number(pack.found)||0;types.set(String(id),row);
       }
-      body.innerHTML=[...types.values()].sort((a,b)=>a.item.localeCompare(b.item)).map(x=>"<tr><td>"+escapeHtml(x.item)+"</td><td>"+x.logs.toLocaleString()+"</td><td>"+x.purchased.toLocaleString()+"</td><td>"+x.opened.toLocaleString()+"</td><td>"+x.remaining.toLocaleString()+"</td><td>"+cash(x.spend)+"</td><td>"+cash(x.purchased?x.spend/x.purchased:0)+"</td><td>"+cash(x.remainingCost)+"</td><td>"+x.found.toLocaleString()+"</td></tr>").join("");
+      const snapshot=liveInventoryQuantities;
+      const liveStock=id=>{
+        if(!snapshot||typeof snapshot!=="object")return null;
+        const v=snapshot[String(id)];
+        // A complete snapshot omits zero-quantity items. Do not infer zero
+        // until this page has successfully refreshed every inventory category.
+        if(v==null)return tornInventoryLoadedAt?0:null;
+        return Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
+      };
+      body.innerHTML=[...types.values()].sort((a,b)=>a.item.localeCompare(b.item)).map(x=>{
+        const qty=liveStock(x.itemId);
+        const entry=Object.values(ledger.inventory||{}).find(e=>Number(e.itemId)===x.itemId);
+        const known=entry?Math.max(0,Number(entry.costedQuantity)||0):0;
+        const avg=entry?Number(entry.averageCost):NaN;
+        const complete=qty!==null&&qty>0&&known>=qty&&Number.isFinite(avg)&&avg>=0;
+        const avgText=complete?cash(avg):(qty===0?"—":"Unverified");
+        const stockCost=qty===0?cash(0):(complete?cash(qty*avg):"Unverified");
+        return "<tr><td>"+escapeHtml(x.item)+"</td><td>"+x.logs.toLocaleString()+"</td><td>"+x.purchased.toLocaleString()+"</td><td>"+x.opened.toLocaleString()+"</td><td>"+(qty===null?"Unavailable":qty.toLocaleString())+"</td><td>"+cash(x.spend)+"</td><td>"+avgText+"</td><td>"+stockCost+"</td><td>"+x.found.toLocaleString()+"</td></tr>";
+      }).join("");
       empty.style.display=types.size?"none":"block";
       const totalLogs=[...types.values()].reduce((n,x)=>n+x.logs,0),totalUnits=[...types.values()].reduce((n,x)=>n+x.purchased,0),totalSpend=[...types.values()].reduce((n,x)=>n+x.spend,0);
-      status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Opened quantities are deducted by exact purchase-log allocation; unused purchased packs remain available for future openings.";
+      status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Stock quantities come from the Inventory snapshot, not purchase-log subtraction. Cost is shown only when the inventory ledger has a verified basis. Purchase allocations remain historical.";
     }catch(error){status.textContent="Could not load supply-pack purchases: "+error.message+" Existing opening history and inventory were not changed.";}
   }
   $("resetSupplyReport").addEventListener("click",()=>{
