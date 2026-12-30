@@ -64,6 +64,58 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
+<div class="section" id="hqRankedDeals">
+<h2>Ranked market opportunities</h2>
+<p class="small">From the existing market gap scan only. Estimated after the 5% sale fee; assumes the next price tier can be sold. No guarantee of sale. Recheck listings before buying.</p>
+<label class="small">Rank by <select id="hqRankMode"><option value="profit">Total estimated profit</option><option value="roi">Return on investment</option></select></label>
+<div id="hqRankRows" class="small" aria-live="polite">Open Market Opportunities to scan.</div>
+<button class="btn" type="button" data-hq-tab="market-opportunities">Open market scan</button>
+</div>
+<div class="section" id="hqBazaarAdvisor">
+<h2>Fresh Bazaar opportunities</h2>
+<p class="small">Existing scanner results only, ranked by estimated ROI after selected sale fees. Minimum 25% ROI. Requires a fresh observed listing; verify price, quantity and resale demand before buying. Estimates are per unit, not guaranteed profit.</p>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Buy / unit</th><th>Resale reference</th><th>Net profit / unit</th><th>ROI</th><th>Listing</th></tr></thead><tbody id="hqBazaarRows"><tr><td colspan="6">Waiting for scanner.</td></tr></tbody></table></div>
+</div>
+<div class="section" id="hqAdvisor">
+<h2>Inventory sell advisor</h2>
+<p class="small">Read-only estimates using fresh Market quotes and recorded cost. Assumes the full quantity sells at the quoted price, with the selected sale fees. Verify demand and prices before selling.</p>
+<p id="hqAdvisorSummary" class="small">Waiting for inventory prices.</p>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Units</th><th>Market / unit</th><th>Est. profit</th><th>ROI</th></tr></thead><tbody id="hqAdvisorRows"></tbody></table></div>
+<h3>Capital allocation</h3><p class="small">Set aside a cash reserve before considering new purchases. This is a planning estimate, not a buy order.</p><label>Cash reserve ($) <input id="hqReserve" type="number" min="0" step="1" value="0"></label><p id="hqBudget" class="small"></p><h3>Largest capital positions</h3><p class="small">Fully costed holdings with fresh quotes, ranked by recorded cost.</p><ul id="hqCapitalRows"></ul>
+</div>
+<div class="section" id="hqIntelligence">
+<h2>Trader performance · Last 7 days</h2>
+<p class="small">Rolling seven-day known-cost sales. Found-item profit and unknown-cost sales are excluded.</p>
+<div class="grid">
+<div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="hqWeekProfit">—</div></div>
+<div class="card"><div class="metric-label">Trading ROI</div><div class="metric" id="hqWeekRoi">—</div></div>
+<div class="card"><div class="metric-label">Known-cost units sold</div><div class="metric" id="hqWeekUnits">—</div></div>
+<div class="card"><div class="metric-label">Top profit item</div><div id="hqWeekLeader">—</div></div>
+</div><p class="small" id="hqWeekCoverage"></p>
+</div>
+<div class="section"><h2>Trading history backup</h2>
+<p class="small">Export this browser's ledger and saved supply-pack records before testing resets. This does not include API keys, connection settings or all server-side records. Use the local recovery panel below for local-only restore.</p>
+<button type="button" class="btn" id="hqExportLedger">Export ledger JSON</button>
+<p class="small" id="hqExportStatus" aria-live="polite"></p></div>
+<div class="section" id="hqBriefing">
+  <h2>HQ Trading Briefing</h2>
+  <p class="small">Your trading overview. Figures reflect the latest loaded records; verify prices before trading.</p>
+  <div class="grid" style="margin:12px 0">
+    <div class="card"><div class="metric-label">Today's realized trading profit</div><div class="metric" id="hqBriefProfit">—</div></div>
+    <div class="card"><div class="metric-label">Today's trading ROI</div><div class="metric" id="hqBriefRoi">—</div></div>
+    <div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="hqBriefCost">—</div></div>
+    <div class="card"><div class="metric-label">Potential inventory profit</div><div class="metric" id="hqBriefPotential">—</div></div>
+  </div>
+  <div class="small">Quick actions</div>
+  <div class="controls" style="margin-top:8px">
+    <button class="btn" type="button" data-hq-tab="scanner">Find deals</button>
+    <button class="btn" type="button" data-hq-tab="inventory">Review inventory</button>
+    <button class="btn" type="button" data-hq-tab="trades">Trading insights</button>
+    <button class="btn" type="button" data-hq-tab="supply-packs">Supply packs</button>
+  </div>
+  <p class="small">Profit figures exclude unknown-cost sales; potential profit is an estimate, not a guaranteed return.</p>
+</div>
+
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
 <div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
@@ -1144,7 +1196,24 @@ function analyseMarketGap(item, marketPayload, minJump) {
   }
   return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
 }
+function renderHQRankedDeals() {
+  const root=document.getElementById("hqRankRows");if(!root)return;
+  const mode=document.getElementById("hqRankMode")?.value||"profit";
+  const rows=[...gapOpportunityResults].filter(d=>Number(d.roi)>=25 && Number(d.profit)>0)
+    .sort((a,b)=>Number(b[mode])-Number(a[mode])).slice(0,5);
+  root.replaceChildren();
+  if(!rows.length){root.textContent="No scanned opportunities currently meet the 25% ROI target. Scan Market Opportunities first.";return;}
+  for(const d of rows){
+    const line=document.createElement("p"), link=document.createElement("a");
+    link.href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(Number(d.itemId));
+    link.target="_blank";link.rel="noopener noreferrer";link.className="inventory-price-link market";link.textContent=d.item;
+    line.append(link,document.createTextNode(" · "+money(d.profit)+" estimated profit · "+pct(d.roi)+" ROI · "+Number(d.units).toLocaleString()+" units"));
+    root.append(line);
+  }
+}
+document.getElementById("hqRankMode")?.addEventListener("change",renderHQRankedDeals);
 function renderGapOpportunities() {
+  renderHQRankedDeals();
   const body=document.getElementById("gapOpportunityRows");
   if(!body)return;
   const rows=[...gapOpportunityResults].sort((a,b)=>b.profit-a.profit);
@@ -1160,7 +1229,7 @@ async function scanMarketGapBatch() {
     if(!scannerCatalogue.length)await loadScannerCatalogue();
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
     const minJump=Math.max(5,Math.min(500,Number(document.getElementById("gapMinJump")?.value)||20));
-    const start=gapScanCursor, batch=scannerCatalogue.slice(start,start+30);
+    const start=gapScanCursor; let batch=scannerCatalogue.slice(start,start+30);
     if(!batch.length){gapScanCursor=0;batch=scannerCatalogue.slice(0,30);}
     let checked=0,found=0;
     for(let i=0;i<batch.length;i+=3){
@@ -1300,7 +1369,28 @@ function bigMoneyRender() {
     badge.className = "pill " + (ranked.length ? "green" : "yellow");
   }
 }
+
+// Read-only shortlist of Bazaar entries already found by the existing scanner.
+function renderHQBazaarAdvisor() {
+  const body=document.getElementById("hqBazaarRows");
+  if(!body)return;
+  const now=Date.now();
+  const rows=top10Candidates.filter(d=>d.buySource==="Bazaar" &&
+    Number(d.buyPrice)>0 && Number(d.resalePrice)>0 &&
+    Number(d.checkedAt)>0 && now-Number(d.checkedAt)>=0 &&
+    now-Number(d.checkedAt)<BAZAAR_FRESH_MS &&
+    bazaarFreshnessRank(d.bazaarObservedAt)===0)
+    .map(d=>{
+      const cost=Number(d.buyPrice), net=saleFees(Number(d.resalePrice)).net;
+      const profit=net-cost;
+      return {...d,profit,roi:profit/cost*100};
+    }).filter(d=>d.roi>=25 && d.profit>0)
+    .sort((a,b)=>b.roi-a.roi||b.profit-a.profit).slice(0,10);
+  body.innerHTML=rows.length?rows.map(d=>'<tr><td>'+scannerEscapeHtml(d.item)+'</td><td>'+money(d.buyPrice)+'</td><td>'+money(d.resalePrice)+'</td><td>'+money(d.profit)+'</td><td>'+pct(d.roi)+'</td><td><a href="'+scannerEscapeHtml(d.buyUrl)+'" target="_blank" rel="noopener noreferrer">Open Bazaar</a></td></tr>').join(""):'<tr><td colspan="6">No fresh qualifying Bazaar offers in the current scan.</td></tr>';
+}
+
 function top10Render() {
+  renderHQBazaarAdvisor();
   bigMoneyRender();
   const body = document.getElementById("top10DealRows");
   if (!body) return;
@@ -2757,8 +2847,82 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("capPortfolio").textContent=wallet==null?"Unavailable":(missing?"≥ ":"")+fmt(wallet+value);
     $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Estimates exclude unpriced stock and optional anonymous fees.";
   }
+
+  // Read-only trader intelligence. Never modifies transactions or inventory.
+  // Advisory only: never writes inventory, transactions, or settings.
+  $("hqReserve")?.addEventListener("input",renderHQAdvisor);
+  function renderHQAdvisor() {
+    const panel=$("hqAdvisor"); if(!panel)return;
+    const rows=[]; let excluded=0,knownCapital=0;
+    const now=Date.now();
+    for(const e of Object.values(ledger.inventory||{})){
+      const q=Number(e.quantity), cq=Number(e.costedQuantity??q), avg=Number(e.averageCost);
+      if(!(q>0))continue;
+      const item=resolveLedgerCatalogueItem(e.item,e.itemId);
+      const id=Number(item?.id||e.itemId);
+      const live=id?inventoryLivePrices.get(String(id)):null;
+      if(!Number.isFinite(cq)||cq<0||cq>q||!Number.isFinite(avg)||avg<0){excluded++;continue;}
+      knownCapital+=cq*avg;
+      // Unknown cost, stale quotes and incomplete stock are not actionable recommendations.
+      if(cq!==q||!live||live.marketStale||!(Number(live.marketPrice)>0)||
+         !(Number(live.marketExpiresAt)>now)){excluded++;continue;}
+      const price=Number(live.marketPrice), gross=price*q;
+      const feeRate=includeAnonymousFee?0.15:0.05;
+      const cost=cq*avg, net=gross*(1-feeRate), profit=net-cost;
+      const roi=cost>0?profit/cost*100:null;
+      rows.push({name:e.item,qty:q,price,cost,profit,roi,id,feeRate});
+    }
+    rows.sort((a,b)=>b.profit-a.profit);
+    const eligible=rows.filter(r=>r.profit>0&&(r.roi===null||r.roi>=25));
+    $("hqAdvisorSummary").textContent="Known inventory capital: "+fmt(knownCapital)+" · "+eligible.length+" items at 25%+ estimated ROI or zero recorded cost · "+excluded+" excluded from recommendations (missing cost or fresh price).";
+    const target=$("hqAdvisorRows");
+    target.innerHTML=eligible.length?eligible.slice(0,10).map(r=>'<tr><td>'+escapeHtml(r.name)+'</td><td>'+r.qty.toLocaleString()+'</td><td>'+fmt(r.price)+'</td><td>'+fmt(r.profit)+'</td><td>'+(r.roi===null?"Zero cost":pct(r.roi))+'</td></tr>').join(""):'<tr><td colspan="5">No qualifying fresh quotes. Refresh inventory prices first.</td></tr>';
+    const wallet=window.tornDashboardCash;
+    const reserve=Math.max(0,Number($("hqReserve")?.value)||0);
+    $("hqBudget").textContent=wallet==null?"Wallet balance unavailable.":("Wallet: "+fmt(wallet)+" · Reserve: "+fmt(reserve)+" · Available for consideration: "+fmt(Math.max(0,Number(wallet)-reserve))+". No funds are committed.");
+    const tied=rows.slice().sort((a,b)=>b.cost-a.cost).slice(0,5);
+    $("hqCapitalRows").innerHTML=tied.length?tied.map(r=>'<li>'+escapeHtml(r.name)+' · '+fmt(r.cost)+' invested</li>').join(""):'<li>No fully costed holdings with fresh market quotes.</li>';
+  }
+
+  function renderHQIntelligence() {
+    renderHQAdvisor();
+    const panel=$("hqIntelligence"); if(!panel)return;
+    const now=Date.now(), week=now-7*86400000;
+    const items=new Map(); let cost=0,profit=0,units=0,unknown=0;
+    for(const tx of ledger.transactions||[]){
+      const time=Date.parse(tx.date);
+      if(tx.type!=="sale" || !Number.isFinite(time)||time<week||time>now)continue;
+      const a=saleAccounting(tx);
+      cost+=a.cost;profit+=a.profit;units+=a.units;unknown+=a.foundUnits;
+      if(!a.units)continue;
+      const name=String(tx.item||"Unknown item");
+      const row=items.get(name)||{name,profit:0,cost:0,units:0};
+      row.profit+=a.profit;row.cost+=a.cost;row.units+=a.units;items.set(name,row);
+    }
+    const ranked=[...items.values()].sort((a,b)=>b.profit-a.profit);
+    const put=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+    put("hqWeekProfit",fmt(profit));put("hqWeekRoi",cost>0?pct(profit/cost*100):"—");
+    put("hqWeekUnits",units.toLocaleString());
+    put("hqWeekLeader",ranked.length?ranked[0].name+" · "+fmt(ranked[0].profit):"No known-cost sales");
+    put("hqWeekCoverage",unknown.toLocaleString()+" units excluded for missing cost basis. Found-item proceeds are separate.");
+  }
+  function exportHQLedger() {
+    // Export only the ledger, not API keys or connection settings.
+    const supplyKeys=["tornTradingHQ.supplyPackBatches.v1","tornTradingHQ.activeOpening.v1","tornTradingHQ.currentSupplySession.v1","tornTradingHQ.openingPreview.v1","tornTradingHQ.supplyReportSince.v1","tornTradingHQ.spendingPeriodStartedAt.v1","tornTradingHQ.liveInventoryQuantities.v1","tornTradingHQ.ageWarningsDisabled.v1"];
+    const localRecords={};
+    for(const key of supplyKeys){const raw=localStorage.getItem(key);if(raw!==null){try{localRecords[key]=JSON.parse(raw);}catch(_){localRecords[key]=raw;}}}
+    const payload={format:"torn-hq-ledger-v1",exportedAt:new Date().toISOString(),ledger,localRecords};
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob), a=document.createElement("a");
+    a.href=url;a.download="torn-hq-ledger-"+new Date().toISOString().slice(0,10)+".json";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $("hqExportStatus").textContent="Export requested. Keep the downloaded file somewhere safe; it contains trading history.";
+  }
+  $("hqExportLedger").addEventListener("click",exportHQLedger);
   function renderDashboardDaily() {
     renderCapitalOverview();
+    renderHQIntelligence();
     renderPeriodReport();
     renderDashboardDetails();
     const now = new Date();
@@ -4160,7 +4324,7 @@ document.addEventListener('click',function(event){
     },[]);
     const currentPacks=previewActive?(Number(openingPreview.opened)||0):sessionBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
     const currentPackTypes=previewActive?(openingPreview.packTypes||[]):sessionBatches.flatMap(b=>b.packTypes||[]).reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
-    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+(Number(p.found)||0).toLocaleString()+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\\""+(profit>=0?"green":"red")+"\\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
+    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+esc(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+(Number(p.found)||0).toLocaleString()+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=previewActive?(Number(openingPreview.totalCost)||0):sessionBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
     const currentCash=previewActive?(Number(openingPreview.money)||0):sessionBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
     const currentNet=previewActive?Math.max(0,currentSpend-currentCash):Math.max(0,currentSpend-currentCash);
@@ -4385,5 +4549,61 @@ document.addEventListener('click',function(event){
 })();
 </script>
 
+
+
+<script>
+/* Read-only briefing: mirror the existing accounting outputs, never write ledger data. */
+(() => {
+  const pairs = [["dailyProfit","hqBriefProfit"],["dailyRoi","hqBriefRoi"],["capCost","hqBriefCost"],["capPotential","hqBriefPotential"]];
+  const sync = () => {
+    for (const [sourceId,targetId] of pairs) {
+      const source=document.getElementById(sourceId), target=document.getElementById(targetId);
+      if (!source || !target) continue;
+      const value=source.textContent.trim() || "—";
+      if(target.textContent!==value) target.textContent=value;
+      const cls=source.classList.contains("red")?" red":source.classList.contains("green")?" green":"";
+      target.className="metric"+cls;
+    }
+  };
+  const observer=new MutationObserver(sync);
+  for (const [sourceId] of pairs) {
+    const source=document.getElementById(sourceId);
+    if(source) observer.observe(source,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["class"]});
+  }
+  document.querySelectorAll("[data-hq-tab]").forEach(button=>button.addEventListener("click",()=>{
+    const nav=document.querySelector('nav button[data-tab="'+button.dataset.hqTab+'"]');
+    if(nav) nav.click();
+  }));
+  sync();
+})();
+</script>
+
+
+<script>
+/* Local-only backup. Never includes connection credentials or server records. */
+(() => {
+  const keys = ["inventory.v1","sessions.v1","supplyPackBatches.v1","activeOpening.v1","currentSupplySession.v1","openingPreview.v1","supplyReportSince.v1","spendingPeriodStartedAt.v1","liveInventoryQuantities.v1","ageWarningsDisabled.v1","scannerWatchlist.v1","top10Deals.v1","bazaarScanEnabled.v1","priceHistory.v1","priceTracked.v1"].map(k=>"tornTradingHQ."+k);
+  const panel=document.createElement("div"); panel.className="section";
+  panel.innerHTML='<h2>Local recovery backup</h2><p class="small">Back up this browser’s trading and supply data before reset testing. This excludes API credentials and server-side records. Restore replaces the listed local records only; it cannot restore server data.</p><div class="controls"><button class="btn" type="button" id="hqFullBackup">Export local backup</button><label class="btn">Choose backup to restore<input id="hqRestoreFile" type="file" accept=".json,application/json" style="display:none"></label><button class="btn" type="button" id="hqRestoreConfirm" disabled>Restore selected backup</button></div><p class="small" id="hqRecoveryStatus" aria-live="polite"></p>';
+  document.getElementById("hqExportLedger").closest(".section").after(panel);
+  const status=panel.querySelector("#hqRecoveryStatus"), confirmButton=panel.querySelector("#hqRestoreConfirm"), file=panel.querySelector("#hqRestoreFile");
+  let pending=null;
+  function snapshot(){const data={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)data[k]=v;}return {format:"torn-hq-local-backup",version:1,createdAt:new Date().toISOString(),data};}
+  function download(obj,name){const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+  panel.querySelector("#hqFullBackup").onclick=()=>{try{download(snapshot(),"torn-hq-local-backup-"+new Date().toISOString().slice(0,10)+".json");status.textContent="Backup download requested. Keep the file safe.";}catch(e){status.textContent="Backup failed: "+e.message;}};
+  file.onchange=async()=>{pending=null;confirmButton.disabled=true;const chosen=file.files[0];if(!chosen)return;
+    try{if(chosen.size>20000000)throw Error("Backup too large");const b=JSON.parse(await chosen.text());
+      if(!b||b.format!=="torn-hq-local-backup"||b.version!==1||!b.data||typeof b.data!=="object"||Array.isArray(b.data))throw Error("Not a supported backup");
+      const entries=Object.entries(b.data);if(!entries.length||entries.some(([k,v])=>!keys.includes(k)||typeof v!=="string"))throw Error("Unexpected or empty backup data");
+      for(const [k,v] of entries){if(k.endsWith("PeriodStartedAt.v1")||k.endsWith("ReportSince.v1")||k.endsWith("Session.v1"))continue;try{JSON.parse(v);}catch(_){throw Error("Invalid saved data: "+k);}}
+      pending=b;confirmButton.disabled=false;status.textContent="Backup selected: "+entries.length+" local records. Restore replaces current local records, including removing listed records absent from the backup.";
+    }catch(e){status.textContent="Cannot use backup: "+e.message;}
+  };
+  confirmButton.onclick=()=>{if(!pending)return;if(!confirm("Replace this browser’s HQ local records with the selected backup? Server records will not change. Export your current backup first."))return;
+    let before;try{before=snapshot();download(before,"torn-hq-before-restore-"+Date.now()+".json");for(const k of keys){if(Object.prototype.hasOwnProperty.call(pending.data,k))localStorage.setItem(k,pending.data[k]);else localStorage.removeItem(k);}status.textContent="Local records restored. Reloading…";location.reload();}
+    catch(e){if(before){try{for(const k of keys){if(Object.prototype.hasOwnProperty.call(before.data,k))localStorage.setItem(k,before.data[k]);else localStorage.removeItem(k);}}catch(_){status.textContent="Restore and rollback failed. Keep your backup file and stop testing.";return;}}status.textContent="Restore failed; previous local records restored: "+e.message;}
+  };
+})();
+</script>
 
 </body></html>

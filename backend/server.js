@@ -527,6 +527,9 @@ app.post('/api/performance-period', async (_req, res, next) => {
   try {
     if (!await initStorage()) return res.status(503).json({error:'Database unavailable'});
     const since = new Date().toISOString();
+    // Preserve the previous reporting boundary before changing it. This is not a full database backup.
+    const previous = await readState('performance-period');
+    await saveState('performance-period-backup:' + since + ':' + Math.random().toString(36).slice(2), {previous, createdAt:since});
     await saveState('performance-period', since);
     res.json({since});
   } catch (error) { next(error); }
