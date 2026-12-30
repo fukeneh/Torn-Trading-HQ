@@ -4993,4 +4993,38 @@ document.addEventListener('click',function(event){
 
 
 <script src="/crime-tracker.js" defer></script>
+<script>
+(() => {
+ const panel=document.createElement("details");
+ panel.style.cssText="margin:16px;padding:12px;border:1px solid #64748b;border-radius:8px";
+ panel.innerHTML='<summary>Data diagnostics (read only)</summary><p>Check price feeds and inventory cost coverage. No history is changed.</p><button type="button">Run diagnostics</button> <button type="button" disabled>Copy report</button><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
+ document.body.appendChild(panel);
+ const [run,copy]=panel.querySelectorAll("button"),out=panel.querySelector("pre");
+ let report="";
+ run.onclick=async()=>{
+  run.disabled=true;copy.disabled=true;out.textContent="Checking data feeds…";
+  const lines=["Torn Trading HQ data diagnostics",new Date().toISOString()];
+  try{
+   const view=window.getSupplyInventorySnapshot?.();
+   const costs=Object.values(view?.costs||{});
+   lines.push("Inventory snapshot: "+(view?.refreshedAt?"available":"not confirmed"));
+   lines.push("Cost entries: "+costs.length+"; zero average: "+costs.filter(x=>Number(x.averageCost)===0).length+"; incomplete: "+costs.filter(x=>Number(x.costedQuantity)<Number(x.quantity)).length);
+   const ids=Object.keys(view?.quantities||{}).filter(x=>Number(x)>0).slice(0,5);
+   const get=async(path)=>{const r=await fetch("https://torn-trading-hq-api.onrender.com"+path,{cache:"no-store",signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status);return r.json();};
+   try{
+    const p=await get("/api/items"),raw=p.items??p.torn?.items??[];
+    const items=Array.isArray(raw)?raw:Object.values(raw);
+    lines.push("Catalogue: "+items.length+" items; suggested prices: "+items.filter(x=>Number(x?.value?.market_price)>0).length);
+   }catch(e){lines.push("Catalogue error: "+e.message);}
+   for(const id of ids){
+    try{const p=await get("/api/prices/"+encodeURIComponent(id));lines.push("Item "+id+": market="+(Number(p?.prices?.market?.price)||"missing")+"; bazaar="+(Number(p?.prices?.bazaar?.price)||"missing"));}
+    catch(e){lines.push("Item "+id+" price error: "+e.message);}
+   }
+   if(!ids.length)lines.push("No inventory item IDs available for price checks.");
+  }catch(e){lines.push("Diagnostic error: "+e.message);}
+  report=lines.join("\\n");out.textContent=report;copy.disabled=false;run.disabled=false;
+ };
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);copy.textContent="Copied";}catch(_){copy.textContent="Select report text to copy";}};
+})();
+</script>
 </body></html>
