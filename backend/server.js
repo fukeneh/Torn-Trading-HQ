@@ -569,9 +569,9 @@ app.post('/api/crimes', async (req,res,next) => {
       if(!id||id.length>100||!type||type.length>100||!validDate(date)||!['success','failure'].includes(outcome)||
          !Number.isFinite(cash)||cash<0||!Number.isFinite(expenses)||expenses<0) throw new Error('An individual crime record has invalid fields.');
       const rewards=Array.isArray(x.rewards)?x.rewards.slice(0,100).map(r=>{
-        const name=String(r?.name||'').trim(),quantity=Number(r?.quantity||1),value=Number(r?.marketValue||0);
-        if(!name||name.length>120||!Number.isSafeInteger(quantity)||quantity<1||!Number.isFinite(value)||value<0) throw new Error('An item reward has invalid fields.');
-        return {name,quantity,marketValue:value};
+        const name=String(r?.name||'').trim(),quantity=Number(r?.quantity||1),value=r?.marketValue===null||r?.marketValue===undefined?null:Number(r.marketValue);
+        if(!name||name.length>120||!Number.isSafeInteger(quantity)||quantity<1||(value!==null&&(!Number.isFinite(value)||value<0))) throw new Error('An item reward has invalid fields.');
+        return {name,quantity,marketValue:value,...(Number.isSafeInteger(Number(r?.itemId))&&Number(r.itemId)>0?{itemId:Number(r.itemId)}:{})};
       }):[];
       return {id,crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
     });
