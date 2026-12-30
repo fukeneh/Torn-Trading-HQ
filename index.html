@@ -4195,7 +4195,8 @@ document.addEventListener('click',function(event){
       if(end<state.next)return;
       if(!state.pending){
         const nextSaved=savedWindows.find(w=>w.from>state.next);
-        state.pending={from:state.next,to:Math.min(end,state.next+299,nextSaved?nextSaved.from-1:Infinity)};
+        const dayEnd=(Math.floor(state.next/86400)+1)*86400-1;
+        state.pending={from:state.next,to:Math.min(end,state.next+299,dayEnd,nextSaved?nextSaved.from-1:Infinity)};
         saveAuto(state);
       }
       const w=state.pending, id="auto-supply-"+w.from+"-"+w.to;
@@ -4231,9 +4232,11 @@ document.addEventListener('click',function(event){
   setTimeout(autoSupply,5000);
   setInterval(autoSupply,30000);
   function renderBatches() {
-    const sessionBatches=batches.filter(b=>b.openingId===displaySessionId);
+    const utcDay=new Date().toISOString().slice(0,10);
+    const sessionBatches=batches.filter(b=>String(b.openingId||"").startsWith("auto-supply-")&&String(b.date||b.startedAt||"").slice(0,10)===utcDay);
+    
     const currentBatch=sessionBatches[0]||null;
-    const previewActive=!!(opening&&openingPreview);
+    const previewActive=!!(opening&&openingPreview&&String(opening.date||"").slice(0,10)===utcDay);
     const currentItems=previewActive?(openingPreview.items||[]):sessionBatches.flatMap(b=>b.items||[]).reduce((acc,x)=>{
       const id=Number(x.itemId);const prior=acc.find(v=>Number(v.itemId)===id);
       if(prior){prior.quantity=(Number(prior.quantity)||0)+(Number(x.quantity)||0);prior.marketPrice=Number(x.marketPrice??x.marketValue)||Number(prior.marketPrice)||0;prior.marketValue=prior.marketPrice;prior.allocatedCost=(Number(prior.allocatedCost)||0)+(Number(x.allocatedCost)||0);}
