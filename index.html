@@ -3993,7 +3993,8 @@ document.addEventListener('click',function(event){
   }
   $("resetSupplyReport").addEventListener("click",()=>{
     if(!confirm("Start a new supply pack reporting period? Saved batches, opening history and inventory will be preserved."))return;
-    try{localStorage.setItem("tornTradingHQ.supplyReportSince.v1",new Date().toISOString());renderBatches();$("supplyPackStatus").textContent="Supply reporting period reset. History preserved.";}catch(_){$("supplyPackStatus").textContent="Could not save the reporting period.";}\n  });
+    try{localStorage.setItem("tornTradingHQ.supplyReportSince.v1",new Date().toISOString());renderBatches();$("supplyPackStatus").textContent="Supply reporting period reset. History preserved.";}catch(_){$("supplyPackStatus").textContent="Could not save the reporting period.";}
+  });
   $("refreshSupplyBatches").addEventListener("click",()=>{
     try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
     renderBatches();
