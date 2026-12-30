@@ -17,6 +17,8 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
 
 const cache = new Map();
+let catalogueInFlight = null;
+let catalogueRetryAfter = 0;
 const CACHE_MS = 30_000;
 
 app.get('/health', (_req, res) => {
@@ -345,11 +347,32 @@ app.get('/api/items', async (_req, res, next) => {
   try {
     const key = 'items:list';
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < 5 * 60_000) return res.json({ ...cached.data, cached: true });
-    const data = await tornGet('torn/items');
-    const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
-    cache.set(key, { at: Date.now(), data: result });
-    res.json(result);
+    if (cached && Date.now() - cached.at < 60 * 60_000)
+      return res.json({ ...cached.data, cached: true });
+    if (Date.now() < catalogueRetryAfter && cached)
+      return res.json({ ...cached.data, cached: true, stale: true });
+    if (Date.now() < catalogueRetryAfter) {
+      res.set('Retry-After', String(Math.ceil((catalogueRetryAfter - Date.now()) / 1000)));
+      return res.status(429).json({error:'Catalogue temporarily rate limited; retry later.'});
+    }
+    if (!catalogueInFlight) {
+      catalogueInFlight = (async () => {
+        try {
+          const data = await tornGet('torn/items');
+          const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
+          cache.set(key, { at: Date.now(), data: result });
+          return result;
+        } catch (error) {
+          if (error.status === 429) catalogueRetryAfter = Date.now() + 60_000;
+          throw error;
+        } finally { catalogueInFlight = null; }
+      })();
+    }
+    try { return res.json(await catalogueInFlight); }
+    catch (error) {
+      if (cached && error.status === 429) return res.json({ ...cached.data, cached: true, stale: true });
+      throw error;
+    }
   } catch (error) { next(error); }
 });
 
