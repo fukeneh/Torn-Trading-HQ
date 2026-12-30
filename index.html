@@ -64,6 +64,20 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
 </nav>
 <section id="dashboard" class="tab active">
+<div class="section" id="hqIntelligence">
+<h2>Trader performance · Last 7 days</h2>
+<p class="small">Rolling seven-day known-cost sales. Found-item profit and unknown-cost sales are excluded.</p>
+<div class="grid">
+<div class="card"><div class="metric-label">Realized profit</div><div class="metric" id="hqWeekProfit">—</div></div>
+<div class="card"><div class="metric-label">Trading ROI</div><div class="metric" id="hqWeekRoi">—</div></div>
+<div class="card"><div class="metric-label">Known-cost units sold</div><div class="metric" id="hqWeekUnits">—</div></div>
+<div class="card"><div class="metric-label">Top profit item</div><div id="hqWeekLeader">—</div></div>
+</div><p class="small" id="hqWeekCoverage"></p>
+</div>
+<div class="section"><h2>Trading history backup</h2>
+<p class="small">Export a copy of this browser's ledger before testing resets. This does not include API keys, connection settings or all server-side records. Restore is not yet available here.</p>
+<button type="button" class="btn" id="hqExportLedger">Export ledger JSON</button>
+<p class="small" id="hqExportStatus" aria-live="polite"></p></div>
 <div class="section" id="hqBriefing">
   <h2>HQ Trading Briefing</h2>
   <p class="small">Your trading overview. Figures reflect the latest loaded records; verify prices before trading.</p>
@@ -2776,8 +2790,43 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("capPortfolio").textContent=wallet==null?"Unavailable":(missing?"≥ ":"")+fmt(wallet+value);
     $("capCoverage").textContent=priced.toLocaleString()+" units priced · "+missing.toLocaleString()+" unpriced · "+unknown.toLocaleString()+" units with unknown cost. Estimates exclude unpriced stock and optional anonymous fees.";
   }
+
+  // Read-only trader intelligence. Never modifies transactions or inventory.
+  function renderHQIntelligence() {
+    const panel=$("hqIntelligence"); if(!panel)return;
+    const now=Date.now(), week=now-7*86400000;
+    const items=new Map(); let cost=0,profit=0,units=0,unknown=0;
+    for(const tx of ledger.transactions||[]){
+      const time=Date.parse(tx.date);
+      if(tx.type!=="sale" || !Number.isFinite(time)||time<week||time>now)continue;
+      const a=saleAccounting(tx);
+      cost+=a.cost;profit+=a.profit;units+=a.units;unknown+=a.foundUnits;
+      if(!a.units)continue;
+      const name=String(tx.item||"Unknown item");
+      const row=items.get(name)||{name,profit:0,cost:0,units:0};
+      row.profit+=a.profit;row.cost+=a.cost;row.units+=a.units;items.set(name,row);
+    }
+    const ranked=[...items.values()].sort((a,b)=>b.profit-a.profit);
+    const put=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+    put("hqWeekProfit",fmt(profit));put("hqWeekRoi",cost>0?pct(profit/cost*100):"—");
+    put("hqWeekUnits",units.toLocaleString());
+    put("hqWeekLeader",ranked.length?ranked[0].name+" · "+fmt(ranked[0].profit):"No known-cost sales");
+    put("hqWeekCoverage",unknown.toLocaleString()+" units excluded for missing cost basis. Found-item proceeds are separate.");
+  }
+  function exportHQLedger() {
+    // Export only the ledger, not API keys or connection settings.
+    const payload={format:"torn-hq-ledger-v1",exportedAt:new Date().toISOString(),ledger};
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob), a=document.createElement("a");
+    a.href=url;a.download="torn-hq-ledger-"+new Date().toISOString().slice(0,10)+".json";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $("hqExportStatus").textContent="Export requested. Keep the downloaded file somewhere safe; it contains trading history.";
+  }
+  $("hqExportLedger").addEventListener("click",exportHQLedger);
   function renderDashboardDaily() {
     renderCapitalOverview();
+    renderHQIntelligence();
     renderPeriodReport();
     renderDashboardDetails();
     const now = new Date();
