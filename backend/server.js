@@ -110,91 +110,64 @@ async function tornGet(path) {
   return data;
 }
 
-app.get('/api/market/:itemId', async (req, res, next) => {
-  try {
-    const itemId = String(req.params.itemId);
-    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
-    const key = `market:${itemId}`;
-    const cacheKey = `price_cache:${key}`;
-    const ttl = 30_000;
-    const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'market');
-    if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
-      return res.json({ ...central.payload, cached: true, central: true });
-    let cached = cache.get(key);
-    if (!cached) {
-      const saved = await readState(cacheKey);
-      if (saved?.data && Number.isFinite(Number(saved.at))) {
-        cached = { at: Number(saved.at), data: saved.data };
-        cache.set(key, cached);
-      }
-    }
-    if (cached && Date.now() - cached.at < ttl) return res.json({ ...cached.data, cached: true });
-
-    try {
-      const data = await tornGet(`market/${itemId}/itemmarket`);
-      const result = { ...data, cached: false, fetchedAt: new Date().toISOString() };
-      const market = data.itemmarket ?? data.market?.itemmarket ?? data;
-      const marketPrice = lowestListingPrice(market.listings);
-      await saveCurrentPrice(Number(itemId),'market',marketPrice,result,marketPrice ? 30_000 : 30_000);
-      const entry = { at: Date.now(), data: result };
-      cache.set(key, entry);
-      await saveState(cacheKey, entry);
-      return res.json(result);
-    } catch (error) {
-      if (cached?.data) return res.json({ ...cached.data, cached: true, stale: true });
-      throw error;
-    }
-  } catch (error) { next(error); }
-});
-
-
-const centralPriceRefreshes = new Map();
+// Shared price coordinator: all callers, including the sampler, use the same
+// per-item/source in-flight request and persisted freshness window.
+const priceRefreshes = new Map();
 function lowestListingPrice(listings) {
   const prices = (Array.isArray(listings) ? listings : []).map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
   return prices.length ? Math.min(...prices) : null;
+}
+async function sharedPrice(itemId, source) {
+  const key = source + ':' + itemId;
+  if (priceRefreshes.has(key)) return priceRefreshes.get(key);
+  const job = (async () => {
+    const previous = (await readCurrentPrices(itemId)).find(row => row.source === source);
+    if (previous && previous.expires_at && new Date(previous.expires_at).getTime() > Date.now()) return previous;
+    try {
+      let payload;
+      if (source === 'market') {
+        payload = await tornGet('market/' + itemId + '/itemmarket');
+        const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
+        const price = lowestListingPrice(market.listings);
+        payload = {...payload, fetchedAt:new Date().toISOString()};
+        return await saveCurrentPrice(itemId, source, price, payload, 30_000);
+      }
+      const response = await fetch('https://weav3r.dev/api/marketplace/' + itemId + '?limit=10', {
+        headers:{accept:'application/json'}, signal:AbortSignal.timeout(15_000)
+      });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data?.listings)) throw new Error('Bazaar provider unavailable.');
+      const price = lowestListingPrice(data.listings);
+      payload = {...data, fetchedAt:new Date().toISOString()};
+      return await saveCurrentPrice(itemId, source, price, payload, price ? 150_000 : 30_000);
+    } catch (error) {
+      if (!previous) throw error;
+      console.warn('[shared-price] Refresh failed for ' + key);
+      return previous; // retain the last good observation, marked stale by the reader
+    }
+  })().finally(() => priceRefreshes.delete(key));
+  priceRefreshes.set(key, job);
+  return job;
+}
+for (const source of ['market','bazaar']) {
+  app.get('/api/' + source + '/:itemId', async (req,res,next) => {
+    try {
+      const id = Number(req.params.itemId);
+      if (!/^\d{1,8}$/.test(req.params.itemId) || id < 1) return res.status(400).json({error:'Item ID must be numeric.'});
+      if (!await initStorage()) return res.status(503).json({error:'Central pricing database is unavailable.'});
+      const row = await sharedPrice(id, source);
+      if (!row) return res.status(503).json({error:'Price unavailable.'});
+      res.set('Cache-Control','no-store');
+      res.json({...row.payload, cached:true, central:true, stale:Boolean(row.expires_at && new Date(row.expires_at).getTime() <= Date.now())});
+    } catch(error) { next(error); }
+  });
 }
 app.get('/api/prices/:itemId', async (req, res, next) => {
   try {
     const itemId = Number(req.params.itemId);
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId > 99999999) return res.status(400).json({error:'Item ID must be numeric.'});
     if (!await initStorage()) return res.status(503).json({error:'Central pricing database is unavailable.'});
-    const key = String(itemId);
-    let rows = await readCurrentPrices(itemId);
-    const bySource = Object.fromEntries(rows.map(row => [row.source,row]));
-    const due = source => !bySource[source] || (bySource[source].expires_at && new Date(bySource[source].expires_at).getTime() <= Date.now());
-    const refresh = async () => {
-      const jobs = [];
-      if (due('market')) jobs.push((async () => {
-        try {
-          const payload = await tornGet('market/' + itemId + '/itemmarket');
-          const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
-          const price = lowestListingPrice(market.listings);
-          await saveCurrentPrice(itemId,'market',price,{...payload, fetchedAt:new Date().toISOString()},price ? 30_000 : 30_000);
-        } catch (error) {
-          if (!bySource.market) throw error;
-          console.warn('[central-pricing] Market refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
-        }
-      })());
-      if (due('bazaar')) jobs.push((async () => {
-        try {
-          const response = await fetch('https://weav3r.dev/api/marketplace/' + itemId + '?limit=10',{headers:{accept:'application/json'},signal:AbortSignal.timeout(15000)});
-          const body = await response.text();
-          let payload; try { payload=JSON.parse(body); } catch { throw new Error('Bazaar provider returned non-JSON data.'); }
-          if (!response.ok || !Array.isArray(payload?.listings)) throw new Error('Bazaar provider unavailable (HTTP '+response.status+').');
-          const price = lowestListingPrice(payload.listings);
-          await saveCurrentPrice(itemId,'bazaar',price,{...payload,fetchedAt:new Date().toISOString()},price ? 150_000 : 30_000);
-        } catch (error) {
-          if (!bySource.bazaar) throw error;
-          console.warn('[central-pricing] Bazaar refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
-        }
-      })());
-      await Promise.allSettled(jobs);
-    };
-    if ((due('market') || due('bazaar')) && !centralPriceRefreshes.has(key)) {
-      const pending=refresh().finally(()=>centralPriceRefreshes.delete(key));
-      centralPriceRefreshes.set(key,pending);
-      await pending;
-    } else if (centralPriceRefreshes.has(key)) await centralPriceRefreshes.get(key);
+    await Promise.allSettled([sharedPrice(itemId,'market'), sharedPrice(itemId,'bazaar')]);
     rows=await readCurrentPrices(itemId);
     const prices={};
     for (const row of rows) prices[row.source]={
@@ -251,51 +224,6 @@ app.post('/api/prices/catalogue', async (req,res,next) => {
     res.json({saved:true,received:items.length,updated:saved});
   } catch(error){next(error);}
 });
-app.get('/api/bazaar/:itemId', async (req, res, next) => {
-  try {
-    const itemId = String(req.params.itemId);
-    if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
-    const key = `bazaar:${itemId}`;
-    const cacheKey = `price_cache:${key}`;
-    const ttl = 150_000;
-    const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'bazaar');
-    if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
-      return res.json({ ...central.payload, cached: true, central: true });
-    let cached = cache.get(key);
-    if (!cached) {
-      const saved = await readState(cacheKey);
-      if (saved?.data && Number.isFinite(Number(saved.at))) {
-        cached = { at: Number(saved.at), data: saved.data };
-        cache.set(key, cached);
-      }
-    }
-    if (cached && Date.now() - cached.at < ttl) return res.json({ ...cached.data, cached: true });
-
-    try {
-      const response = await fetch(`https://weav3r.dev/api/marketplace/${encodeURIComponent(itemId)}?limit=10`, {
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(15_000)
-      });
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data?.listings)) {
-        const error = new Error('Bazaar price provider returned an unavailable response.');
-        error.status = response.status === 429 ? 429 : 502;
-        throw error;
-      }
-      const result = { listings: data.listings, dataTime: data.dataTime ?? null, cached: false, fetchedAt: new Date().toISOString() };
-      const bazaarPrice = lowestListingPrice(data.listings);
-      await saveCurrentPrice(Number(itemId),'bazaar',bazaarPrice,result,bazaarPrice ? 150_000 : 30_000);
-      const entry = { at: Date.now(), data: result };
-      cache.set(key, entry);
-      await saveState(cacheKey, entry);
-      return res.json(result);
-    } catch (error) {
-      if (cached?.data) return res.json({ ...cached.data, cached: true, stale: true });
-      throw error;
-    }
-  } catch (error) { next(error); }
-});
-
 // Persist completed sale observations separately from the accounting ledger.
 app.get('/api/sales-history', async (_req, res, next) => {
   try {
@@ -587,32 +515,7 @@ async function samplePrices() {
     await initStorage();
     for (const id of trackedIds) {
       try {
-        const rows = await readCurrentPrices(id);
-        const current = Object.fromEntries(rows.map(row => [row.source,row]));
-        const isDue = source => !current[source] ||
-          (current[source].expires_at && new Date(current[source].expires_at).getTime() <= Date.now());
-        if (isDue('market')) {
-          try {
-            const data = await tornGet('market/' + id + '/itemmarket');
-            const market = data.itemmarket ?? data.market?.itemmarket ?? data;
-            const prices = (Array.isArray(market.listings) ? market.listings : [])
-              .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
-            await saveCurrentPrice(id,'market',prices.length ? Math.min(...prices) : null,
-              {...data,fetchedAt:new Date().toISOString()},30_000);
-          } catch { console.warn('[price-sampler] Market refresh unavailable for item ' + id); }
-        }
-        if (isDue('bazaar')) {
-          try {
-            const response = await fetch('https://weav3r.dev/api/marketplace/' + id + '?limit=10', {
-              headers: {accept:'application/json'}, signal: AbortSignal.timeout(15000)
-            });
-            const data = await response.json();
-            if (!response.ok || !Array.isArray(data?.listings)) throw new Error('Bazaar provider unavailable');
-            const prices = data.listings.map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
-            await saveCurrentPrice(id,'bazaar',prices.length ? Math.min(...prices) : null,
-              {...data,fetchedAt:new Date().toISOString()},prices.length ? 150_000 : 30_000);
-          } catch { console.warn('[price-sampler] Bazaar refresh unavailable for item ' + id); }
-        }
+        await Promise.allSettled([sharedPrice(id,'market'), sharedPrice(id,'bazaar')]);
       } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
     }
   } finally { sampling = false; }
