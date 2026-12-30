@@ -93,9 +93,14 @@
       if(!timestamp)continue;
       const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
       const nerve=nestedValue(data,["nerve"])||0;
-      const key=[timestamp,action,nerve,outcome].join("|");
-      if(!grouped.has(key))grouped.set(key,{timestamp,action,nerve,outcome,ids:[],cash:0,itemGains:{}});
+      // Torn's data.outcome is the unique crime outcome ID shared by its
+      // cash, item-gain and failure log entries. Timestamps differ by seconds,
+      // so grouping by timestamp splits one crime into several false records.
+      const outcomeId=String(data.outcome??"").trim();
+      const key=[outcomeId||timestamp,action,nerve,outcome].join("|");
+      if(!grouped.has(key))grouped.set(key,{timestamp,action,nerve,outcome,outcomeId,ids:[],cash:0,itemGains:{}});
       const entry=grouped.get(key);
+      entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
@@ -113,12 +118,14 @@
       const itemSummary=Object.entries(entry.itemGains).map(([id,qty])=>"item #"+id+" × "+qty).join(", ");
       const outcomeLabel=entry.outcome==="success"?"Success":"Failure";
       return {
-        id:"torn-log-"+(ids[0]||[entry.timestamp,entry.action,entry.nerve,entry.outcome].join("-")).slice(0,85),
+        id:"torn-log-"+(entry.outcomeId||ids[0]||[entry.timestamp,entry.action,entry.nerve,entry.outcome].join("-")).slice(0,85),
         crimeType:entry.action.slice(0,100),
         date:new Date(entry.timestamp*1000).toISOString(),
         outcome:entry.outcome,
         cashReward:entry.cash,
         expenses:0,
+        sourceLogIds:ids,
+        outcomeId:entry.outcomeId||null,
         rewards:Object.entries(entry.itemGains).map(([itemId,quantity])=>{
           const item=catalogue?.get(String(itemId));
           return {name:item?.name||("Torn item #"+itemId),quantity,marketValue:null,itemId:Number(itemId)};
@@ -145,15 +152,64 @@
       const payload=await response.json();
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
-      const known=new Set(individual.map(x=>String(x.id)));
       let catalogue=null;
-      try{catalogue=await getCrimeCatalogue();}catch(_){/* Preserve item IDs as readable fallback labels if catalogue is unavailable. */}
-      const imported=parseCrimeLogs(payload.logs,catalogue).filter(record=>!known.has(String(record.id)));
-      if(imported.length){
-        individual=[...individual,...imported].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+      try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
+      const parsed=parseCrimeLogs(payload.logs,catalogue);
+      // Price each distinct reward using the current Torn Market quote, then
+      // store the total value for that reward line (quantity × unit price).
+      const itemIds=[...new Set(parsed.flatMap(x=>(x.rewards||[]).map(r=>r.itemId).filter(Boolean)))];
+      const marketPrices=new Map();
+      let priceCursor=0;
+      async function priceWorker(){
+        while(priceCursor<itemIds.length){
+          const itemId=itemIds[priceCursor++];
+          try{
+            const response=await fetch(API+"/api/prices/"+encodeURIComponent(itemId),{cache:"no-store"});
+            if(!response.ok)continue;
+            const priceData=await response.json();
+            const price=Number(priceData?.prices?.market?.price);
+            if(Number.isFinite(price)&&price>0)marketPrices.set(String(itemId),price);
+          }catch(_){/* Missing market data remains explicitly unvalued. */}
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(4,itemIds.length)},()=>priceWorker()));
+      for(const record of parsed)for(const reward of record.rewards||[]){
+        const unit=marketPrices.get(String(reward.itemId));
+        reward.unitMarketPrice=unit??null;
+        reward.marketValue=unit===undefined?null:unit*reward.quantity;
+      }
+      // Upgrade previously imported records by their shared Torn log IDs.
+      // Preserve manual records and all unrelated history/financial fields.
+      const logIdsFrom=x=>new Set([...(Array.isArray(x?.sourceLogIds)?x.sourceLogIds:[]),...(String(x?.notes||"").match(/[A-Za-z0-9]{20}/g)||[])]);
+      let changed=false,newCount=0,upgradedCount=0;
+      for(const record of parsed){
+        const incomingIds=new Set(record.sourceLogIds||[]);
+        let existing=individual.find(x=>String(x.id)===String(record.id));
+        if(!existing&&incomingIds.size){
+          existing=individual.find(x=>String(x.id||"").startsWith("torn-log-")&&[...logIdsFrom(x)].some(id=>incomingIds.has(id)));
+        }
+        if(existing){
+          if(!(existing.rewards||[]).length&&(record.rewards||[]).length){
+            existing.rewards=record.rewards;
+            existing.cashReward=record.cashReward;
+            existing.outcomeId=record.outcomeId;
+            existing.sourceLogIds=record.sourceLogIds;
+            existing.notes=[existing.notes,record.notes].filter(Boolean).join(" · ");
+            changed=true;upgradedCount++;
+          }else if((existing.rewards||[]).some(r=>r.marketValue===null||r.marketValue===undefined)&&record.rewards.length){
+            existing.rewards=record.rewards;
+            existing.sourceLogIds=record.sourceLogIds;
+            changed=true;upgradedCount++;
+          }
+        }else{
+          individual.push(record);changed=true;newCount++;
+        }
+      }
+      if(changed){
+        individual.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Last 24 hours · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+imported.length+" new individual crime(s) imported"+syncNote+" · synced "+new Date().toLocaleTimeString();}
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Last 24 hours · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
       if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
