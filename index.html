@@ -138,7 +138,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 <button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's uncosted sale proceeds ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see sales missing cost basis</div></button>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 
 </div>
@@ -2293,7 +2293,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
 
   function rebuildLedgerFromTransactions() {
     const rebuilt = {};
-    const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && ["Torn activity log", "Torn inventory snapshot", "Torn player trade", "Supply pack opening"].includes(tx.source))
+    const kept = [...ledger.transactions].filter(tx => tx && ["purchase","sale","opening","consume"].includes(tx.type))
       .sort((a,b) => new Date(a.date) - new Date(b.date));
     for (const tx of kept) {
       const catalogueItem = resolveLedgerCatalogueItem(tx.item, tx.itemId);
@@ -2999,6 +2999,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailyFoundProfit").className = "metric " + (foundProfit >= 0 ? "green" : "red");
     $("dailyFees").textContent = "Fees: " + fmt(fees) + " · excludes found items";
     $("dailyRoi").textContent = cost > 0 ? pct(roiProfit / cost * 100) : "—";
+    if (sold > 0 && assumed > 0) { $("dailyFees").textContent += " · " + assumed + " unit(s) missing cost basis; profit and ROI are incomplete"; if (!cost) { $("dailyProfit").textContent = "—"; $("dailyCostSold").textContent = "—"; } }
   }
   window.refreshDashboardDailyMetrics = renderDashboardDaily;
   function renderDailyHistory() {
