@@ -1886,15 +1886,36 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }
   }
 
+  // Backfill activity from the fixed UTC reporting start, paging backwards.
+  async function loadTradingActivityLogs(ids) {
+    const from = Math.floor(Date.parse("2026-12-29T00:00:00Z") / 1000);
+    let to = Math.floor(Date.now() / 1000), rows = [], seen = new Set();
+    for (let page = 0; page < 1000 && to >= from; page++) {
+      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=" + ids + "&limit=100&from=" + from + "&to=" + to, {cache:"no-store"});
+      const payload = await response.json();
+      if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn activity logs unavailable.");
+      const entries = Array.isArray(payload?.log) ? payload.log : [];
+      if (!entries.length) break;
+      let oldest = Infinity, added = 0;
+      for (const entry of entries) {
+        const timestamp = Number(entry.timestamp);
+        if (!Number.isFinite(timestamp)) continue;
+        oldest = Math.min(oldest, timestamp);
+        const id = String(entry.id ?? "");
+        if (id && !seen.has(id) && timestamp >= from && timestamp <= to) { seen.add(id); rows.push(entry); added++; }
+      }
+      if (entries.length < 100 || oldest <= from) break;
+      if (!Number.isFinite(oldest) || oldest > to || !added) throw new Error("Activity log pagination did not advance; backfill may be incomplete.");
+      to = oldest - 1;
+    }
+    return rows;
+  }
   async function importTornPurchases() {
     const button = $("importTornPurchases");
     const status = $("tornInventoryStatus");
     if (button) button.disabled = true;
     try {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1112,1225,4201&limit=100", { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn purchase logs could not be loaded.");
-      const entries = Array.isArray(payload?.log) ? payload.log : [];
+      const entries = await loadTradingActivityLogs("1112,1225,4201");
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const purchases = [];
@@ -1948,10 +1969,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     const status = $("tornInventoryStatus");
     if (button) button.disabled = true;
     try {
-      const response = await fetch("https://torn-trading-hq-api.onrender.com/api/logs?log=1113,1226,4211&limit=100", { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok || payload?.error) throw new Error(payload?.details || payload?.error || "Torn sale logs could not be loaded.");
-      const entries = Array.isArray(payload?.log) ? payload.log : [];
+      const entries = await loadTradingActivityLogs("1113,1226,4211");
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const sales = [];
