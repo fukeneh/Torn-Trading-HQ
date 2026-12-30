@@ -3092,7 +3092,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   void loadPerformancePeriod();
   loadLedger();
   removeManualLedgerEntries();
-  refreshTornInventory(); syncTypeFields(); render(); loadInventoryCatalogue().then(importTornPurchases);
+  refreshTornInventory(); syncTypeFields(); render();
   window.renderInventoryLedger = render;
   $("refreshDashboard").addEventListener("click", async function () {
     this.disabled = true; this.textContent = "Refreshing…";
@@ -3106,13 +3106,24 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     try { await loadPerformancePeriod(); renderTradePerformance(true); }
     finally { this.disabled = false; this.textContent = "Refresh data"; }
   });
-  window.refreshSessionActivity = async function () {
-    await loadInventoryCatalogue();
-    await importTornPurchases();
-    await importTornSales();
-    render();
-    return ledger.transactions.slice();
+  let activityRefreshPending = null;
+  window.refreshSessionActivity = function () {
+    if (!activityRefreshPending) {
+      activityRefreshPending = (async () => {
+        await loadInventoryCatalogue();
+        await importTornPurchases();
+        await importTornSales();
+        render();
+        return ledger.transactions.slice();
+      })().finally(() => { activityRefreshPending = null; });
+    }
+    return activityRefreshPending;
   };
+  // Import both sides on opening and periodically while the dashboard is visible.
+  void window.refreshSessionActivity();
+  setInterval(() => {
+    if (!document.hidden) void window.refreshSessionActivity();
+  }, 5 * 60_000);
   window.refreshTradingDashboard = async function () {
     await window.refreshSessionActivity();
     if (typeof window.refreshTornCash === "function") await window.refreshTornCash();
