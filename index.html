@@ -1844,16 +1844,17 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       grouped.set(key, existing);
     }
     const rows = [...grouped.values()].sort((a,b) => a.name.localeCompare(b.name));
+    const catalogueById = new Map(inventoryCatalogue.map(entry => [Number(entry.id), entry]));
     const draw = () => {
       const byCategory = new Map();
       rows.forEach(item => {
-        const catalogueItem = item.id ? inventoryCatalogue.find(entry => Number(entry.id) === Number(item.id)) : null;
+        const catalogueItem = item.id ? catalogueById.get(Number(item.id)) : null;
         const category = String(catalogueItem?.type ?? catalogueItem?.category ?? catalogueItem?.type_name ?? catalogueItem?.category_name ?? catalogueItem?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
         if (!byCategory.has(category)) byCategory.set(category, []);
         byCategory.get(category).push(item);
       });
       $("tornInventoryRows").innerHTML = [...byCategory.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryItems]) => '<details class="inventory-category"><summary><span>' + escapeHtml(category) + '</span><span class="small">' + categoryItems.length + ' item(s)</span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Quantity</th><th>Base item value</th><th>Market price</th><th>Bazaar price</th><th>Estimated base total</th></tr></thead><tbody>' + categoryItems.map(item => {
-        const catalogueItem = item.id ? inventoryCatalogue.find(entry => Number(entry.id) === Number(item.id)) : null;
+        const catalogueItem = item.id ? catalogueById.get(Number(item.id)) : null;
         const baseValue = Number(catalogueItem?.value?.market_price);
         const hasBaseValue = Number.isFinite(baseValue) && baseValue > 0;
         const live = item.id ? inventoryLivePrices.get(String(item.id)) : null;
@@ -2062,7 +2063,13 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         inventoryLivePrices.set(key, result);
         if (typeof window.renderTradingSession === "function") window.renderTradingSession();
         completed++;
-        redraw();
+        // Batch expensive DOM work while price lookups run.
+        if (!loadInventoryLivePrices.redrawTimer) {
+          loadInventoryLivePrices.redrawTimer = setTimeout(() => {
+            loadInventoryLivePrices.redrawTimer = null;
+            loadInventoryLivePrices.latestRedraw?.();
+          }, 2000);
+        }
         $("tornInventoryStatus").textContent =
           "Inventory loaded. Checking missing Market/Bazaar prices: " + completed + " of " + queue.length + " items…";
       }
@@ -2584,7 +2591,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
           window.inventoryRefreshDiagnostic.completed++;
           lastFetchedAt = fetchedAt;
           const progressiveItems = mergeCategorySnapshots();
-          renderTornInventory(progressiveItems);
+          // Keep the saved view interactive during the category refresh.
+          // The complete refreshed view is rendered once after the loop.
           status.textContent = progressiveItems.length + " item type(s) saved so far · " + category + " complete (" + (index + 1) + "/" + categories.length + ").";
         } catch (requestError) {
           // Strict category gate: do not start the next category unless every
