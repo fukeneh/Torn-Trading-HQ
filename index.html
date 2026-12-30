@@ -69,11 +69,31 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   if(events.length>120)events.shift();
  }
  const originalFetch=window.fetch.bind(window);
+ // Share identical in-flight API GETs during startup. Several independent
+ // modules ask for the same catalogue/price at boot; one network request must
+ // serve all callers without sharing a consumed Response body.
+ const apiGetInFlight=new Map();
+ function fetchWithApiDedup(input,init){
+  const raw=typeof input==="string"?input:(input&&input.url)||"";
+  const method=String(init?.method||(input&&input.method)||"GET").toUpperCase();
+  let url;
+  try{url=new URL(raw,location.href)}catch{return originalFetch(input,init)}
+  const isApi=url.hostname==="torn-trading-hq-api.onrender.com"&&url.pathname.startsWith("/api/");
+  if(!isApi||method!=="GET")return originalFetch(input,init);
+  const key=url.href;
+  let pending=apiGetInFlight.get(key);
+  if(!pending){
+   pending=originalFetch(input,init);
+   apiGetInFlight.set(key,pending);
+   pending.then(()=>{if(apiGetInFlight.get(key)===pending)apiGetInFlight.delete(key);},()=>{if(apiGetInFlight.get(key)===pending)apiGetInFlight.delete(key);});
+  }
+  return pending.then(response=>response.clone());
+ }
  window.fetch=function(input,init){
   const raw=typeof input==="string"?input:(input&&input.url)||"";
   const path=(()=>{try{const u=new URL(raw,location.href);return u.origin===location.origin?u.pathname:u.hostname+u.pathname}catch{return "unknown"}})();
   const t=performance.now();
-  return originalFetch(input,init).then(response=>{
+  return fetchWithApiDedup(input,init).then(response=>{
    const ms=Math.round(performance.now()-t);
    record("request",path+" "+response.status+" "+ms+"ms");
    return response;
