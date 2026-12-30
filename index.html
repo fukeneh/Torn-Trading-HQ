@@ -267,6 +267,16 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="supply-packs" class="tab">
   <div class="section">
+    <h2>Automatic daily pack activity</h2>
+    <p class="small">Torn days run from 00:00:00 to 23:59:59 UTC. Activity is checked while this app is open. No start or fetch button is required. This activity view does not change inventory or historical sessions.</p>
+    <label for="autoPackDay">Torn day (UTC)</label>
+    <input type="date" id="autoPackDay">
+    <p id="autoPackStatus" class="small" aria-live="polite">Waiting for Torn logs…</p>
+    <div class="tablewrap"><table><thead><tr><th>Pack type</th><th>Bought</th><th>Purchase spend</th><th>Opened</th><th>Cash found</th></tr></thead><tbody id="autoPackRows"></tbody></table></div>
+    <p class="small">Only confirmed pack activity is shown. Unknown purchase costs are not treated as zero. Historical session reports remain below.</p>
+  </div>
+
+  <div class="section">
     <div class="row"><h2>Current Session</h2><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
     <p class="small">Record each opening session as one batch. Cash recovered reduces the batch's cost before the remaining cost is allocated across the items received by relative market value. Item costs feed into your shared weighted-average inventory, daily ROI and profit.</p>
     <div class="grid">
@@ -4603,6 +4613,94 @@ document.addEventListener('click',function(event){
     let before;try{before=snapshot();download(before,"torn-hq-before-restore-"+Date.now()+".json");for(const k of keys){if(Object.prototype.hasOwnProperty.call(pending.data,k))localStorage.setItem(k,pending.data[k]);else localStorage.removeItem(k);}status.textContent="Local records restored. Reloading…";location.reload();}
     catch(e){if(before){try{for(const k of keys){if(Object.prototype.hasOwnProperty.call(before.data,k))localStorage.setItem(k,before.data[k]);else localStorage.removeItem(k);}}catch(_){status.textContent="Restore and rollback failed. Keep your backup file and stop testing.";return;}}status.textContent="Restore failed; previous local records restored: "+e.message;}
   };
+})();
+</script>
+
+
+<script>
+/* Read-only UTC daily pack activity. Separate from the legacy accounting ledger. */
+(() => {
+ const api="https://torn-trading-hq-api.onrender.com";
+ const key="tornTradingHQ.autoPackActivity.v1";
+ const openingIds=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
+ const buyIds=[1112,1225,4201];
+ const $=id=>document.getElementById(id);
+ const day=()=>new Date().toISOString().slice(0,10);
+ const money=n=>"$"+Math.round(n).toLocaleString("en-CA");
+ let state={logs:{},catalogue:{},checked:{}}, busy=false, selected=day(), autoDay=true;
+ try {const saved=JSON.parse(localStorage.getItem(key)||"null");if(saved&&saved.logs&&saved.catalogue&&saved.checked)state=saved;}catch(_){}
+ function save(){localStorage.setItem(key,JSON.stringify(state));}
+ function render(){
+  const start=Date.parse(selected+"T00:00:00Z")/1000,end=start+86400;
+  const rows=new Map(), known=new Set();
+  for(const [id,x] of Object.entries(state.catalogue))if(/supply pack/i.test(String(x.type||"")))known.add(Number(id));
+  for(const e of Object.values(state.logs))if(openingIds.includes(e.type)&&Number(e.data?.item)>0)known.add(Number(e.data.item));
+  function row(id){if(!rows.has(id))rows.set(id,{id,name:state.catalogue[id]?.name||"Supply Pack #"+id,bought:0,spend:0,unknown:false,opened:0,cash:0});return rows.get(id);}
+  for(const e of Object.values(state.logs)){
+   if(e.time<start||e.time>=end)continue;
+   const d=e.data||{};
+   if(openingIds.includes(e.type)){const id=Number(d.item);if(!known.has(id))continue;const r=row(id);r.opened++;r.cash+=Math.max(0,Number(d.money)||0);}
+   else if(buyIds.includes(e.type)){
+    const lines=Array.isArray(d.items)?d.items:(e.type===4201&&d.item!=null?[{id:d.item,qty:d.quantity??d.amount??1}]:[]);
+    for(const x of lines){const id=Number(x.id),q=Number(x.qty??1);if(!known.has(id)||!Number.isSafeInteger(q)||q<1)continue;
+     const r=row(id);r.bought+=q;const each=Number(d.cost_each),total=Number(d.cost_total);
+     if(each>0)r.spend+=each*q;else if(lines.length===1&&total>0)r.spend+=total;else r.unknown=true;
+    }
+   }
+  }
+  const body=$("autoPackRows");body.replaceChildren();
+  for(const r of [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+   const tr=document.createElement("tr");for(const v of [r.name,r.bought,r.unknown?money(r.spend)+" + unknown":money(r.spend),r.opened,money(r.cash)]){const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);}body.appendChild(tr);
+  }
+  if(!rows.size){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No confirmed pack activity for this day yet.";tr.appendChild(td);body.appendChild(tr);}
+ }
+ async function get(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("Torn request failed (HTTP "+r.status+")");const p=await r.json();if(p.error)throw Error(String(p.error));return p;}
+ async function scan(dayKey){
+  const from=Math.floor(Date.parse(dayKey+"T00:00:00Z")/1000),to=from+86399;
+  const staged={};let count=0;
+  for(const ids of [openingIds.slice(0,10),openingIds.slice(10),buyIds]){
+   let cursor="",seen=new Set();
+   for(let page=0;page<100;page++){
+    const q=new URLSearchParams({log:ids.join(","),limit:"100",from:String(from),to:String(to)});
+    if(cursor)q.set("nanostamp",cursor);
+    const p=await get(api+"/api/logs?"+q);
+    if(!Array.isArray(p.log))throw Error("Unexpected log response");
+    for(const e of p.log){const id=String(e.id??""),time=Number(e.timestamp),type=Number(e.details?.id??e.log);
+     if(!id||!Number.isFinite(time)||time<from||time>to||!ids.includes(type))continue;
+     staged[id]={time,type,data:e.data||{}};count++;
+    }
+    const next=p._metadata?.links?.next??p._metadata?.next??p.links?.next;
+    if(!next){if(p.log.length===100)throw Error("Log page is full but no pagination cursor was returned; day may be incomplete");break;}
+    let n;try{n=new URL(String(next),api).searchParams.get("nanostamp");}catch(_){}
+    if(!n&&/^\d{1,30}$/.test(String(next)))n=String(next);
+    if(!n||!/^\d{1,30}$/.test(n)||seen.has(n))throw Error("Unable to safely paginate Torn logs");
+    seen.add(n);cursor=n;if(page===99)throw Error("Log pagination limit reached");
+   }
+  }
+  // Commit only after every page succeeds. Log IDs make repeated scans idempotent.
+  const old=state;state={...state,logs:{...state.logs,...staged},checked:{...state.checked,[dayKey]:new Date().toISOString()}};
+  try{save();}catch(e){state=old;throw e;}
+ }
+ async function refresh(){
+  if(busy)return;busy=true;
+  const d=selected;
+  try{
+   $("autoPackStatus").textContent="Checking Torn logs for "+d+" UTC…";
+   try{
+    const p=await get(api+"/api/items"),raw=p.items??p.torn?.items??[];
+    const list=Array.isArray(raw)?raw:Object.entries(raw).map(([id,x])=>({id:Number(id),...x}));
+    const catalogue={...state.catalogue};for(const x of list)if(x.id&&x.name)catalogue[x.id]={name:x.name,type:x.type};
+    state={...state,catalogue};
+   }catch(_){}
+   await scan(d);
+   if(selected===d)$("autoPackStatus").textContent="Last checked "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Automatic checks every 2.5 minutes while open.";
+  }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained; retrying automatically.";}
+  finally{busy=false;render();}
+ }
+ $("autoPackDay").value=selected;$("autoPackDay").max=day();
+ $("autoPackDay").addEventListener("change",()=>{const v=$("autoPackDay").value;if(!v||v>day())return;selected=v;autoDay=v===day();render();refresh();});
+ function tick(){if(autoDay&&selected!==day()){selected=day();$("autoPackDay").value=selected;$("autoPackDay").max=selected;render();}refresh();}
+ render();tick();setInterval(tick,150000);
 })();
 </script>
 
