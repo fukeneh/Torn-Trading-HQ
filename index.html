@@ -851,7 +851,6 @@ function syncScannerTracking() {
     renderPriceTracker();
     if (selected.length) {
       void restorePriceHistory();
-      if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
     } else if (priceSampleTimer) { clearInterval(priceSampleTimer); priceSampleTimer = null; }
   }
   const ids = selected.map(item => item.id);
@@ -3837,24 +3836,40 @@ function renderPriceTracker() {
   graph.className = "";
   graph.innerHTML = '<svg class="price-chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Observed lowest listing prices for '+scannerEscapeHtml(item.name)+'"><line x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+(h-bottom)+'" stroke="#40536c"/><line x1="'+left+'" y1="'+(h-bottom)+'" x2="'+(w-right)+'" y2="'+(h-bottom)+'" stroke="#40536c"/>'+yLabels+'<polyline points="'+polyline+'" fill="none" stroke="#39d98a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="'+left+'" y="'+(h-10)+'">'+firstTime+'</text><text x="'+(w-right-55)+'" y="'+(h-10)+'">'+lastTime+'</text></svg><div class="row" style="margin-top:10px"><span>Latest: <b>'+money(values[values.length-1])+'</b></span><span>Low: <b>'+money(min)+'</b></span><span>High: <b>'+money(max)+'</b></span></div>';
 }
-// Restore server-side observations for tracked items after a reload.
+// Restore database history first. Live sampling starts only after every saved
+// item has been restored, so market requests cannot compete with initial loading.
+let priceHistoryRestorePromise = null;
 async function restorePriceHistory() {
-  for (const item of trackedPriceItems.slice()) {
-    try {
-      const response = await fetch(TORN_API_BASE + "/api/price-history/" + encodeURIComponent(item.id) + "?minutes=10080", {cache:"no-store"});
-      if (!response.ok) continue;
-      const data = await response.json();
-      const rows = Array.isArray(data.observations) ? data.observations : [];
-      const incoming = rows.filter(row => row.source === "market").map(row => ({
-        time: new Date(row.observed_at).getTime(), price: Number(row.price)
-      })).filter(row => Number.isFinite(row.time) && row.price > 0);
-      const existing = Array.isArray(priceHistory[item.id]) ? priceHistory[item.id] : [];
+  if (priceHistoryRestorePromise) return priceHistoryRestorePromise;
+  const items = trackedPriceItems.slice();
+  priceHistoryRestorePromise = (async () => {
+    const restored = await Promise.all(items.map(async item => {
+      try {
+        const response = await fetch(TORN_API_BASE + "/api/price-history/" + encodeURIComponent(item.id) + "?minutes=10080", {cache:"no-store"});
+        if (!response.ok) return [item.id, null];
+        const data = await response.json();
+        const rows = Array.isArray(data.observations) ? data.observations : [];
+        const incoming = rows.filter(row => row.source === "market").map(row => ({
+          time: new Date(row.observed_at).getTime(), price: Number(row.price)
+        })).filter(row => Number.isFinite(row.time) && row.price > 0);
+        return [item.id, incoming];
+      } catch (_) { return [item.id, null]; }
+    }));
+    for (const [id, incoming] of restored) {
+      if (!incoming) continue;
+      const existing = Array.isArray(priceHistory[id]) ? priceHistory[id] : [];
       const merged = new Map([...existing, ...incoming].map(row => [Number(row.time), row]));
-      priceHistory[item.id] = [...merged.values()].sort((a,b) => a.time-b.time).slice(-10080);
-    } catch (_) { /* Local history remains available if the database is offline. */ }
-  }
-  savePriceHistory();
-  renderPriceTracker();
+      priceHistory[id] = [...merged.values()].sort((a,b) => a.time-b.time).slice(-10080);
+    }
+    savePriceHistory();
+    renderPriceTracker();
+    if (trackedPriceItems.length && !priceSampleTimer) {
+      priceSampleTimer = setInterval(() => {
+        if (!document.hidden) void collectTrackedPrices();
+      }, PRICE_SAMPLE_INTERVAL);
+    }
+  })().finally(() => { priceHistoryRestorePromise = null; });
+  return priceHistoryRestorePromise;
 }
 async function collectTrackedPrices() {
   if (priceSampleBusy || !trackedPriceItems.length || document.hidden) return;
@@ -3895,11 +3910,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (trackedPriceItems.length) {
       selectedPriceItemId = Number(trackedPriceItems[0].id);
       renderPriceTracker();
-      setTimeout(() => {
-        if (document.hidden || !trackedPriceItems.length) return;
-        void collectTrackedPrices();
-        if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
-      }, 10000);
+      // syncScannerTracking() has started the database restore. Do not fetch
+      // live Torn prices immediately; the normal sampling interval follows restore.
     } else renderPriceTracker();
   }, 42000);
 });
