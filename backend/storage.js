@@ -72,3 +72,37 @@ export async function readCurrentPrice(itemId, source) {
   const rows = await readCurrentPrices(itemId);
   return rows.find(row => row.source === source) ?? null;
 }
+
+export async function saveCataloguePrices(records) {
+  if (!Array.isArray(records) || !records.length || !await initStorage()) return 0;
+  const safe = records.filter(row =>
+    Number.isSafeInteger(Number(row.itemId)) && Number(row.itemId) > 0 &&
+    ['city','base'].includes(row.source) &&
+    Number.isFinite(Number(row.price)) && Number(row.price) > 0
+  ).map(row => ({
+    item_id:Number(row.itemId), source:row.source, price:Number(row.price),
+    ttl_ms:row.source === 'city' ? 24*60*60_000 : 7*24*60*60_000
+  }));
+  if (!safe.length) return 0;
+  const result = await pool.query(`
+    WITH changed AS (
+      INSERT INTO hq_item_prices(item_id,source,price,observed_at,expires_at,payload)
+      SELECT x.item_id,x.source,x.price,now(),
+        now() + (x.ttl_ms * interval '1 millisecond'),
+        '{"catalogue":true}'::jsonb
+      FROM jsonb_to_recordset($1::jsonb) AS x(
+        item_id integer, source text, price numeric, ttl_ms integer
+      )
+      ON CONFLICT(item_id,source) DO UPDATE SET
+        price=EXCLUDED.price, observed_at=now(),
+        expires_at=EXCLUDED.expires_at, payload=EXCLUDED.payload
+      WHERE hq_item_prices.price IS DISTINCT FROM EXCLUDED.price
+      RETURNING item_id,source,price,observed_at
+    )
+    INSERT INTO hq_price_snapshots(item_id,source,observed_at,price)
+    SELECT item_id,source,observed_at,price FROM changed
+    WHERE source='city' AND price IS NOT NULL
+    ON CONFLICT DO NOTHING
+  `, [JSON.stringify(safe)]);
+  return result.rowCount || 0;
+}
