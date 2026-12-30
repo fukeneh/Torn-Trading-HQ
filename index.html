@@ -3965,6 +3965,7 @@ document.addEventListener('click',function(event){
       return tot;
     },{rewardValue:0,cashRecovered:0});
   };
+  if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();
   function tctDayForSupply(date) {
     return date.toISOString().slice(0,10);
   }
