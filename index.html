@@ -268,6 +268,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div></div>
 </section>
 <section id="settings" class="tab">
+<div class="section"><h2>Reporting periods</h2><p class="small">Start a fresh tracking period across trading performance, spending and supply packs. Historical records, live inventory and cost basis are preserved.</p><p id="allReportsStatus" class="small" aria-live="polite"></p><button class="btn" type="button" id="resetAllReports">Start new reporting period</button></div>
 <div class="section"><h2>Torn API connection</h2><p class="small">The app retrieves permitted Torn data through the private backend. Your API key stays in Render and is never exposed in this webpage.</p>
 <div class="notice">Your API key is kept server-side. Only data permitted by the key can be loaded.</div>
 <div style="margin-top:16px">
@@ -2608,6 +2609,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   let performanceSince = null;
   let performanceReady = false;
   window.refreshPerformancePeriod = loadPerformancePeriod;
+  window.setReportPerformanceStart = function(since){performanceSince=since;performanceReady=true;$("periodSince").textContent="Reporting since "+new Date(since).toLocaleString();$("resetPerformance").disabled=false;renderTradePerformance(true);renderBatches();};
   async function loadPerformancePeriod() {
     try {
       const r = await fetch(TORN_API_BASE + "/api/performance-period");
@@ -2818,6 +2820,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     }).join(""):'<div class="empty">No purchases or sales in this period.</div>';
 
   }
+  window.setSpendingReportStart = function (since) {
+    spendingPeriodStartedAt=since;
+    localStorage.setItem(SPENDING_PERIOD_KEY,since);
+    renderSpendBreakdown();
+  };
   window.resetSpendingPeriod = function () {
     if (!window.confirm("Start a new spending tracking period from zero? Your transaction history, inventory and cost basis will remain unchanged.")) return;
     spendingPeriodStartedAt = new Date().toISOString();
@@ -3980,6 +3987,27 @@ document.addEventListener('click',function(event){
     try{set(localStorage.getItem(key)==="1");}catch(_){}
     button.addEventListener("click",()=>{const folded=!section.classList.contains("is-folded");set(folded);try{localStorage.setItem(key,folded?"1":"0");}catch(_){}});
   });
+})();
+</script>
+<script>
+(() => {
+ const button=document.getElementById("resetAllReports"), status=document.getElementById("allReportsStatus");
+ const key="tornTradingHQ.supplyReportSince.v1";
+ button.addEventListener("click",async()=>{
+   if(!confirm("Start a new reporting period for trading performance, spending and supply packs? This does not delete history or change inventory. Local spending and supply periods are saved on this device."))return;
+   button.disabled=true;status.textContent="Starting reporting period…";
+   try{
+     const response=await fetch("https://torn-trading-hq-api.onrender.com/api/performance-period",{method:"POST"});
+     if(!response.ok)throw new Error("Performance reset failed");
+     const data=await response.json();
+     if(!data.since||!Number.isFinite(Date.parse(data.since)))throw new Error("Invalid reporting date");
+     localStorage.setItem(key,data.since);
+     window.setSpendingReportStart(data.since);
+     window.setReportPerformanceStart(data.since);
+     status.textContent="New reporting period started: "+new Date(data.since).toLocaleString()+". History and inventory preserved.";
+   }catch(error){status.textContent="Could not complete all resets: "+error.message+". Check individual reporting periods before retrying.";}
+   finally{button.disabled=false;}
+ });
 })();
 </script>
 </body></html>
