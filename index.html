@@ -4316,10 +4316,10 @@ document.addEventListener('click',function(event){
       openingPreview={...(openingPreview||{}),openingId:opening.id,items:[...rewardPreview.values()],packTypes:[...groups.values()].map(g=>({itemId:g.itemId,item:g.item,packs:g.logs.length,purchased:0,found:0})),opened:[...groups.values()].reduce((n,g)=>n+g.logs.length,0),money:[...groups.values()].reduce((n,g)=>n+g.cash,0),savedAt:new Date().toISOString()};
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Rewards were identified but the browser could not save the recovery preview: "+e.message);}
       const previewRows=[...rewardPreview.values()].sort((a,b)=>(Number(b.quantity)||0)-(Number(a.quantity)||0)).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+Number(x.quantity||0).toLocaleString()+"</td><td>Looking up…</td><td>Pending</td></tr>").join("");output.innerHTML="<h3>Rewards found so far</h3><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+previewRows+"</tbody></table></div><p>Reward quantities are saved on this device. Market values will fill in after price lookups finish.</p>";renderBatches();
-      const purchaseFrom=Math.max(0,from-48*60*60);
+      const purchaseFrom=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
       const purchaseTo=Number.isSafeInteger(Number(opening.autoTo))?Number(opening.autoTo):Math.floor(Date.now()/1000);
       const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
-      if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=100)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
+      if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=5000)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
       // Match purchases from the 48 hours before this opening period. Keep
       // source log IDs on each allocation so later sessions consume the exact
       // same purchase quantities, never an unrelated purchase of the same pack.
@@ -4381,9 +4381,9 @@ document.addEventListener('click',function(event){
           }
         }
         for(let i=purchaseAllocations.length-1;i>=0;i--)if(!purchaseAllocations[i].allocatedQty)purchaseAllocations.splice(i,1);
-        const found=Math.max(0,n-purchased);
+        const found=0; const unverified=Math.max(0,n-purchased);
         g.packs=n;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
-        packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,spend,cash:g.cash,net:g.net,purchaseAllocations,openingLogIds:g.logs.map(x=>x.id)});
+        packRows.push({itemId:g.itemId,item:g.item,packs:n,purchased,found,unverified,spend,cash:g.cash,net:g.net,purchaseAllocations,openingLogIds:g.logs.map(x=>x.id)});
       }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
@@ -4423,7 +4423,7 @@ document.addEventListener('click',function(event){
         for(const x of priced){const prior=itemMap.get(Number(x.itemId));if(prior){prior.quantity=(Number(prior.quantity)||0)+x.quantity;prior.allocatedCost=(Number(prior.allocatedCost)||0)+x.allocatedCost;prior.marketPrice=x.marketPrice;prior.marketValue=x.marketValue;prior.cityPrice=x.cityPrice;prior.unitCost=prior.quantity?prior.allocatedCost/prior.quantity:0;}else itemMap.set(Number(x.itemId),{...x});}
         existing.items=[...itemMap.values()];
         const typeMap=new Map((existing.packTypes||[]).map(x=>[Number(x.itemId),{...x}]));
-        for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);prior.purchaseAllocations=[...(prior.purchaseAllocations||[]),...(x.purchaseAllocations||[])];prior.openingLogIds=[...new Set([...(prior.openingLogIds||[]),...(x.openingLogIds||[])])];}else typeMap.set(Number(x.itemId),{...x});}
+        for(const x of packRows){const prior=typeMap.get(Number(x.itemId));if(prior){for(const k of ["packs","purchased","found","unverified","spend","cash","net","rewardValue"])prior[k]=(Number(prior[k])||0)+(Number(x[k])||0);prior.purchaseAllocations=[...(prior.purchaseAllocations||[]),...(x.purchaseAllocations||[])];prior.openingLogIds=[...new Set([...(prior.openingLogIds||[]),...(x.openingLogIds||[])])];}else typeMap.set(Number(x.itemId),{...x});}
         existing.packTypes=[...typeMap.values()];
       }else batches.push({id:bid,openingId:opening.id,startedAt:opening.startedAt||opening.date,date:new Date(first*1000).toISOString(),startedAt:opening.startedAt||opening.date,packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
       if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
@@ -4551,8 +4551,8 @@ document.addEventListener('click',function(event){
       return acc;
     },[]);
     const currentPacks=dailyParts.reduce((n,b)=>n+(Number(b.packs)||0),0)+(previewActive?(Number(openingPreview.opened)||0):0);
-    const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
-    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+(Number(p.found)||0).toLocaleString()+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
+    const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
+    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
     const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
     const currentNet=Math.max(0,currentSpend-currentCash);
