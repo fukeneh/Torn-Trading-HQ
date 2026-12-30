@@ -4004,7 +4004,7 @@ document.addEventListener('click',function(event){
       return tot;
     },{rewardValue:0,cashRecovered:0});
   };
-  if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();
+  try{if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();}catch(dailyRenderError){console.warn("Daily dashboard refresh skipped during supply-pack startup:",dailyRenderError);}
   function tctDayForSupply(date) {
     return date.toISOString().slice(0,10);
   }
