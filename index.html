@@ -4422,7 +4422,18 @@ document.addEventListener('click',function(event){
     try{if(report)report.textContent=runSupplyDiagnostics();if(status)status.textContent="Summary complete. Read-only; no records were changed.";}
     catch(error){if(status)status.textContent="Could not read saved records: "+error.message;}
   }
-  $("runSupplyDiagnostics")?.addEventListener("click",showSupplySummary);
+  $("runSupplyDiagnostics")?.addEventListener("click",()=>{
+    const status=$("supplyDiagnosticsStatus"),report=$("supplyDiagnosticsReport");
+    if(status)status.textContent="Reading saved Supply Pack records without changing them…";
+    try{
+      const result=runSupplyDiagnostics();
+      if(report)report.textContent=result;
+      if(status)status.textContent="Checks complete. Read-only; no records were changed.";
+    }catch(error){
+      if(status)status.textContent="Could not complete checks: "+error.message;
+      if(report)report.textContent="Diagnostic error: "+error.message;
+    }
+  });
   $("supplySummaryButton")?.addEventListener("click",showSupplySummary);
   $("closeSupplySummary")?.addEventListener("click",()=>{const panel=$("supplySummaryPanel");if(panel)panel.hidden=true;});
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
