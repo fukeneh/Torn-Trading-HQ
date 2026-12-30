@@ -3005,7 +3005,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
     for(const e of Object.values(ledger.inventory || {})){
       const q=Number(e.quantity)||0;if(q<=0)continue;
       const cq=Math.min(q,Math.max(0,e.costedQuantity==null?q:Number(e.costedQuantity)||0));
-      const c=cq*(Number(e.averageCost)||0);cost+=c;unknown+=q-cq;
+      const c=cq*(Number(e.averageCost)||0);cost+=c;const entryUnknown=Math.max(0,q-cq);unknown+=entryUnknown;
       // Ledger rows are keyed by item name and may not carry Torn's item ID.
       // Resolve the catalogue ID so found/zero-cost stock can use the same live
       // Market prices displayed in the Torn inventory tab.
@@ -3024,7 +3024,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         (Number.isFinite(tornBaseValue)&&tornBaseValue>0 ? tornBaseValue : 0) ||
         activeMarketPrice(e.item);
       if(!(price>0)){missing+=q;continue;}
-      priced+=q;value+=q*price*.95;matchedCost+=c;if(Number(e.estimatedCostQuantity||0)===0&&unknown===0)knownCostValue+=q*price*.95;
+      priced+=q;value+=q*price*.95;matchedCost+=c;if(Number(e.estimatedCostQuantity||0)===0&&entryUnknown===0)knownCostValue+=q*price*.95;
     }
     $("capCost").textContent=fmt(cost);
     $("capValue").textContent=priced?fmt(value):"Unavailable";
