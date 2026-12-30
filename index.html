@@ -2611,7 +2611,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       entry.costedQuantity = Math.min(live.quantity, priorCosted);
       entry.unknownCostQuantity = Math.max(0, live.quantity - entry.costedQuantity);
       if (!entry.costedQuantity) entry.averageCost = 0;
-      // Preserve verified costs. Only fill the missing portion from Torn Market.
+      // Preserve verified costs. Fill missing costs from Market, Bazaar, or zero.
       // Freeze the estimate once assigned; later market movements are not purchases.
       entry.estimatedCostQuantity = Math.min(entry.costedQuantity, Math.max(0, Number(entry.estimatedCostQuantity) || 0));
       const prices = inventoryLivePrices.get(String(id));
@@ -2619,10 +2619,10 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       // Prefer Torn Market; use the observed player Bazaar price only if Market is unavailable.
       const estimate = Number.isFinite(market) && market > 0 ? market :
         (Number.isFinite(bazaar) && bazaar > 0 ? bazaar : 0);
-      if (entry.unknownCostQuantity > 0 && estimate > 0) {
+      if (entry.unknownCostQuantity > 0) {
         const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
         entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * estimate) / (known + missing);
-        entry.costEstimateSource = Number.isFinite(market) && market > 0 ? "Torn Market" : "player Bazaar";
+        entry.costEstimateSource = Number.isFinite(market) && market > 0 ? "Torn Market" : (Number.isFinite(bazaar) && bazaar > 0 ? "player Bazaar" : "assumed $0");
         entry.costedQuantity = known + missing;
         entry.estimatedCostQuantity += missing;
         entry.unknownCostQuantity = 0;
