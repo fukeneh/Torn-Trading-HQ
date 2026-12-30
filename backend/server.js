@@ -21,6 +21,28 @@ let catalogueInFlight = null;
 let catalogueRetryAfter = 0;
 const CACHE_MS = 30_000;
 
+app.post('/api/startup-diagnostics', async (req, res, next) => {
+  try {
+    const origin = req.get('origin');
+    if (!origin || !FRONTEND_ORIGIN.split(',').map(s => s.trim()).includes(origin))
+      return res.status(403).json({error:'Origin not allowed.'});
+    const body = req.body || {};
+    if (typeof body.session !== 'string' || !Array.isArray(body.events) || body.events.length > 120)
+      return res.status(400).json({error:'Invalid startup diagnostic report.'});
+    const saved = await readState('startup-diagnostics-v1') || {reports:[]};
+    const report = {
+      session:body.session.slice(0,80), reason:String(body.reason || '').slice(0,30),
+      startedAt:String(body.startedAt || '').slice(0,40), durationMs:Math.max(0,Math.min(600000,Number(body.durationMs)||0)),
+      navigation:body.navigation && typeof body.navigation === 'object' ? body.navigation : null,
+      events:body.events.slice(-120).map(e=>({at:Math.max(0,Math.min(600000,Number(e?.at)||0)),type:String(e?.type||'').slice(0,40),detail:String(e?.detail||'').slice(0,180)})),
+      resources:Array.isArray(body.resources)?body.resources.slice(-80).map(r=>({path:String(r?.path||'').slice(0,180),duration:Math.max(0,Math.min(600000,Number(r?.duration)||0)),size:Math.max(0,Number(r?.size)||0)})):[],
+      receivedAt:new Date().toISOString()
+    };
+    saved.reports = [report,...(Array.isArray(saved.reports)?saved.reports:[])].slice(0,50);
+    await saveState('startup-diagnostics-v1',saved);
+    res.json({saved:true});
+  } catch(error) { next(error); }
+});
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'Torn Trading HQ API', tornKeyConfigured: Boolean(TORN_API_KEY), time: new Date().toISOString() });
 });
