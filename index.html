@@ -4194,21 +4194,13 @@ document.addEventListener('click',function(event){
     return found;
   }
   async function tradeItemPrice(itemId){
-    let marketError=null;
-    try{
-      const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
-      if(!response.ok)throw new Error("Market returned HTTP "+response.status);
-      const payload=await response.json(), prices=extractTradeListingPrices(payload);
-      if(prices.length)return {price:Math.min(...prices),source:"Torn Market"};
-    }catch(error){marketError=error;}
-    try{
-      const response=await fetch(API+"/api/bazaar/"+encodeURIComponent(itemId),{cache:"no-store"});
-      if(!response.ok)throw new Error("Player-market returned HTTP "+response.status);
-      const payload=await response.json(), prices=extractTradeListingPrices(payload);
-      if(prices.length)return {price:Math.min(...prices),source:"Lowest player-market listing"};
-    }catch(error){
-      throw new Error("No market price for item "+itemId+". "+(error.message||"Player-market lookup failed.")+(marketError?" Torn Market: "+marketError.message:""));
-    }
+    const response=await fetch(API+"/api/prices/"+encodeURIComponent(itemId),{cache:"no-store"});
+    if(!response.ok)throw new Error("Central pricing returned HTTP "+response.status);
+    const payload=await response.json();
+    const market=Number(payload?.prices?.market?.price);
+    if(Number.isFinite(market)&&market>0)return {price:market,source:"Torn Market"};
+    const bazaar=Number(payload?.prices?.bazaar?.price);
+    if(Number.isFinite(bazaar)&&bazaar>0)return {price:bazaar,source:"Lowest player-market listing"};
     throw new Error("No valid Torn Market or player-market listing price for item "+itemId+".");
   }
   async function buildTradePreview(detail,id){
