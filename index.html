@@ -4592,7 +4592,7 @@ document.addEventListener('click',function(event){
 <script>
 /* Local-only backup. Never includes connection credentials or server records. */
 (() => {
-  const keys = ["inventory.v1","sessions.v1","supplyPackBatches.v1","activeOpening.v1","currentSupplySession.v1","openingPreview.v1","supplyReportSince.v1","spendingPeriodStartedAt.v1","liveInventoryQuantities.v1","ageWarningsDisabled.v1","scannerWatchlist.v1","top10Deals.v1","bazaarScanEnabled.v1","priceHistory.v1","priceTracked.v1"].map(k=>"tornTradingHQ."+k);
+  const keys = ["inventory.v1","sessions.v1","supplyPackBatches.v1","autoPackActivity.v1","activeOpening.v1","currentSupplySession.v1","openingPreview.v1","supplyReportSince.v1","spendingPeriodStartedAt.v1","liveInventoryQuantities.v1","ageWarningsDisabled.v1","scannerWatchlist.v1","top10Deals.v1","bazaarScanEnabled.v1","priceHistory.v1","priceTracked.v1"].map(k=>"tornTradingHQ."+k);
   const panel=document.createElement("div"); panel.className="section";
   panel.innerHTML='<h2>Local recovery backup</h2><p class="small">Back up this browser’s trading and supply data before reset testing. This excludes API credentials and server-side records. Restore replaces the listed local records only; it cannot restore server data.</p><div class="controls"><button class="btn" type="button" id="hqFullBackup">Export local backup</button><label class="btn">Choose backup to restore<input id="hqRestoreFile" type="file" accept=".json,application/json" style="display:none"></label><button class="btn" type="button" id="hqRestoreConfirm" disabled>Restore selected backup</button></div><p class="small" id="hqRecoveryStatus" aria-live="polite"></p>';
   document.getElementById("hqExportLedger").closest(".section").after(panel);
