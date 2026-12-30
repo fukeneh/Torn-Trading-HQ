@@ -19,22 +19,10 @@
     <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
     <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
    </div>
-   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously imported records, manual entries and Organized Crime records are preserved.</div></div>
+   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously recorded individual and Organized Crime history is preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
-    <h2>Record Individual Crime</h2>
-    <div class="formgrid">
-     <div class="field"><label for="crimeType">Crime type / name</label><input id="crimeType" maxlength="100" placeholder="e.g. Search for Cash"></div>
-     <div class="field"><label for="crimeDate">Date and time</label><input id="crimeDate" type="datetime-local"></div>
-     <div class="field"><label for="crimeOutcome">Outcome</label><select id="crimeOutcome"><option value="success">Success</option><option value="failure">Failure</option></select></div>
-     <div class="field"><label for="crimeCash">Cash earned ($)</label><input id="crimeCash" type="number" min="0" step="1" value="0"></div>
-     <div class="field"><label for="crimeExpenses">Expenses / losses ($)</label><input id="crimeExpenses" type="number" min="0" step="1" value="0"></div>
-     <div class="field"><label for="crimeRewardName">Item reward (optional)</label><input id="crimeRewardName" maxlength="120" placeholder="Item name"></div>
-     <div class="field"><label for="crimeRewardQty">Item quantity</label><input id="crimeRewardQty" type="number" min="1" step="1" value="1"></div>
-     <div class="field"><label for="crimeRewardValue">Total market value of item rewards ($)</label><input id="crimeRewardValue" type="number" min="0" step="1" value="0"></div>
-     <div class="field"><label for="crimeNotes">Notes</label><input id="crimeNotes" maxlength="1000" placeholder="Optional details"></div>
-    </div>
-    <div class="controls" style="margin:12px 0"><button class="btn primary" id="crimeAdd">Save crime attempt</button></div>
+    <h2>Individual Crime History</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Cash</th><th>Item rewards</th><th>Expenses</th><th>Net result</th><th></th></tr></thead><tbody id="crimeRows"></tbody></table></div>
     <div class="empty" id="crimeEmpty">No individual crime attempts recorded yet.</div>
    </div>
@@ -221,7 +209,7 @@
   }
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-  $("crimeDate").value=localDate();$("ocDate").value=localDate();
+  $("ocDate").value=localDate();
   function setStatus(s){$("crimeSaveStatus").textContent=s;}
   async function persist(){
     setStatus("Saving…");
@@ -251,13 +239,6 @@
     const del=e.target.closest("[data-delete-ind]");if(del){if(!confirm("Delete this individual crime record?"))return;individual=individual.filter(x=>x.id!==del.dataset.deleteInd);try{await persist();render();}catch(err){setStatus("Delete not saved: "+err.message);}return;}
     const od=e.target.closest("[data-delete-oc]");if(od){if(!confirm("Delete this Organized Crime record?"))return;organized=organized.filter(x=>x.id!==od.dataset.deleteOc);try{await persist();render();}catch(err){setStatus("Delete not saved: "+err.message);}return;}
     const toggle=e.target.closest("[data-toggle-oc]");if(toggle){const x=organized.find(r=>r.id===toggle.dataset.toggleOc),index=Number(toggle.dataset.allocationIndex);if(!x||!Number.isSafeInteger(index)||!x.allocations?.[index])return;const a=x.allocations[index];a.status=a.status==="paid"?"pending":"paid";try{await persist();render();}catch(err){a.status=a.status==="paid"?"pending":"paid";setStatus("Payout update not saved: "+err.message);}return;}
-  });
-  $("crimeAdd").addEventListener("click",async()=>{
-    const type=$("crimeType").value.trim(),date=$("crimeDate").value,outcome=$("crimeOutcome").value,cash=Number($("crimeCash").value),expenses=Number($("crimeExpenses").value),rewardName=$("crimeRewardName").value.trim(),qty=Number($("crimeRewardQty").value),value=Number($("crimeRewardValue").value);
-    if(!type||!date||cash<0||expenses<0||!Number.isFinite(cash)||!Number.isFinite(expenses)||rewardName&&(!Number.isSafeInteger(qty)||qty<1||!Number.isFinite(value)||value<0)){setStatus("Enter a crime type, date and valid non-negative amounts.");return;}
-    const rewards=rewardName?[{name:rewardName,quantity:qty,marketValue:value}]:[];
-    individual.push({id:crypto.randomUUID(),crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,notes:$("crimeNotes").value,createdAt:new Date().toISOString()});
-    try{await persist();render();$("crimeType").value="";$("crimeCash").value="0";$("crimeExpenses").value="0";$("crimeRewardName").value="";$("crimeRewardValue").value="0";$("crimeNotes").value="";}catch(e){individual.pop();setStatus("Crime was not saved: "+e.message);}
   });
   $("ocAdd").addEventListener("click",async()=>{
     const type=$("ocType").value.trim(),date=$("ocDate").value;
