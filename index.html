@@ -27,6 +27,7 @@ input{width:100%}.field{display:flex;flex-direction:column;gap:5px;min-width:140
 .actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}
 .empty{padding:24px;text-align:center;color:var(--muted)}
 footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
+.price-refresh-timers{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 14px;font-size:12px}.price-refresh-timers span{padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#0e1929}.price-refresh-timers .market-timer{color:#55e69a}.price-refresh-timers .bazaar-timer{color:#ffb454}
 .inventory-price-link{font-weight:800;text-decoration:underline;text-underline-offset:3px}.inventory-price-link.market{color:#55e69a}.inventory-price-link.bazaar{color:#ffb454}.inventory-price-link:hover{filter:brightness(1.2)}
 .inventory-category-list{display:grid;gap:9px}.inventory-category{border:1px solid var(--line);border-radius:10px;background:#0e1929;overflow:hidden}.inventory-category summary{cursor:pointer;list-style:none;padding:12px 14px;font-weight:750;display:flex;align-items:center;justify-content:space-between;gap:10px}.inventory-category summary::-webkit-details-marker{display:none}.inventory-category summary:after{content:"＋";color:var(--green);font-size:17px}.inventory-category[open] summary:after{content:"−"}.inventory-category summary .small{font-weight:500}.inventory-category-summary{display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%;padding-right:20px}.inventory-category-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.inventory-category-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.inventory-category-metrics>span{display:flex;flex-direction:column;gap:2px;min-width:0}.inventory-category-metrics small{font-size:10px;font-weight:500;color:var(--muted)}.inventory-category-metrics b{font-size:13px;overflow-wrap:anywhere}.inventory-category .tablewrap{padding:0 10px 8px}.inventory-category table{min-width:700px}.inventory-category[open] summary{border-bottom:1px solid var(--line)}.insight-category summary{align-items:flex-start;flex-direction:column;gap:10px}.insight-category .insight-category-name{display:flex;align-items:center;gap:9px;font-size:15px}.insight-category .insight-category-name .small{font-size:11px;color:var(--muted)}.insight-category .insight-category-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;padding-right:22px}.insight-category .insight-category-totals>span{display:flex;flex-direction:column;gap:2px;min-width:0}.insight-category .insight-category-totals small{font-size:10px;font-weight:500;color:var(--muted)}.insight-category .insight-category-totals b{font-size:13px;font-weight:750;overflow-wrap:anywhere}.insight-category .tablewrap{padding:0 10px 10px}.insight-category table{min-width:760px}@media(min-width:761px){.insight-category .insight-category-totals{grid-template-columns:repeat(6,minmax(0,1fr))}}.price-chart{width:100%;height:230px;background:#0c1625;border:1px solid var(--line);border-radius:10px;display:block}.price-chart text{fill:var(--muted);font-size:11px}.price-range.active{background:#1c553e;border-color:#267d58}.price-history-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}table{min-width:700px}.tablewrap{overflow-x:auto}}
@@ -361,6 +362,7 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
   <div class="section" id="liveTornInventory">
     <div class="row"><div><h2>Current Torn inventory</h2><div class="small">The only source of your current item quantities. Read directly from your connected Torn account. Purchase and sale records below are used for financial calculations only.</div></div><div class="row"><button class="btn" id="importTornPurchases" type="button">Import Torn purchases</button><button class="btn" id="importTornSales" type="button">Import Torn sales</button><button class="btn" id="refreshTornInventory" type="button">Refresh Torn inventory</button></div></div>
     <p class="small" id="tornInventoryStatus" aria-live="polite">Loading your Torn inventory…</p>
+    <div id="inventoryPriceRefreshTimers" class="price-refresh-timers" aria-live="polite"><span class="market-timer">Market refresh due: —</span><span class="bazaar-timer">Bazaar refresh due: —</span></div>
     <div id="tornInventoryRows" class="inventory-category-list"></div>
     <div id="tornInventoryEmpty" class="empty" style="display:none">No items were returned for your current inventory.</div>
   </div>
@@ -1622,6 +1624,14 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     return Number.isFinite(value) && value >= 0 ? value : null;
   }
   const inventoryLivePrices = new Map();
+  function updateInventoryPriceRefreshTimers() {
+    const el = $("inventoryPriceRefreshTimers"); if (!el) return;
+    const now=Date.now(), due={market:[],bazaar:[]};
+    for (const p of inventoryLivePrices.values()) { if(Number(p.marketExpiresAt)>0) due.market.push(Number(p.marketExpiresAt)); if(Number(p.bazaarExpiresAt)>0) due.bazaar.push(Number(p.bazaarExpiresAt)); }
+    const fmtDue=values=>{ if(!values.length)return "Waiting for price data"; const sec=Math.max(0,Math.ceil((Math.min(...values)-now)/1000)); return sec===0?"Refresh due now":"Refresh due in "+Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0"); };
+    el.innerHTML='<span class="market-timer">Market · '+fmtDue(due.market)+'</span><span class="bazaar-timer">Bazaar · '+fmtDue(due.bazaar)+'</span>';
+  }
+  if (!window.inventoryPriceTimerInterval) window.inventoryPriceTimerInterval=setInterval(updateInventoryPriceRefreshTimers,1000);
   function renderTornInventory(items) {
     const grouped = new Map();
     for (const item of items) {
@@ -1665,6 +1675,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
       $("tornInventoryRows").style.display = rows.length ? "" : "none";
       // Keep Capital Overview in sync as live prices arrive progressively.
+      updateInventoryPriceRefreshTimers();
       if (typeof renderCapitalOverview === "function") renderCapitalOverview();
     };
     draw();
@@ -1700,6 +1711,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             hydrated.marketPrice = Number(market.price);
             hydrated.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(key);
             hydrated.marketStale = Boolean(market.stale);
+            hydrated.marketExpiresAt = market.expiresAt ? new Date(market.expiresAt).getTime() : 0;
           }
           const listings = Array.isArray(bazaar?.data?.listings) ? bazaar.data.listings : [];
           const valid = listings.map(x => ({
@@ -1721,9 +1733,11 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             hydrated.bazaarObservedAt=listing.observedAt;
             hydrated.bazaarUrl="https://www.torn.com/bazaar.php?"+params.toString()+"#/";
             hydrated.bazaarStale=Boolean(bazaar?.stale);
+            hydrated.bazaarExpiresAt=bazaar?.expiresAt ? new Date(bazaar.expiresAt).getTime() : 0;
           } else if (Number(bazaar?.price)>0) {
             hydrated.bazaarPrice=Number(bazaar.price);
             hydrated.bazaarStale=Boolean(bazaar.stale);
+            hydrated.bazaarExpiresAt=bazaar.expiresAt ? new Date(bazaar.expiresAt).getTime() : 0;
           }
           if (hydrated.marketUrl || hydrated.bazaarUrl || hydrated.bazaarPrice) inventoryLivePrices.set(key,hydrated);
         }
@@ -1783,6 +1797,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
             if (marketPrices.length) {
               result.marketPrice = Math.min(...marketPrices);
               result.marketStale = false;
+              result.marketExpiresAt = Date.now() + 30_000;
               result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
             } else {
               result.marketError = "No active listings";
@@ -1822,6 +1837,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
               const listing = valid[0];
               result.bazaarPrice = listing.price;
               result.bazaarStale = false;
+              result.bazaarExpiresAt = Date.now() + 150_000;
               result.bazaarSeller = listing.player;
               result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
