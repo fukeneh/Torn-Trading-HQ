@@ -229,7 +229,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Reward value</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear here after you fetch the opening results.</div>
     <h3 style="margin-top:18px">Rewards from this session</h3>
-    <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value / item</th><th>Total market value</th><th>Potential profit</th><th>Potential ROI</th></tr></thead><tbody id="supplyCurrentRewardRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentRewardsEmpty">Rewards will appear here after you fetch the opening results.</div>
   </div>
   <div class="section">
@@ -4236,7 +4236,8 @@ document.addEventListener('click',function(event){
       rewardBody.innerHTML=currentItems.slice().sort((a,b)=>(Number(b.quantity)||0)*(Number(b.marketPrice??b.marketValue)||0)-(Number(a.quantity)||0)*(Number(a.marketPrice??a.marketValue)||0)).map(x=>{
         const id=Number(x.itemId)||0,qty=Number(x.quantity)||0,unit=Number(x.marketPrice??x.marketValue)||0,total=qty*unit;
         const image=id?'<img src="https://www.torn.com/images/items/'+id+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:38px;height:38px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=\'https://api.lazerpent.com/item/'+id+'.png\'}else{this.style.display=\'none\'}">':'';
-        return '<tr><td>'+image+escapeHtml(x.name||("Item "+id))+'</td><td>'+qty.toLocaleString()+'</td><td>'+(unit>0?cash(unit):"Pricing…")+'</td><td>'+(unit>0?cash(total):"—")+'</td></tr>';
+        const cost=Number(x.allocatedCost),known=x.allocatedCost!=null&&Number.isFinite(cost)&&cost>=0,profit=total-cost,roi=known&&cost>0?(profit/cost*100):null;
+        return '<tr><td>'+image+escapeHtml(x.name||("Item "+id))+'</td><td>'+qty.toLocaleString()+'</td><td>'+(known?cash(cost):"—")+'</td><td>'+(known&&qty>0?cash(cost/qty):"—")+'</td><td>'+(unit>0?cash(unit):"Pricing…")+'</td><td>'+(unit>0?cash(total):"—")+'</td><td class="'+(profit>=0?"green":"red")+'">'+(known&&unit>0?cash(profit):"—")+'</td><td>'+(known&&unit>0?(roi===null?"N/A (zero cost)":roi.toFixed(1)+"%"):"—")+'</td></tr>';
       }).join("");
       $("supplyCurrentRewardsEmpty").style.display=currentItems.length?"none":"block";
     }
