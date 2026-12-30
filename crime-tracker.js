@@ -57,7 +57,7 @@
   main.appendChild(section);
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
-  const CRIME_LOG_TYPES=[217,218,219,136];
+  const CRIME_LOG_TYPES=[9015,9020,9150];
   const CRIME_WINDOW_SECONDS=24*60*60;
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
@@ -77,25 +77,48 @@
     for(const value of Object.values(source))if(value&&typeof value==="object"){const found=nestedText(value,keys,depth+1);if(found)return found;}
     return "";
   }
-  function parseCrimeLog(log){
-    const category=Number(log.log??log.type??log.details?.id)||0;
-    const title=String(log.title||log.details?.title||log.name||"Crime activity");
-    const titleLower=title.toLowerCase();
-    let outcome=category===217?"success":category===218||category===219?"failure":"";
-    if(!outcome&&/crime.*success|success.*crime/.test(titleLower))outcome="success";
-    if(!outcome&&/crime.*(fail|critical)|critical.*crime/.test(titleLower))outcome="failure";
-    if(!outcome)return null;
-    const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
-    const crimeName=nestedText(data,["crime_name","crime","crime_type","crimetype","name"]);
-    const type=(crimeName||title.replace(/^crime\s*(success|fail(?:ure)?|critical fail(?:ure)?)\s*[:\-–]?\s*/i,"").trim()||title).slice(0,100);
-    const moneyValue=nestedValue(data,["cash_reward","money_reward","money","cash","money_gain","money_loss"]);
-    const cashReward=outcome==="success"&&moneyValue!==null?Math.max(0,moneyValue):0;
-    const expenses=outcome==="failure"&&moneyValue!==null?Math.max(0,Math.abs(moneyValue)):0;
-    const itemName=nestedText(data,["item_name","reward_item","item"]);
-    const itemQty=nestedValue(data,["item_quantity","quantity","qty"]);
-    const rewards=itemName?[{name:itemName,quantity:Math.max(1,Math.floor(itemQty||1)),marketValue:0}]:[];
-    const timestamp=Number(log.timestamp)||Math.floor(Date.now()/1000);
-    return {id:"torn-log-"+String(log.id),crimeType:type,date:new Date(timestamp*1000).toISOString(),outcome,cashReward,expenses,rewards,notes:"Automatically imported from Torn log "+log.id+" · "+(category===219?"Critical failure":category===218?"Failure":category===217?"Success":"Crime log")+" · "+JSON.stringify(data).slice(0,650),createdAt:new Date().toISOString()};
+  function parseCrimeLogs(logs){
+    const grouped=new Map();
+    for(const log of logs){
+      const category=Number(log.log??log.type??log.details?.id)||0;
+      if(!CRIME_LOG_TYPES.includes(category))continue;
+      const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
+      const outcome=category===9150?"failure":"success";
+      const timestamp=Number(log.timestamp)||0;
+      if(!timestamp)continue;
+      const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
+      const nerve=nestedValue(data,["nerve"])||0;
+      const key=[timestamp,action,nerve,outcome].join("|");
+      if(!grouped.has(key))grouped.set(key,{timestamp,action,nerve,outcome,ids:[],cash:0,itemGains:{}});
+      const entry=grouped.get(key);
+      entry.ids.push(String(log.id||""));
+      if(category===9015){
+        const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
+        if(amount!==null)entry.cash+=Math.max(0,amount);
+      }
+      if(category===9020&&data.items_gained&&typeof data.items_gained==="object"){
+        for(const [itemId,quantity] of Object.entries(data.items_gained)){
+          const qty=Number(quantity);
+          if(Number.isSafeInteger(qty)&&qty>0)entry.itemGains[itemId]=(entry.itemGains[itemId]||0)+qty;
+        }
+      }
+    }
+    return [...grouped.values()].map(entry=>{
+      const ids=entry.ids.filter(Boolean).sort();
+      const itemSummary=Object.entries(entry.itemGains).map(([id,qty])=>"item #"+id+" × "+qty).join(", ");
+      const outcomeLabel=entry.outcome==="success"?"Success":"Failure";
+      return {
+        id:"torn-log-"+(ids[0]||[entry.timestamp,entry.action,entry.nerve,entry.outcome].join("-")).slice(0,85),
+        crimeType:entry.action.slice(0,100),
+        date:new Date(entry.timestamp*1000).toISOString(),
+        outcome:entry.outcome,
+        cashReward:entry.cash,
+        expenses:0,
+        rewards:[],
+        notes:"Automatically grouped from Torn crime logs ("+ids.join(", ")+") · "+outcomeLabel+" · nerve "+entry.nerve+(itemSummary?" · item rewards awaiting price lookup: "+itemSummary:""),
+        createdAt:new Date().toISOString()
+      };
+    });
   }
   async function syncCrimeLogs(){
     if(crimeSyncBusy)return;
@@ -115,13 +138,7 @@
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
       const known=new Set(individual.map(x=>String(x.id)));
-      const imported=[];
-      for(const log of payload.logs){
-        const id="torn-log-"+String(log.id??"");
-        if(!log.id||known.has(id))continue;
-        const record=parseCrimeLog(log);
-        if(record){known.add(id);imported.push(record);}
-      }
+      const imported=parseCrimeLogs(payload.logs).filter(record=>!known.has(String(record.id)));
       if(imported.length){
         individual=[...individual,...imported].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
