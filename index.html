@@ -4862,9 +4862,10 @@ document.addEventListener('click',function(event){
     const payload=await response.json();
     const market=Number(payload?.prices?.market?.price);
     if(Number.isFinite(market)&&market>0)return {price:market,source:"Torn Market"};
-    const bazaar=Number(payload?.prices?.bazaar?.price);
-    if(Number.isFinite(bazaar)&&bazaar>0)return {price:bazaar,source:"Lowest player-market listing"};
-    throw new Error("No valid Torn Market or player-market listing price for item "+itemId+".");
+    const catalogue=await getTradeCatalogue();
+    const suggested=Number(catalogue.get(String(itemId))?.value?.market_price);
+    if(Number.isFinite(suggested)&&suggested>0)return {price:suggested,source:"Torn suggested price"};
+    return {price:0,source:"assumed $0"};
   }
   async function buildTradePreview(detail,id){
     const currentUserId=Number(detail?.trader?.id);
