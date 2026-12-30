@@ -3247,7 +3247,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
   $("invExport").addEventListener("click", exportCsv);
   $("resetPerformance").disabled = true;
   $("resetPerformance").addEventListener("click", resetPerformancePeriod);
-  setTimeout(() => { if (!document.hidden) void loadPerformancePeriod(); }, 30000);
+  setTimeout(() => { if (!document.hidden) void loadPerformancePeriod(); }, 45000);
   try { loadLedger(); } catch (error) { const el=$("activityDiagnostics"); if(el) el.textContent="Ledger startup error: "+error.message; console.error(error); }
   // Never delete existing transactions during startup.
   try { syncTypeFields(); render(); setTimeout(() => { try { refreshTornInventory(); } catch (error) { console.error("Inventory startup refresh failed", error); } }, 1200); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
@@ -3843,18 +3843,23 @@ async function restorePriceHistory() {
   if (priceHistoryRestorePromise) return priceHistoryRestorePromise;
   const items = trackedPriceItems.slice();
   priceHistoryRestorePromise = (async () => {
-    const restored = await Promise.all(items.map(async item => {
+    const restored = [];
+    for (const item of items) {
       try {
         const response = await fetch(TORN_API_BASE + "/api/price-history/" + encodeURIComponent(item.id) + "?minutes=10080", {cache:"no-store"});
-        if (!response.ok) return [item.id, null];
-        const data = await response.json();
-        const rows = Array.isArray(data.observations) ? data.observations : [];
-        const incoming = rows.filter(row => row.source === "market").map(row => ({
-          time: new Date(row.observed_at).getTime(), price: Number(row.price)
-        })).filter(row => Number.isFinite(row.time) && row.price > 0);
-        return [item.id, incoming];
-      } catch (_) { return [item.id, null]; }
-    }));
+        if (!response.ok) restored.push([item.id, null]);
+        else {
+          const data = await response.json();
+          const rows = Array.isArray(data.observations) ? data.observations : [];
+          const incoming = rows.filter(row => row.source === "market").map(row => ({
+            time: new Date(row.observed_at).getTime(), price: Number(row.price)
+          })).filter(row => Number.isFinite(row.time) && row.price > 0);
+          restored.push([item.id, incoming]);
+        }
+      } catch (_) { restored.push([item.id, null]); }
+      // Yield between database reads so the mobile dashboard remains responsive.
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
     for (const [id, incoming] of restored) {
       if (!incoming) continue;
       const existing = Array.isArray(priceHistory[id]) ? priceHistory[id] : [];
