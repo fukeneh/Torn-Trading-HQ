@@ -5072,12 +5072,23 @@ document.addEventListener('click',function(event){
     const savedRows=[...historyGroups.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(g=>{
       const sum=fn=>g.parts.reduce((n,b)=>n+(Number(fn(b))||0),0);
       const packs=sum(b=>b.packs),spend=sum(b=>b.totalCost),recovered=sum(b=>b.cashRecovered),net=sum(b=>b.netCost);
-      const count=sum(b=>(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0),0));
+      const batchItems=new Map();
+      for(const b of g.parts)for(const x of (b.items||[])){
+        const id=Number(x.itemId);if(!Number.isSafeInteger(id)||id<=0)continue;
+        const prior=batchItems.get(id)||{itemId:id,name:x.name||("Item "+id),quantity:0};
+        prior.quantity+=Math.max(0,Number(x.quantity)||0);batchItems.set(id,prior);
+      }
+      const count=[...batchItems.values()].reduce((n,x)=>n+x.quantity,0);
       const value=sum(b=>(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketValue??x.marketPrice)||0),0));
       const profit=value-net;
       const label=g.auto?g.date+" UTC":"Older batch: "+g.date;
       const detail=g.auto?g.parts.length+" saved session(s)":"Legacy batch; may span multiple days";
-      return '<tr><td><details><summary>'+escapeHtml(label)+'</summary><span class="small">'+escapeHtml(detail)+'</span></details></td><td>'+packs+'</td><td>'+cash(spend)+'</td><td>'+cash(recovered)+'</td><td>'+cash(net)+'</td><td>'+count+'</td><td>'+cash(value)+'</td><td class="'+(profit>=0?'green':'red')+'">'+cash(profit)+'</td><td>'+(net>0?(profit/net*100).toFixed(1)+'%':'—')+'</td></tr>';
+      const rewardImages=[...batchItems.values()].sort((a,b)=>b.quantity-a.quantity).slice(0,6).map(x=>{
+        const fallback="https://api.lazerpent.com/item/"+x.itemId+".png";
+        return '<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+x.itemId+'" target="_blank" rel="noopener noreferrer" title="'+escapeHtml(x.name)+' × '+x.quantity+'"><img src="https://www.torn.com/images/items/'+x.itemId+'/large.png" alt="'+escapeHtml(x.name)+'" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=\''+fallback+'\'}else{this.style.display=\'none\'}" style="width:38px;height:38px;object-fit:contain;vertical-align:middle;margin:2px;background:#0c1625;border-radius:6px"></a>';
+      }).join("");
+      const extra=batchItems.size>6?'<span class="small">+'+(batchItems.size-6)+'</span>':"";
+      return '<tr><td><details><summary>'+escapeHtml(label)+'</summary><span class="small">'+escapeHtml(detail)+'</span></details></td><td>'+packs+'</td><td>'+cash(spend)+'</td><td>'+cash(recovered)+'</td><td>'+cash(net)+'</td><td><div style="display:flex;align-items:center;flex-wrap:wrap;min-width:150px">'+rewardImages+extra+'<span class="small" style="margin-left:5px">'+count+'</span></div></td><td>'+cash(value)+'</td><td class="'+(profit>=0?'green':'red')+'">'+cash(profit)+'</td><td>'+(net>0?(profit/net*100).toFixed(1)+'%':'—')+'</td></tr>';
     });
     // Supply-pack reporting runs in its own script scope; do not reference the inventory tab's private catalogue.
     const canonicalPack=p=>({name:String(p.item||p.name||"").trim(),id:Number(p.itemId)||0});
