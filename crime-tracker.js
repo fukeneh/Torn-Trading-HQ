@@ -1,0 +1,115 @@
+(() => {
+  const API="https://torn-trading-hq-api.onrender.com";
+  const nav=document.querySelector("main.wrap nav");
+  const main=document.querySelector("main.wrap");
+  if(!nav||!main||document.getElementById("crime-tracker"))return;
+  const tabButton=document.createElement("button");
+  tabButton.type="button";tabButton.dataset.tab="crime-tracker";tabButton.textContent="Crime Tracker";nav.appendChild(tabButton);
+  const section=document.createElement("section");
+  section.id="crime-tracker";section.className="tab";
+  section.innerHTML=`
+  <div class="section"><div class="row"><h2>Crime Tracker</h2><span class="small" id="crimeSaveStatus">Loading saved crime history…</span></div>
+   <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="card"><div class="metric-label">Individual attempts</div><div class="metric" id="crimeAttempts">0</div></div>
+    <div class="card"><div class="metric-label">Success rate</div><div class="metric" id="crimeSuccessRate">—</div></div>
+    <div class="card"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit">$0</div></div>
+    <div class="card"><div class="metric-label">Failure streak</div><div class="metric" id="crimeFailureStreak">0</div></div>
+   </div>
+   <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
+   <div id="crimeIndividualPanel">
+    <h2>Record Individual Crime</h2>
+    <div class="formgrid">
+     <div class="field"><label for="crimeType">Crime type / name</label><input id="crimeType" maxlength="100" placeholder="e.g. Search for Cash"></div>
+     <div class="field"><label for="crimeDate">Date and time</label><input id="crimeDate" type="datetime-local"></div>
+     <div class="field"><label for="crimeOutcome">Outcome</label><select id="crimeOutcome"><option value="success">Success</option><option value="failure">Failure</option></select></div>
+     <div class="field"><label for="crimeCash">Cash earned ($)</label><input id="crimeCash" type="number" min="0" step="1" value="0"></div>
+     <div class="field"><label for="crimeExpenses">Expenses / losses ($)</label><input id="crimeExpenses" type="number" min="0" step="1" value="0"></div>
+     <div class="field"><label for="crimeRewardName">Item reward (optional)</label><input id="crimeRewardName" maxlength="120" placeholder="Item name"></div>
+     <div class="field"><label for="crimeRewardQty">Item quantity</label><input id="crimeRewardQty" type="number" min="1" step="1" value="1"></div>
+     <div class="field"><label for="crimeRewardValue">Total market value of item rewards ($)</label><input id="crimeRewardValue" type="number" min="0" step="1" value="0"></div>
+     <div class="field"><label for="crimeNotes">Notes</label><input id="crimeNotes" maxlength="1000" placeholder="Optional details"></div>
+    </div>
+    <div class="controls" style="margin:12px 0"><button class="btn primary" id="crimeAdd">Save crime attempt</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Cash</th><th>Item rewards</th><th>Expenses</th><th>Net result</th><th></th></tr></thead><tbody id="crimeRows"></tbody></table></div>
+    <div class="empty" id="crimeEmpty">No individual crime attempts recorded yet.</div>
+   </div>
+   <div id="crimeOrganizedPanel" hidden>
+    <h2>Organized Crime Record</h2>
+    <p class="small">Faction-level reporting only. OC rewards and member allocations are deliberately excluded from all personal financial calculations.</p>
+    <div class="formgrid">
+     <div class="field"><label for="ocType">Organized Crime type</label><input id="ocType" maxlength="100" placeholder="Crime type"></div>
+     <div class="field"><label for="ocDate">Completion date</label><input id="ocDate" type="datetime-local"></div>
+     <div class="field"><label for="ocOutcome">Outcome</label><select id="ocOutcome"><option value="success">Success</option><option value="failure">Failure</option><option value="pending">Pending</option></select></div>
+     <div class="field"><label for="ocMembers">Members (comma separated)</label><input id="ocMembers" placeholder="Player 1, Player 2"></div>
+     <div class="field"><label for="ocFactionCash">Faction cash reward ($)</label><input id="ocFactionCash" type="number" min="0" value="0"></div>
+     <div class="field"><label for="ocLosses">Faction losses ($)</label><input id="ocLosses" type="number" min="0" value="0"></div>
+     <div class="field"><label for="ocItems">Faction item rewards / notes</label><input id="ocItems" maxlength="1000"></div>
+     <div class="field"><label for="ocAllocations">Member allocations (Member:Amount, comma separated)</label><input id="ocAllocations" placeholder="Player 1:500000, Player 2:500000"></div>
+     <div class="field"><label for="ocNotes">Notes</label><input id="ocNotes" maxlength="1000"></div>
+    </div>
+    <div class="controls" style="margin:12px 0"><button class="btn primary" id="ocAdd">Save Organized Crime</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Members</th><th>Faction cash</th><th>Losses</th><th>Allocated / paid</th><th></th></tr></thead><tbody id="ocRows"></tbody></table></div>
+    <div class="empty" id="ocEmpty">No Organized Crimes recorded yet.</div>
+   </div>
+   <div id="crimeStatsPanel" hidden><h2>Crime Statistics</h2><div id="crimeStats"></div><p class="small">Item reward market value is reported separately from cash earned. Only individual crime cash, item values and expenses are included in this crime report; Organized Crime remains faction-only.</p></div>
+  </div>`;
+  main.appendChild(section);
+  let individual=[],organized=[],activeView="individual";
+  const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
+  const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+  $("crimeDate").value=localDate();$("ocDate").value=localDate();
+  function setStatus(s){$("crimeSaveStatus").textContent=s;}
+  async function persist(){
+    setStatus("Saving…");
+    const r=await fetch(API+"/api/crimes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({individual,organized})});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||"Save failed");
+    setStatus("Saved to HQ database · "+new Date().toLocaleTimeString());
+  }
+  async function load(){
+    try{const r=await fetch(API+"/api/crimes",{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Load failed");individual=Array.isArray(d.individual)?d.individual:[];organized=Array.isArray(d.organized)?d.organized:[];render();setStatus("Loaded "+individual.length+" individual and "+organized.length+" OC record(s).");}
+    catch(e){setStatus("Could not load crime history: "+e.message);}
+  }
+  function net(x){return Number(x.cashReward||0)+ (x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0)-Number(x.expenses||0);}
+  function render(){
+    const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
+    let streak=0;for(const x of [...individual].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))){if(x.outcome!=="failure")break;streak++;}
+    $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");$("crimeFailureStreak").textContent=streak;
+    $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>'<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+money(r.marketValue)+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>').join("");
+    $("crimeEmpty").style.display=individual.length?"none":"block";
+    $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0);return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated</td><td><button class="btn" data-toggle-oc="'+esc(x.id)+'">Toggle payout status</button> <button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
+    $("ocEmpty").style.display=organized.length?"none":"block";
+    const types=new Map();for(const x of individual){const t=types.get(x.crimeType)||{attempts:0,success:0,net:0};t.attempts++;if(x.outcome==="success")t.success++;t.net+=net(x);types.set(x.crimeType,t);}
+    $("crimeStats").innerHTML='<div class="tablewrap"><table><thead><tr><th>Crime</th><th>Attempts</th><th>Success rate</th><th>Net result</th></tr></thead><tbody>'+[...types.entries()].sort((a,b)=>b[1].net-a[1].net).map(([name,t])=>'<tr><td>'+esc(name)+'</td><td>'+t.attempts+'</td><td>'+(t.success/t.attempts*100).toFixed(1)+'%</td><td class="'+(t.net>=0?"green":"red")+'">'+money(t.net)+'</td></tr>').join("")+'</tbody></table></div>';
+  }
+  function view(name){activeView=name;$("crimeIndividualPanel").hidden=name!=="individual";$("crimeOrganizedPanel").hidden=name!=="organized";$("crimeStatsPanel").hidden=name!=="stats";document.querySelectorAll("[data-crime-view]").forEach(b=>{b.classList.toggle("primary",b.dataset.crimeView===name);});}
+  section.addEventListener("click",async e=>{
+    const v=e.target.closest("[data-crime-view]");if(v){view(v.dataset.crimeView);return;}
+    const del=e.target.closest("[data-delete-ind]");if(del){if(!confirm("Delete this individual crime record?"))return;individual=individual.filter(x=>x.id!==del.dataset.deleteInd);try{await persist();render();}catch(err){setStatus("Delete not saved: "+err.message);}return;}
+    const od=e.target.closest("[data-delete-oc]");if(od){if(!confirm("Delete this Organized Crime record?"))return;organized=organized.filter(x=>x.id!==od.dataset.deleteOc);try{await persist();render();}catch(err){setStatus("Delete not saved: "+err.message);}return;}
+    const toggle=e.target.closest("[data-toggle-oc]");if(toggle){const x=organized.find(r=>r.id===toggle.dataset.toggleOc);if(!x)return;x.allocations=(x.allocations||[]).map(a=>({...a,status:a.status==="paid"?"pending":"paid"}));try{await persist();render();}catch(err){setStatus("Payout update not saved: "+err.message);}return;}
+  });
+  $("crimeAdd").addEventListener("click",async()=>{
+    const type=$("crimeType").value.trim(),date=$("crimeDate").value,outcome=$("crimeOutcome").value,cash=Number($("crimeCash").value),expenses=Number($("crimeExpenses").value),rewardName=$("crimeRewardName").value.trim(),qty=Number($("crimeRewardQty").value),value=Number($("crimeRewardValue").value);
+    if(!type||!date||cash<0||expenses<0||!Number.isFinite(cash)||!Number.isFinite(expenses)||rewardName&&(!Number.isSafeInteger(qty)||qty<1||!Number.isFinite(value)||value<0)){setStatus("Enter a crime type, date and valid non-negative amounts.");return;}
+    const rewards=rewardName?[{name:rewardName,quantity:qty,marketValue:value}]:[];
+    individual.push({id:crypto.randomUUID(),crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,notes:$("crimeNotes").value,createdAt:new Date().toISOString()});
+    try{await persist();render();$("crimeType").value="";$("crimeCash").value="0";$("crimeExpenses").value="0";$("crimeRewardName").value="";$("crimeRewardValue").value="0";$("crimeNotes").value="";}catch(e){individual.pop();setStatus("Crime was not saved: "+e.message);}
+  });
+  $("ocAdd").addEventListener("click",async()=>{
+    const type=$("ocType").value.trim(),date=$("ocDate").value;
+    if(!type||!date){setStatus("Enter an Organized Crime type and date.");return;}
+    const allocations=$("ocAllocations").value.split(",").map(s=>s.trim()).filter(Boolean).map(s=>{const i=s.lastIndexOf(":");return {member:s.slice(0,i).trim(),amount:Number(s.slice(i+1).trim()),status:"pending"};});
+    if(allocations.some(a=>!a.member||!Number.isFinite(a.amount)||a.amount<0)){setStatus("Use Member:Amount for each allocation.");return;}
+    organized.push({id:crypto.randomUUID(),crimeType:type,date:new Date(date).toISOString(),outcome:$("ocOutcome").value,members:$("ocMembers").value.split(",").map(s=>s.trim()).filter(Boolean),factionCash:Number($("ocFactionCash").value)||0,losses:Number($("ocLosses").value)||0,factionItemRewards:$("ocItems").value,allocations,notes:$("ocNotes").value,createdAt:new Date().toISOString()});
+    try{await persist();render();$("ocType").value="";$("ocMembers").value="";$("ocAllocations").value="";$("ocFactionCash").value="0";$("ocLosses").value="0";$("ocItems").value="";$("ocNotes").value="";}catch(e){organized.pop();setStatus("OC was not saved: "+e.message);}
+  });
+  $("crimeExport").addEventListener("click",()=>{
+    const rows=[["Type","Date","Crime","Outcome","Cash reward","Item reward market value","Expenses","Net result","Members / notes"]];
+    for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||""]);
+    for(const x of organized)rows.push(["Organized",x.date,x.crimeType,x.outcome,x.factionCash,"",x.losses,"","Members: "+(x.members||[]).join("; ")+" | Allocations: "+(x.allocations||[]).map(a=>a.member+":"+a.amount+":"+a.status).join("; ")]);
+    const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
+  });
+  document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll("main.wrap > section.tab").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab));}));
+  load();view("individual");
+})();
