@@ -536,25 +536,35 @@ async function samplePrices() {
     await initStorage();
     for (const id of trackedIds) {
       try {
-        const data = await tornGet('market/' + id + '/itemmarket');
-        const market = data.itemmarket ?? data.market?.itemmarket ?? data;
-        const prices = (Array.isArray(market.listings) ? market.listings : [])
-          .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
-        if (prices.length) await saveSnapshot(id, 'market', Math.min(...prices));
-      } catch { console.warn('[price-sampler] Market observation unavailable for item ' + id); }
-      try {
-        const response = await fetch('https://weav3r.dev/api/marketplace/' + id + '?limit=10', {
-          headers: {accept:'application/json'}, signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok) continue;
-        const data = await response.json();
-        const prices = (Array.isArray(data.listings) ? data.listings : [])
-          .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
-        if (prices.length) await saveSnapshot(id, 'bazaar', Math.min(...prices));
-      } catch { console.warn('[price-sampler] Bazaar observation unavailable for item ' + id); }
+        const rows = await readCurrentPrices(id);
+        const current = Object.fromEntries(rows.map(row => [row.source,row]));
+        const isDue = source => !current[source] ||
+          (current[source].expires_at && new Date(current[source].expires_at).getTime() <= Date.now());
+        if (isDue('market')) {
+          try {
+            const data = await tornGet('market/' + id + '/itemmarket');
+            const market = data.itemmarket ?? data.market?.itemmarket ?? data;
+            const prices = (Array.isArray(market.listings) ? market.listings : [])
+              .map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
+            await saveCurrentPrice(id,'market',prices.length ? Math.min(...prices) : null,
+              {...data,fetchedAt:new Date().toISOString()},30_000);
+          } catch { console.warn('[price-sampler] Market refresh unavailable for item ' + id); }
+        }
+        if (isDue('bazaar')) {
+          try {
+            const response = await fetch('https://weav3r.dev/api/marketplace/' + id + '?limit=10', {
+              headers: {accept:'application/json'}, signal: AbortSignal.timeout(15000)
+            });
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data?.listings)) throw new Error('Bazaar provider unavailable');
+            const prices = data.listings.map(x => Number(x.price)).filter(x => Number.isFinite(x) && x > 0);
+            await saveCurrentPrice(id,'bazaar',prices.length ? Math.min(...prices) : null,
+              {...data,fetchedAt:new Date().toISOString()},prices.length ? 150_000 : 30_000);
+          } catch { console.warn('[price-sampler] Bazaar refresh unavailable for item ' + id); }
+        }
+      } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
     }
-  } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
-  finally { sampling = false; }
+  } finally { sampling = false; }
 }
 if (process.env.DATABASE_URL) {
   // Restore the scanner selection after restarts; environment IDs are a fallback.
@@ -565,7 +575,7 @@ if (process.env.DATABASE_URL) {
       await samplePrices();
     } catch { console.warn('[price-sampler] Could not restore scanner selection.'); }
   })();
-  setInterval(samplePrices, 60_000).unref();
+  setInterval(samplePrices, 30_000).unref();
 }
 
 app.use((error, req, res, _next) => {
