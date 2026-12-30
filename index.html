@@ -3953,7 +3953,7 @@ document.addEventListener('click',function(event){
     $("supplyPotentialRoi").textContent=potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
     const supplySince=localStorage.getItem("tornTradingHQ.supplyReportSince.v1");
     const periodBatches=batches.filter(b=>!supplySince || Date.parse(b.date)>=Date.parse(supplySince));
-    $("supplyReportPeriod").textContent=supplySince?"Reporting since "+new Date(supplySince).toLocaleString():"Reporting all saved supply batches.";
+     $("supplyReportPeriod").textContent="Pack type results include all saved batches. "+(supplySince?"Period summary since "+new Date(supplySince).toLocaleString():"Period summary includes all saved batches.");
     const allPacks=periodBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
     const allSpend=periodBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
     const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
@@ -3973,8 +3973,14 @@ document.addEventListener('click',function(event){
     });
     const canonicalPack=p=>{const name=String(p.item||"").trim();const match=inventoryCatalogue.find(x=>String(x.name||"").trim().toLowerCase()===name.toLowerCase());return {name:match?.name||name,id:Number(match?.id)||Number(p.itemId)||0};};
     const typeTotals=new Map();
-    for(const batch of periodBatches){for(const p of (batch.packTypes||[])){const canonical=canonicalPack(p);const key=canonical.id?String(canonical.id):canonical.name.toLowerCase();const t=typeTotals.get(key)||{item:canonical.name,itemId:canonical.id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};if(!t.itemId&&Number(p.itemId)>0)t.itemId=Number(p.itemId);t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;typeTotals.set(key,t);}}
-    for(const batch of periodBatches)for(const p of (batch.packTypes||[])){const c=canonicalPack(p),key=c.id?String(c.id):c.name.toLowerCase(),t=typeTotals.get(key);if(t)t.rewardValue+=Number(p.rewardValue)||0;}
+    for(const batch of batches){for(const p of (batch.packTypes||[])){const canonical=canonicalPack(p);const key=canonical.id?String(canonical.id):canonical.name.toLowerCase();const t=typeTotals.get(key)||{item:canonical.name,itemId:canonical.id,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};if(!t.itemId&&Number(p.itemId)>0)t.itemId=Number(p.itemId);t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;typeTotals.set(key,t);}}
+    for(const batch of batches)for(const p of (batch.packTypes||[])){const c=canonicalPack(p),key=c.id?String(c.id):c.name.toLowerCase(),t=typeTotals.get(key);if(t)t.rewardValue+=Number(p.rewardValue)||0;}
+    const legacyBatches=batches.filter(b=>!(b.packTypes||[]).length);
+    if(legacyBatches.length){
+      const t={item:"Unclassified (older batches)",itemId:0,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};
+      for(const b of legacyBatches){t.packs+=Number(b.packs)||0;t.spend+=Number(b.totalCost)||0;t.cash+=Number(b.cashRecovered)||0;t.net+=Number(b.netCost)||0;t.rewardValue+=(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);}
+      typeTotals.set("legacy",t);
+    }
     for(const t of typeTotals.values()){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
     $("supplyPackTypeRows").innerHTML=[...typeTotals.values()].map(t=>{
       const packId=Number(t.itemId)||Number((batches.flatMap(b=>b.packTypes||[]).find(p=>p.item===t.item)||{}).itemId)||0;
