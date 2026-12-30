@@ -1354,7 +1354,14 @@ async function scanMarketGapBatch() {
         }catch(_){return null;}
       }));
       checked+=group.length;
-      for(const result of results)if(result){gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==result.itemId);gapOpportunityResults.push(result);found++;}
+      // Replace each scanned item's previous result, including when it no longer qualifies.
+      // A failed lookup must not leave an unverified opportunity displayed as live.
+      for(let j=0;j<group.length;j++){
+        const itemId=Number(group[j].id);
+        gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==itemId);
+        const result=results[j];
+        if(result){gapOpportunityResults.push(result);found++;}
+      }
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
       renderGapOpportunities();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
