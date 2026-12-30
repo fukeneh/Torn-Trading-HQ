@@ -58,6 +58,45 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </head>
 <body>
 <header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
+<div id="appStartupStatus" role="status" aria-live="polite" style="display:flex;align-items:center;gap:10px;padding:9px clamp(16px,4vw,42px);background:#142238;border-bottom:1px solid #26364d;color:#c9d9ed;font-size:12px">
+  <span id="appStartupSpinner" aria-hidden="true" style="width:13px;height:13px;flex:0 0 13px;border:2px solid #60748d;border-top-color:#39d98a;border-radius:50%;animation:appStartupSpin .8s linear infinite"></span>
+  <span id="appStartupMessage">Starting Torn Trading HQ… loading app components.</span>
+  <span id="appStartupElapsed" style="margin-left:auto;color:#9aabc0;font-variant-numeric:tabular-nums">0s</span>
+</div>
+<style>@keyframes appStartupSpin{to{transform:rotate(360deg)}}#appStartupStatus.ready #appStartupSpinner{animation:none;border-color:#39d98a;background:#39d98a}#appStartupStatus.slow{background:#302817;color:#f4d58a;border-color:#6b5426}#appStartupStatus.ready{background:#122d25;color:#b9f1d2}</style>
+<script>
+(function(){
+  const bar=document.getElementById("appStartupStatus");
+  const message=document.getElementById("appStartupMessage");
+  const elapsed=document.getElementById("appStartupElapsed");
+  const spinner=document.getElementById("appStartupSpinner");
+  if(!bar||!message||!elapsed)return;
+  const started=Date.now();
+  let pageLoaded=false;
+  function tick(){
+    const seconds=Math.floor((Date.now()-started)/1000);
+    elapsed.textContent=seconds+"s";
+    if(!pageLoaded&&seconds>=8){
+      bar.classList.add("slow");
+      message.textContent="Still loading app components. Live data may take longer; please keep this page open.";
+    }else if(pageLoaded&&seconds>=8){
+      message.textContent="App interface loaded. Live Torn data and background updates may still be loading.";
+    }
+  }
+  const timer=setInterval(tick,1000);
+  function markLoaded(){
+    pageLoaded=true;
+    bar.classList.remove("slow");
+    bar.classList.add("ready");
+    if(spinner)spinner.style.display="none";
+    message.textContent="App interface loaded. Live data refreshes in the background; some sections may take a little longer.";
+    clearInterval(timer);
+    tick();
+  }
+  if(document.readyState==="complete")markLoaded();
+  else window.addEventListener("load",markLoaded,{once:true});
+})();
+</script>
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
 <nav>
