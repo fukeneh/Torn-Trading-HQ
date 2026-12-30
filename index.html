@@ -4384,4 +4384,69 @@ document.addEventListener('click',function(event){
  });
 })();
 </script>
+
+<script>
+/* Independent, capture-phase recovery controls. This remains usable even if the
+   Supply Packs module fails before its own button listeners are registered. */
+(() => {
+  const keys = {
+    active: "tornTradingHQ.activeOpening.v1",
+    display: "tornTradingHQ.currentSupplySession.v1",
+    preview: "tornTradingHQ.openingPreview.v1",
+    batches: "tornTradingHQ.supplyPackBatches.v1"
+  };
+  let choice = null;
+  const byId = id => document.getElementById(id);
+  const parse = (key, fallback) => {
+    try { const value = JSON.parse(localStorage.getItem(key) || "null"); return value == null ? fallback : value; }
+    catch (_) { return fallback; }
+  };
+  document.addEventListener("click", event => {
+    const retrieve = event.target && event.target.closest && event.target.closest("#retrieveOpening");
+    const proceed = event.target && event.target.closest && event.target.closest("#continueRetrievedSession");
+    if (retrieve) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      const panel=byId("retrievedSessionPanel"), summary=byId("retrievedSessionSummary"), button=byId("continueRetrievedSession");
+      try {
+        const active=parse(keys.active,null), preview=parse(keys.preview,null);
+        const batches=parse(keys.batches,[]);
+        const validBatches=Array.isArray(batches)?batches:[];
+        const parent=active?.parentBatchId?validBatches.find(b=>b.id===active.parentBatchId||b.openingId===active.parentBatchId):null;
+        const resumed=active?.resumeBatchId?validBatches.find(b=>b.id===active.resumeBatchId):null;
+        const latest=validBatches.slice().sort((a,b)=>new Date(b.date||b.startedAt||0)-new Date(a.date||a.startedAt||0))[0]||null;
+        if(parent) choice={kind:"batch",batch:parent,fetchFrom:active.date};
+        else if(resumed) choice={kind:"batch",batch:resumed,fetchFrom:active.fetchFrom||new Date().toISOString()};
+        else if(active?.id) choice={kind:"active",opening:active};
+        else if(latest?.openingId) choice={kind:"batch",batch:latest,fetchFrom:null};
+        else choice=null;
+        if(choice?.kind==="active") summary.textContent="Active session from "+new Date(choice.opening.date||choice.opening.startedAt).toLocaleString()+(preview?.openingId===choice.opening.id?" · saved reward preview found.":" · saved session found.");
+        else if(choice?.kind==="batch") summary.textContent="Previous completed session · "+new Date(choice.batch.startedAt||choice.batch.date).toLocaleString()+" · "+(choice.batch.packs||0)+" packs opened. Your saved history will be preserved.";
+        else summary.textContent="No saved session was found in this browser. No data was changed.";
+        button.disabled=!choice;
+        panel.hidden=false;
+      } catch(error) {
+        choice=null; summary.textContent="Recovery check failed: "+error.message+". Saved data was not changed."; button.disabled=true; panel.hidden=false;
+      }
+      return;
+    }
+    if (proceed) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if(!choice)return;
+      try {
+        let opening;
+        if(choice.kind==="active") opening=choice.opening;
+        else opening={id:choice.batch.openingId,date:choice.batch.startedAt||choice.batch.date,startedAt:choice.batch.startedAt||choice.batch.date,resumeBatchId:choice.batch.id,fetchFrom:choice.fetchFrom||new Date().toISOString()};
+        if(!opening?.id)throw new Error("The saved session is missing its recovery ID.");
+        localStorage.setItem(keys.active,JSON.stringify(opening));
+        localStorage.setItem(keys.display,opening.id);
+        if(choice.kind==="batch")localStorage.removeItem(keys.preview);
+        window.location.reload();
+      } catch(error) {
+        const status=byId("openingLogStatus");
+        if(status)status.textContent="Could not restore session: "+error.message+". Your completed history remains unchanged.";
+      }
+    }
+  }, true);
+})();
+</script>
 </body></html>
