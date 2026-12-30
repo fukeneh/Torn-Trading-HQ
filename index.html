@@ -11,9 +11,9 @@ header{padding:20px clamp(16px,4vw,42px);border-bottom:1px solid var(--line);dis
 .brand{font-size:21px;font-weight:800;letter-spacing:.2px}.brand span{color:var(--green)}.sub{color:var(--muted);font-size:12px}
 .wrap{max-width:1200px;margin:auto;padding:24px clamp(14px,3vw,32px) 50px}
 .notice{background:#1c2b40;border:1px solid #36506f;border-radius:12px;padding:12px 14px;color:#c9d9ed;font-size:13px;margin-bottom:18px}
-nav{display:flex;gap:8px;overflow:auto;margin:0 0 20px}
+nav{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}nav label{font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}nav select{max-width:100%;min-width:0;flex:1;font-weight:700;padding:11px 38px 11px 12px;border-radius:9px}nav button,.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:9px;cursor:pointer;font-weight:650;white-space:nowrap}
 nav button,.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:9px;cursor:pointer;font-weight:650;white-space:nowrap}
-nav button.active,.btn.primary{background:#1c553e;border-color:#267d58}.btn:hover,nav button:hover{filter:brightness(1.15)}
+.btn.primary{background:#1c553e;border-color:#267d58}.btn:hover{filter:brightness(1.15)}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
 .card,.section{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:16px}
 .metric-label{color:var(--muted);font-size:12px}.metric{font-size:25px;font-weight:800;margin-top:6px}.green{color:var(--green)}.yellow{color:var(--yellow)}.red{color:var(--red)}
@@ -160,15 +160,38 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </script>
 <main class="wrap">
 <div class="notice" id="liveDataNotice"><b>Live data only:</b> Connecting to Torn. No sample prices or market opportunities will be displayed.</div>
-<nav>
-<button class="active" data-tab="dashboard">Dashboard</button><button data-tab="fast-movers">Fast Movers</button><button data-tab="market-opportunities">Market Opportunities</button><button data-tab="scanner">Deal Scanner</button><button data-tab="trades">Trading Insights</button><button data-tab="player-trades">Player Trades</button><button data-tab="supply-packs">Supply Packs</button><button data-tab="session">Trading Session</button><button data-tab="inventory">Inventory</button><button data-tab="calculator">Profit Calculator</button><button data-tab="settings">Connection Setup</button>
+<nav class="section-navigation" aria-label="Main navigation">
+<label for="sectionNavigation">Go to section</label>
+<select id="sectionNavigation" aria-label="Choose app section">
+<option value="dashboard" selected>Dashboard</option>
+<option value="fast-movers">Fast Movers</option>
+<option value="market-opportunities">Market Opportunities</option>
+<option value="scanner">Deal Scanner</option>
+<option value="trades">Trading Insights</option>
+<option value="player-trades">Player Trades</option>
+<option value="supply-packs">Supply Packs</option>
+<option value="session">Trading Session</option>
+<option value="inventory">Inventory</option>
+<option value="calculator">Profit Calculator</option>
+<option value="settings">Connection Setup</option>
+</select>
 </nav>
+<style>
+.dashboard-accordion{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.dashboard-accordion>summary{padding:14px 16px;cursor:pointer;font-weight:750;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dashboard-accordion>summary::-webkit-details-marker{display:none}
+.dashboard-accordion>summary:after{content:"＋";color:var(--green);font-size:18px}
+.dashboard-accordion[open]>summary:after{content:"−"}
+.dashboard-accordion-content{padding:0 12px 12px}
+.dashboard-accordion-content>.section{margin:0 0 12px}
+@media(max-width:520px){nav{align-items:stretch;flex-direction:column;gap:6px}nav select{width:100%}}
+</style>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Supply-pack item value (non-cash): —</div>
 <button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading… · View breakdown</button></div></div>
-<div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Last 24 hours — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the last 24 hours. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>\n<div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
-<div class="section"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
+<div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Last 24 hours — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the last 24 hours. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>\n<div class="section" id="dashboardTradingReport"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
+<div class="section" id="dashboardLedgerAudit"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
 <div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Known remaining cost</div></div>
 <div class="card"><div class="metric-label">Estimated inventory value</div><div class="metric" id="capValue">—</div><div class="small">After standard sale fee</div></div>
@@ -218,7 +241,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div><p class="small" id="dashSessionBest">Best completed session: none yet.</p>
 </div>
 <div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
-<div class="section"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
+<div class="section" id="dashboardLiveOpportunities"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
   <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market listings, with optional Bazaar checks. Only estimated net ROI of 25% or higher is shown.</div></div><div class="controls"><label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="bazaarScanEnabled" checked style="width:auto"> Include Bazaar</label><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill yellow" id="top10ScanBadge">SCANNING</span></div></div><p class="small" id="bazaarScanStatus">Bazaar checks run in small batches and pause between batches.</p>
   <p class="small" id="top10ScanStatus" aria-live="polite">Loading Torn item catalogue…</p>
@@ -528,14 +551,39 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
 </section>
 </main>
 <script>
+// Keep the Dashboard concise by grouping detailed panels without removing or resetting their contents.
+(function organizeDashboardPanels(){
+  const dashboard=document.getElementById("dashboard");
+  if(!dashboard||dashboard.dataset.organized==="true")return;
+  dashboard.dataset.organized="true";
+  const groups=[
+    {title:"Financial reports & data checks",ids:["dashboardTradingReport","dashboardLedgerAudit","capitalOverview"]},
+    {title:"Daily, spending & session details",ids:["dailyAccountingGuide","spendingBreakdown","dashboardSessionPanel"]},
+    {title:"Market intelligence & deal lists",ids:["priceTrackerPanel","dashboardLiveOpportunities","top10DealSection","bigMoneyDealSection"]}
+  ];
+  for(const group of groups){
+    const details=document.createElement("details");
+    details.className="dashboard-accordion";
+    const summary=document.createElement("summary");
+    summary.textContent=group.title;
+    const content=document.createElement("div");
+    content.className="dashboard-accordion-content";
+    details.append(summary,content);
+    const nodes=group.ids.map(id=>document.getElementById(id)).filter(node=>node&&node.parentElement===dashboard);
+    if(!nodes.length)continue;
+    const first=nodes[0];
+    dashboard.insertBefore(details,first);
+    nodes.forEach(node=>content.appendChild(node));
+  }
+})();
 const emptyDeals=[]; // No placeholder market records.
 let trades=[];
 const money=n=>"$"+Math.round(Number(n)||0).toLocaleString("en-CA");
 const pct=n=>(Number(n)||0).toFixed(1)+"%";
 function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
 function potential(d){return d.ref-d.offer}
-function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===id));if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}if(id==="market-opportunities"&&!gapScanAutoStarted){gapScanAutoStarted=true;gapScanAuto=true;scanMarketGapBatch();}}
-document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function showTab(id){document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;if(id==="fast-movers"&&!fastMoverAutoStarted){fastMoverAutoStarted=true;fastMoverAuto=true;scanFastMoverBatch();}if(id==="market-opportunities"&&!gapScanAutoStarted){gapScanAutoStarted=true;gapScanAuto=true;scanMarketGapBatch();}}
+document.getElementById("sectionNavigation")?.addEventListener("change",event=>showTab(event.target.value));
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
   const value=item.value&&typeof item.value==="object"?item.value:{};
