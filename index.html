@@ -5044,7 +5044,15 @@ document.addEventListener('click',function(event){
     const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
     const allNet=periodBatches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
     const allItemValue=periodBatches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
-    const allUnknown=periodBatches.some(b=>Number(b.reconciliationUnverified)>0);
+    // Prefer the per-pack-type ledger: it is the authoritative breakdown. Older batch-level
+    // warning counters can remain stale after a successful reconciliation and must not
+    // force the entire period summary to display "Unverified".
+    const allUnknown=periodBatches.some(b=>{
+      const rows=Array.isArray(b.packTypes)?b.packTypes:[];
+      return rows.length
+        ? rows.some(p=>Number(p.unverified)>0)
+        : Number(b.reconciliationUnverified)>0;
+    });
     const allRoi=allNet>0?(allItemValue-allNet)/allNet*100:null;
     $("supplyAllSpend").textContent=allUnknown?"Unverified":cash(allSpend);
     $("supplyAllNetCost").textContent=allUnknown?"Unverified":cash(allNet);
