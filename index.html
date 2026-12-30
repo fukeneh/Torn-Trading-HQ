@@ -123,7 +123,7 @@ try{const v=JSON.parse(localStorage.getItem("tornTradingHQ.metrics.v1")||"{}");f
 </div>
 
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
-<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn</div><div class="small" id="cashCountdown"></div><button class="btn" type="button" id="refreshCashNow">Refresh cash</button></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div></div></div>
+<div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn</div><div class="small" id="cashCountdown"></div><button class="btn" type="button" id="refreshCashNow">Refresh cash</button></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s cash movement + estimated pack rewards: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dailyPackRecoveryNote"></div></div></div>
 <div class="section"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
@@ -2995,12 +2995,15 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     // Opening a supply pack converts cash spent on packs into reward inventory.
     // Add the rewards' current recorded market value and cash found back to the day's
     // cash movement; synthetic reward purchase entries are excluded from cash spend above.
-    const packRecovery = typeof window.getSupplyPackDailyCashRecovery === "function"
+    const autoRecovery=typeof window.getAutoPackDailyRecovery==="function"?window.getAutoPackDailyRecovery(tctDay(now)):null;
+    const packRecovery = autoRecovery || (typeof window.getSupplyPackDailyCashRecovery === "function"
       ? window.getSupplyPackDailyCashRecovery(tctDay(now))
-      : { rewardValue:0, cashRecovered:0 };
+      : { rewardValue:0, cashRecovered:0 });
     const cashMovement = sales - fees - spend + packRecovery.rewardValue + packRecovery.cashRecovered;
     $("dashboardCashDailyProfit").textContent = (cashMovement < 0 ? "-" : cashMovement > 0 ? "+" : "") + fmt(Math.abs(cashMovement));
     $("dashboardCashDailyProfit").className = cashMovement >= 0 ? "green" : "red";
+    const packNote=$("dailyPackRecoveryNote");
+    if(packNote)packNote.textContent="Pack cash "+fmt(packRecovery.cashRecovered)+" · estimated item value "+fmt(packRecovery.rewardValue)+(autoRecovery?" · "+autoRecovery.opened+" logged openings":" · manual batches")+(autoRecovery?.unpriced?" · "+autoRecovery.unpriced+" unpriced units":"")+". Item value is not cash until sold.";
     $("dailyCostSold").textContent = fmt(cost);
     $("dailyProfit").className = "metric " + (profit >= 0 ? "green" : "red");
     $("dailyFoundProfit").textContent = fmt(foundProfit);
@@ -4733,6 +4736,18 @@ document.addEventListener('click',function(event){
   }
   if(!rows.size){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=7;td.textContent="No confirmed pack activity for this day yet.";tr.appendChild(td);body.appendChild(tr);}
  }
+ window.getAutoPackDailyRecovery=function(dayKey){
+  const from=Date.parse(dayKey+"T00:00:00Z")/1000;
+  if(!Number.isFinite(from)||!state.checked[dayKey])return null;
+  let cashRecovered=0,rewardValue=0,unpriced=0,opened=0;
+  for(const e of Object.values(state.logs)){
+   if(!openingIds.includes(e.type)||e.time<from||e.time>=from+86400)continue;
+   const d=e.data||{};if(!(Number(d.item)>0))continue;
+   opened++;cashRecovered+=Math.max(0,Number(d.money)||0);
+   for(const [id,q] of rewards(d)){const p=Number(state.prices[id]?.price);if(p>0)rewardValue+=p*q;else unpriced+=q;}
+  }
+  return {cashRecovered,rewardValue,unpriced,opened,checkedAt:state.checked[dayKey]};
+ };
  // Market snapshots are read-only; quantities must be explicitly reported by Torn.
  state.packMarket=state.packMarket||{};
  function marketAvailability(id,limit){
@@ -4820,7 +4835,7 @@ document.addEventListener('click',function(event){
    await refreshPackMarkets();
    if(selected===d)$("autoPackStatus").textContent="Last synced "+new Date().toISOString().replace("T"," ").slice(0,19)+" UTC. Checks every 30 seconds on this tab, every 2.5 minutes elsewhere while visible.";
   }catch(e){if(selected===d)$("autoPackStatus").textContent="Sync incomplete: "+e.message+". Previous saved activity is retained. Press Sync day to retry.";}
-  finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();}
+  finally{busy=false;$("syncPackDay").disabled=false;$("autoPackDay").disabled=false;render();if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();}
  }
  $("autoPackAllDays").addEventListener("change",render);
  $("autoPackDay").value=selected;$("autoPackDay").max=day();
