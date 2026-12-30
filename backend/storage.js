@@ -14,6 +14,14 @@ export function initStorage() {
       PRIMARY KEY (item_id, source, observed_at)
     );
     CREATE INDEX IF NOT EXISTS hq_price_snapshots_time ON hq_price_snapshots(observed_at);
+    CREATE TABLE IF NOT EXISTS hq_logs (
+      log_id text PRIMARY KEY,
+      log_type integer,
+      occurred_at timestamptz NOT NULL,
+      payload jsonb NOT NULL,
+      stored_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS hq_logs_time_type ON hq_logs(occurred_at, log_type);
     CREATE TABLE IF NOT EXISTS hq_state (
       state_key text PRIMARY KEY,
       value jsonb NOT NULL,
@@ -22,6 +30,57 @@ export function initStorage() {
   `).then(() => true).catch(error => { ready = undefined; throw error; });
   return ready;
 }
+export async function saveLogs(entries) {
+  if (!Array.isArray(entries) || !entries.length || !await initStorage()) return 0;
+  const safe = entries.filter(x => x && typeof x === 'object' && x.id !== undefined && x.id !== null)
+    .map(x => ({
+      log_id: String(x.id).slice(0, 160),
+      log_type: Number(x.log ?? x.details?.id ?? x.type) || null,
+      occurred_at: Number.isFinite(Number(x.timestamp)) ? new Date(Number(x.timestamp) * 1000) : new Date(),
+      payload: x
+    }));
+  if (!safe.length) return 0;
+  const result = await pool.query(`
+    INSERT INTO hq_logs(log_id,log_type,occurred_at,payload)
+    SELECT x.log_id,x.log_type,x.occurred_at,x.payload
+    FROM jsonb_to_recordset($1::jsonb) AS x(
+      log_id text, log_type integer, occurred_at timestamptz, payload jsonb
+    )
+    ON CONFLICT(log_id) DO UPDATE SET
+      log_type=COALESCE(EXCLUDED.log_type,hq_logs.log_type),
+      occurred_at=EXCLUDED.occurred_at,
+      payload=EXCLUDED.payload
+    RETURNING (xmax = 0) AS inserted
+  `, [JSON.stringify(safe)]);
+  return result.rowCount || 0;
+}
+export async function readLogs({from = null, to = null, types = [], limit = 1000} = {}) {
+  if (!await initStorage()) return [];
+  const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 1000));
+  const safeTypes = (Array.isArray(types) ? types : []).map(Number).filter(x => Number.isSafeInteger(x) && x > 0);
+  const result = await pool.query(`
+    SELECT log_id AS id, log_type AS log, floor(extract(epoch from occurred_at))::bigint AS timestamp, payload
+    FROM hq_logs
+    WHERE ($1::bigint IS NULL OR occurred_at >= to_timestamp($1))
+      AND ($2::bigint IS NULL OR occurred_at <= to_timestamp($2))
+      AND (cardinality($3::int[]) = 0 OR log_type = ANY($3::int[]))
+    ORDER BY occurred_at DESC, log_id DESC
+    LIMIT $4
+  `, [from, to, safeTypes, safeLimit]);
+  return result.rows.map(row => ({...row.payload, id:row.id, log:row.log ?? row.payload?.log ?? row.payload?.details?.id, timestamp:Number(row.timestamp)}));
+}
+export async function getLogBankStats() {
+  if (!await initStorage()) return {total:0,oldest:null,newest:null};
+  const result = await pool.query(`
+    SELECT count(*)::int AS total,
+      floor(extract(epoch from min(occurred_at)))::bigint AS oldest,
+      floor(extract(epoch from max(occurred_at)))::bigint AS newest
+    FROM hq_logs
+  `);
+  const row = result.rows[0] || {};
+  return {total:Number(row.total || 0),oldest:row.oldest === null ? null : Number(row.oldest),newest:row.newest === null ? null : Number(row.newest)};
+}
+
 export async function saveSnapshot(itemId, source, price, time = new Date()) {
   if (!Number.isSafeInteger(Number(itemId)) || Number(itemId) <= 0 || !['market','bazaar','city'].includes(source) || !Number.isFinite(price) || price <= 0) return;
   if (!await initStorage()) return;
