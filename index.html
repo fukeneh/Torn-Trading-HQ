@@ -1504,8 +1504,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   try { await fetchLiveDeals(); await startTop10Scanner(); }
   finally { this.disabled = false; this.textContent = "Refresh market"; }
 });
-document.addEventListener("DOMContentLoaded", fetchLiveDeals);
-document.addEventListener("DOMContentLoaded", startTop10Scanner);
+document.addEventListener("DOMContentLoaded", () => { setTimeout(fetchLiveDeals, 12000); });
+document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scanner, 16000); });
 
 </script>
 
@@ -3248,10 +3248,10 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
   $("invExport").addEventListener("click", exportCsv);
   $("resetPerformance").disabled = true;
   $("resetPerformance").addEventListener("click", resetPerformancePeriod);
-  void loadPerformancePeriod();
+  setTimeout(() => { void loadPerformancePeriod(); }, 18000);
   try { loadLedger(); } catch (error) { const el=$("activityDiagnostics"); if(el) el.textContent="Ledger startup error: "+error.message; console.error(error); }
   // Never delete existing transactions during startup.
-  try { refreshTornInventory(); syncTypeFields(); render(); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
+  try { syncTypeFields(); render(); setTimeout(() => { try { refreshTornInventory(); } catch (error) { console.error("Inventory startup refresh failed", error); } }, 1200); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
   window.renderInventoryLedger = render;
   $("refreshDashboard").addEventListener("click", async function () {
     this.disabled = true; this.textContent = "Refreshing…";
@@ -3285,7 +3285,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     return activityRefreshPending;
   };
   // Import both sides on opening and periodically while the dashboard is visible.
-  void window.refreshSessionActivity();
+  setTimeout(() => { if (!document.hidden) void window.refreshSessionActivity(); }, 9000);
   setInterval(() => {
     if (!document.hidden) void window.refreshSessionActivity();
   }, 5 * 60_000);
@@ -3887,6 +3887,7 @@ async function collectTrackedPrices() {
 setInterval(() => { if (typeof renderDashboardDaily === "function") renderDashboardDaily(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && trackedPriceItems.length) collectTrackedPrices(); });
 document.addEventListener("DOMContentLoaded", () => {
+  setTimeout(() => {
   syncScannerTracking();
   if (trackedPriceItems.length) {
     selectedPriceItemId = Number(trackedPriceItems[0].id);
@@ -3895,6 +3896,7 @@ document.addEventListener("DOMContentLoaded", () => {
     collectTrackedPrices();
     priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
   } else renderPriceTracker();
+  }, 22000);
 });
 </script>
 
@@ -4230,7 +4232,7 @@ document.addEventListener('click',function(event){
     }catch(e){status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
     finally{autoBusy=false;const el=$("supplyImportStatus");if(el&&status)el.textContent=status.textContent;}
   }
-  setTimeout(autoSupply,5000);
+  setTimeout(autoSupply,4500);
   setInterval(autoSupply,30000);
   function renderBatches() {
     const todayUTC=new Date().toISOString().slice(0,10);
