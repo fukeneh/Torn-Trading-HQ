@@ -14,7 +14,15 @@ app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: FRONTEND_ORIGIN.split(',').map(s => s.trim()), methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'] }));
 app.use(express.json({ limit: '2mb' }));
-app.use('/api', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
+// Price lookups are cached/coalesced separately from inventory and writes.
+// Keep their request budget separate so a price sweep cannot starve inventory.
+const apiLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false });
+const priceReadLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false });
+app.use('/api', (req, res, next) => {
+  const priceRead = req.method === 'GET' && /^\/(market|bazaar|prices)\/\d+\/?$/.test(req.path);
+  const bulkRead = req.method === 'POST' && req.path === '/prices/bulk';
+  return (priceRead || bulkRead ? priceReadLimiter : apiLimiter)(req, res, next);
+});
 
 const cache = new Map();
 let catalogueInFlight = null;
