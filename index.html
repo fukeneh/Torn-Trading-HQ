@@ -58,6 +58,47 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </head>
 <body>
 <header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
+<script>
+(function(){
+ const API="https://torn-trading-hq-api.onrender.com";
+ const sid=(Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8));
+ const started=performance.now(), events=[];
+ let sent=false;
+ function record(type,detail){
+  events.push({at:Math.round(performance.now()),type:String(type).slice(0,40),detail:String(detail||"").slice(0,180)});
+  if(events.length>120)events.shift();
+ }
+ const originalFetch=window.fetch.bind(window);
+ window.fetch=function(input,init){
+  const raw=typeof input==="string"?input:(input&&input.url)||"";
+  const path=(()=>{try{const u=new URL(raw,location.href);return u.origin===location.origin?u.pathname:u.hostname+u.pathname}catch{return "unknown"}})();
+  const t=performance.now();
+  return originalFetch(input,init).then(response=>{
+   const ms=Math.round(performance.now()-t);
+   record("request",path+" "+response.status+" "+ms+"ms");
+   return response;
+  }).catch(error=>{record("request_error",path+" "+Math.round(performance.now()-t)+"ms "+(error?.name||"Error"));throw error;});
+ };
+ window.addEventListener("error",e=>record("js_error",(e.message||"error")+" @"+(e.filename||"").split("/").pop()+":"+e.lineno));
+ window.addEventListener("unhandledrejection",e=>record("promise_rejection",e.reason?.message||e.reason||"unknown"));
+ if("PerformanceObserver" in window){
+  try{new PerformanceObserver(list=>list.getEntries().forEach(e=>record("long_task",Math.round(e.duration)+"ms"))).observe({type:"longtask",buffered:true})}catch{}
+ }
+ function send(reason){
+  if(sent)return;sent=true;
+  const nav=performance.getEntriesByType("navigation")[0];
+  const resources=performance.getEntriesByType("resource").filter(x=>x.name.includes("torn-trading-hq-api")).slice(-80).map(x=>({path:(()=>{try{const u=new URL(x.name);return u.pathname}catch{return "unknown"}})(),duration:Math.round(x.duration),size:x.transferSize||0}));
+  const payload={session:sid,reason,startedAt:new Date(Date.now()-performance.now()).toISOString(),durationMs:Math.round(performance.now()),navigation:nav?{domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),response:Math.round(nav.responseEnd),transferSize:nav.transferSize}:null,events,resources};
+  const body=JSON.stringify(payload);
+  try{if(navigator.sendBeacon)navigator.sendBeacon(API+"/api/startup-diagnostics",new Blob([body],{type:"application/json"}));else originalFetch(API+"/api/startup-diagnostics",{method:"POST",headers:{"Content-Type":"application/json"},body,keepalive:true}).catch(()=>{})}catch{}
+ }
+ record("script_start","startup diagnostics installed");
+ document.addEventListener("DOMContentLoaded",()=>record("dom_content_loaded"));
+ window.addEventListener("load",()=>{record("window_load");setTimeout(()=>send("window_load"),1500)},{once:true});
+ window.addEventListener("pagehide",()=>send("pagehide"),{once:true});
+ window.__hqStartupRecord=record;
+})();
+</script>
 <div id="appStartupStatus" role="status" aria-live="polite" style="display:flex;align-items:center;gap:10px;padding:9px clamp(16px,4vw,42px);background:#142238;border-bottom:1px solid #26364d;color:#c9d9ed;font-size:12px">
   <span id="appStartupSpinner" aria-hidden="true" style="width:13px;height:13px;flex:0 0 13px;border:2px solid #60748d;border-top-color:#39d98a;border-radius:50%;animation:appStartupSpin .8s linear infinite"></span>
   <span id="appStartupMessage">Starting Torn Trading HQ… loading app components.</span>
