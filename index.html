@@ -216,6 +216,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="supply-packs" class="tab">
   <div class="section">
     <div class="row"><h2>Daily UTC Report</h2><select id="supplyReportDay" aria-label="Supply report day"><option value="today">Today (UTC)</option><option value="2026-12-29">December 29, 2026 (UTC)</option></select><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button></div>
+    <p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
@@ -4212,7 +4213,7 @@ document.addEventListener('click',function(event){
         if(p.log.length>=100)throw new Error("Opening log window is full; automatic tracking paused to avoid missing records.");
         if(p.log.length)found=true;
       }
-      if(!found){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Automatic supply tracking active. No new openings.";return;}
+      if(!found){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Checked "+new Date(w.from*1000).toISOString()+" to "+new Date(w.to*1000).toISOString()+": no opening logs. Next window pending.";return;}
       // Recheck manual session state after network requests.
       if((opening&&opening.id!==id)||supplyProcessing)return;
       opening={id,date:new Date(w.from*1000).toISOString(),startedAt:new Date(w.from*1000).toISOString(),autoTo:w.to};
@@ -4227,7 +4228,7 @@ document.addEventListener('click',function(event){
         if(opening?.id===id){localStorage.removeItem(OPEN_KEY);opening=null;showOpening();}
       }
     }catch(e){status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
-    finally{autoBusy=false;}
+    finally{autoBusy=false;const el=$("supplyImportStatus");if(el&&status)el.textContent=status.textContent;}
   }
   setTimeout(autoSupply,5000);
   setInterval(autoSupply,30000);
