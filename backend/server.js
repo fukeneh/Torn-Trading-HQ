@@ -94,7 +94,7 @@ app.get('/api/market/:itemId', async (req, res, next) => {
     if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `market:${itemId}`;
     const cacheKey = `price_cache:${key}`;
-    const ttl = 5 * 60_000;
+    const ttl = 30_000;
     const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'market');
     if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
       return res.json({ ...central.payload, cached: true, central: true });
@@ -147,7 +147,7 @@ app.get('/api/prices/:itemId', async (req, res, next) => {
           const payload = await tornGet('market/' + itemId + '/itemmarket');
           const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
           const price = lowestListingPrice(market.listings);
-          await saveCurrentPrice(itemId,'market',price,{...payload, fetchedAt:new Date().toISOString()},price ? 5*60_000 : 30_000);
+          await saveCurrentPrice(itemId,'market',price,{...payload, fetchedAt:new Date().toISOString()},price ? 30_000 : 30_000);
         } catch (error) {
           if (!bySource.market) throw error;
           console.warn('[central-pricing] Market refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
@@ -160,7 +160,7 @@ app.get('/api/prices/:itemId', async (req, res, next) => {
           let payload; try { payload=JSON.parse(body); } catch { throw new Error('Bazaar provider returned non-JSON data.'); }
           if (!response.ok || !Array.isArray(payload?.listings)) throw new Error('Bazaar provider unavailable (HTTP '+response.status+').');
           const price = lowestListingPrice(payload.listings);
-          await saveCurrentPrice(itemId,'bazaar',price,{...payload,fetchedAt:new Date().toISOString()},price ? 60_000 : 30_000);
+          await saveCurrentPrice(itemId,'bazaar',price,{...payload,fetchedAt:new Date().toISOString()},price ? 150_000 : 30_000);
         } catch (error) {
           if (!bySource.bazaar) throw error;
           console.warn('[central-pricing] Bazaar refresh failed for '+itemId+': '+String(error.message||error).slice(0,160));
@@ -209,7 +209,7 @@ app.get('/api/bazaar/:itemId', async (req, res, next) => {
     if (!/^\d{1,8}$/.test(itemId)) return res.status(400).json({ error: 'Item ID must be numeric.' });
     const key = `bazaar:${itemId}`;
     const cacheKey = `price_cache:${key}`;
-    const ttl = 60_000;
+    const ttl = 150_000;
     const central = (await readCurrentPrices(Number(itemId))).find(row => row.source === 'bazaar');
     if (central?.payload && central.expires_at && new Date(central.expires_at).getTime() > Date.now())
       return res.json({ ...central.payload, cached: true, central: true });
