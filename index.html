@@ -2585,12 +2585,17 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
           renderTornInventory(progressiveItems);
           status.textContent = progressiveItems.length + " item type(s) saved so far · " + category + " complete (" + (index + 1) + "/" + categories.length + ").";
         } catch (requestError) {
+          // Strict category gate: do not start the next category unless every
+          // page for this category was fetched and its complete snapshot saved.
+          // Keep the last durable snapshot and stop here for a safe retry.
           failed.push(category + ": " + (requestError?.message || "request failed"));
-          consecutiveFailures++;
-          if (consecutiveFailures >= 3) {
-            failed.push((categories.length - index - 1) + " remaining categories skipped after repeated failures");
-            break;
+          const remaining = categories.length - index - 1;
+          if (remaining > 0) {
+            failed.push(remaining + " later categories held back until " + category + " completes");
           }
+          window.inventoryRefreshDiagnostic.blockedAt = category;
+          window.inventoryRefreshDiagnostic.state = "blocked";
+          break;
         }
       }
 
@@ -2619,9 +2624,12 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       const count = renderTornInventory(items);
       addZeroCostOpeningInventory(items);
       const fetched = lastFetchedAt ? new Date(lastFetchedAt).toLocaleTimeString() : "saved snapshot";
+      const blockedAt = window.inventoryRefreshDiagnostic?.blockedAt;
       status.textContent = count + " item type(s) available from saved Torn inventory · " +
-        (complete ? "all " + categories.length + " categories refreshed" : "refresh incomplete; saved data retained") +
-        " · Last refreshed " + fetched + "." + (failed.length ? " " + failed.length + " categories need retrying." : "");
+        (complete ? "all " + categories.length + " categories refreshed" : blockedAt
+          ? "paused at " + blockedAt + "; later categories were not started and saved data was retained"
+          : "refresh incomplete; saved data retained") +
+        " · Last refreshed " + fetched + "." + (failed.length ? " " + failed.length + " issue(s) need retrying." : "");
     } catch (error) {
       window.inventoryRefreshDiagnostic = {...(window.inventoryRefreshDiagnostic || {}), state:"failed", error:error.message};
       status.textContent = "Could not refresh Torn inventory: " + (error.message || "Unknown error") + ". Previously saved inventory and financial records were kept.";
