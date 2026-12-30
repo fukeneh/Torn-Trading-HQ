@@ -20,7 +20,7 @@
     <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
     <div class="card"><div class="metric-label">Failed attempts</div><div class="metric red" id="crimeFailures">0</div></div>
     <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
-    <div class="card"><div class="metric-label">Failure streak</div><div class="metric red" id="crimeFailureStreak">0</div></div>
+    <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails</div><div class="metric red" id="crimeCriticalFails">0</div></div>
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the rolling 24 hours. Previously recorded individual and Organized Crime history is preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
@@ -52,7 +52,7 @@
   main.appendChild(section);
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
-  const CRIME_LOG_TYPES=[9015,9020,9150];
+  const CRIME_LOG_TYPES=[9015,9020,9150,9155,9158];
   const CRIME_WINDOW_SECONDS=24*60*60;
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
@@ -83,7 +83,7 @@
       const category=Number(log.log??log.type??log.details?.id)||0;
       if(!CRIME_LOG_TYPES.includes(category))continue;
       const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
-      const outcome=category===9150?"failure":"success";
+      const outcome=[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
       const timestamp=Number(log.timestamp)||0;
       if(!timestamp)continue;
       const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
@@ -111,7 +111,7 @@
     return [...grouped.values()].map(entry=>{
       const ids=entry.ids.filter(Boolean).sort();
       const itemSummary=Object.entries(entry.itemGains).map(([id,qty])=>"item #"+id+" × "+qty).join(", ");
-      const outcomeLabel=entry.outcome==="success"?"Success":"Failure";
+      const outcomeLabel=entry.outcome==="success"?"Success":entry.outcome==="critical"?"Critical fail":"Failure";
       return {
         id:"torn-log-"+(entry.outcomeId||ids[0]||[entry.timestamp,entry.action,entry.nerve,entry.outcome].join("-")).slice(0,85),
         crimeType:entry.action.slice(0,100),
@@ -227,11 +227,13 @@
   function net(x){return Number(x.cashReward||0)+ (x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0)-Number(x.expenses||0);}
   function render(){
     const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
-    let streak=0;for(const x of [...individual].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))){if(x.outcome!=="failure")break;streak++;}
-    const failures=individual.filter(x=>x.outcome==="failure").length;
+    
+    const critical=individual.filter(x=>x.outcome==="critical").length;
+    const failures=individual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
+    $("crimeCriticalFails").textContent=critical.toLocaleString();
     $("crimeSuccesses").textContent=success.toLocaleString();$("crimeFailures").textContent=failures.toLocaleString();$("crimeFailureRate").textContent=attempts?(failures/attempts*100).toFixed(1)+"%":"—";
-    $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");$("crimeFailureStreak").textContent=streak;
-    $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>'<tr class="'+(x.outcome==="failure"?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>').join("");
+    $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");
+    $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>'<tr class="'+((x.outcome==="failure"||x.outcome==="critical")?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail':x.outcome)+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>').join("");
     $("crimeEmpty").style.display=individual.length?"none":"block";
     $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
     $("ocEmpty").style.display=organized.length?"none":"block";
