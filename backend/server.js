@@ -168,7 +168,7 @@ app.get('/api/prices/:itemId', async (req, res, next) => {
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId > 99999999) return res.status(400).json({error:'Item ID must be numeric.'});
     if (!await initStorage()) return res.status(503).json({error:'Central pricing database is unavailable.'});
     await Promise.allSettled([sharedPrice(itemId,'market'), sharedPrice(itemId,'bazaar')]);
-    rows=await readCurrentPrices(itemId);
+    const rows=await readCurrentPrices(itemId);
     const prices={};
     for (const row of rows) prices[row.source]={
       price:row.price===null?null:Number(row.price),
