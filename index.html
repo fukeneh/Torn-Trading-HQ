@@ -2799,6 +2799,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailyFees").textContent = "Fees: " + fmt(fees) + " · excludes found items";
     $("dailyRoi").textContent = cost > 0 ? pct(roiProfit / cost * 100) : "—";
   }
+  window.refreshDashboardDailyMetrics = renderDashboardDaily;
   function renderDailyHistory() {
     renderDashboardDaily();
     const days = new Map();
@@ -3965,7 +3966,7 @@ document.addEventListener('click',function(event){
     },{rewardValue:0,cashRecovered:0});
   };
   function tctDayForSupply(date) {
-    return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Toronto",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
+    return date.toISOString().slice(0,10);
   }
 
   const OPEN_KEY="tornTradingHQ.activeOpening.v1"; const DISPLAY_KEY="tornTradingHQ.currentSupplySession.v1"; const PREVIEW_KEY="tornTradingHQ.openingPreview.v1"; let opening=null; let openingPreview=null; let displaySessionId=localStorage.getItem(DISPLAY_KEY)||"";
@@ -4103,6 +4104,7 @@ document.addEventListener('click',function(event){
         existing.packTypes=[...typeMap.values()];
       }else batches.push({id:bid,openingId:opening.id,startedAt:opening.startedAt||opening.date,date:new Date(first*1000).toISOString(),startedAt:opening.startedAt||opening.date,packs,totalCost:spend,cashRecovered:cashBack,netCost:net,items:priced,packTypes:packRows});
       if(!saveBatches())throw new Error("Batch totals could not be saved. Do not repeat this session.");
+      if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();
       const completedRewardRows=priced.slice().sort((a,b)=>b.quantity*b.marketPrice-a.quantity*a.marketPrice).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+x.quantity.toLocaleString()+"</td><td>"+cash(x.marketPrice)+"</td><td>"+cash(x.quantity*x.marketPrice)+"</td></tr>").join("");output.innerHTML="<h3>Session recorded</h3><p>"+packs+" packs · Spent "+cash(spend)+" · Cash recovered "+cash(cashBack)+" · Net cost "+cash(net)+"</p><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+completedRewardRows+"</tbody></table></div><p>"+packRows.map(x=>esc(x.item)+": "+x.packs+" opened ("+x.purchased+" purchased, "+x.found+" found)").join("<br>")+"</p>";status.textContent="Complete. Reward items added to inventory.";localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();
     }catch(e){status.textContent=e.message||"Could not process session.";}finally{button.disabled=false;}
   });
