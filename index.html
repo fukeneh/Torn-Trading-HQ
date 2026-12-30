@@ -4165,12 +4165,22 @@ document.addEventListener('click',function(event){
     try{
       let state=readAuto();
       const now=Math.floor(Date.now()/1000);
-      if(!state){state={next:now};saveAuto(state);}
+      const historyStart=Date.parse("2026-12-30T00:00:00Z")/1000;
+      if(!state){state={next:historyStart,historyStart};saveAuto(state);}
+      else if(state.historyStart!==historyStart){
+        // Replay from the requested boundary, retaining all saved batches.
+        state={...state,next:historyStart,historyStart};delete state.pending;saveAuto(state);
+      }
+      // Skip already recorded automatic windows, and never overlap the next one.
+      const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\\d+)-(\\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
+      for(const w of savedWindows){if(state.next>=w.from&&state.next<=w.to){state.next=w.to+1;delete state.pending;saveAuto(state);}}
+
       // Allow Torn logs to settle before reading a closed time window.
       const end=now-60;
       if(end<state.next)return;
       if(!state.pending){
-        state.pending={from:state.next,to:Math.min(end,state.next+299)};
+        const nextSaved=savedWindows.find(w=>w.from>state.next);
+        state.pending={from:state.next,to:Math.min(end,state.next+299,nextSaved?nextSaved.from-1:Infinity)};
         saveAuto(state);
       }
       const w=state.pending, id="auto-supply-"+w.from+"-"+w.to;
