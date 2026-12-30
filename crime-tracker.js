@@ -102,12 +102,15 @@
     crimeSyncBusy=true;
     const button=$("crimeSyncNow"),status=$("crimeAutoStatus");
     if(button)button.disabled=true;
-    if(status)status.textContent="Checking Torn crime logs…";
+    if(status)status.textContent="Checking central Log Bank…";
+    let requestTimer;
     try{
       const windowEnd=Math.floor(Date.now()/1000);
       const windowStart=windowEnd-CRIME_WINDOW_SECONDS;
       const params=new URLSearchParams({log:CRIME_LOG_TYPES.join(","),limit:"5000",from:String(windowStart),to:String(windowEnd)});
-      const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store"});
+      const controller=new AbortController();
+      requestTimer=setTimeout(()=>controller.abort(),15000);
+      const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
       const payload=await response.json();
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
@@ -125,8 +128,9 @@
       }
       if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Last 24 hours · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+imported.length+" new individual crime(s) imported"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
-      if(status)status.textContent="Automatic import unavailable: "+error.message+" · Manual records remain safe.";
-    }finally{crimeSyncBusy=false;if(button)button.disabled=false;}
+      const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
+      if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
+    }finally{clearTimeout(requestTimer);crimeSyncBusy=false;if(button)button.disabled=false;}
   }
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
