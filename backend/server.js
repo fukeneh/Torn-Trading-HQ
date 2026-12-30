@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, saveCataloguePrices } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -196,7 +196,7 @@ app.post('/api/prices/catalogue', async (req,res,next) => {
     for(const item of items){
       const id=Number(item?.itemId);
       if(!Number.isSafeInteger(id)||id<1||id>99999999) continue;
-      for(const [source,value,ttlMs] of [['city',item.cityPrice',24*60*60_000],['base',item.basePrice,7*24*60*60_000]]){
+      for(const [source,value,ttlMs] of [['city',item.cityPrice,24*60*60_000],['base',item.basePrice,7*24*60*60_000]]){
         const price=Number(value);
         if(Number.isFinite(price)&&price>0) records.push({itemId:id,source,price,ttlMs});
       }
