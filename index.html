@@ -4380,6 +4380,12 @@ document.addEventListener('click',function(event){
         g.packs=g.logs.length;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
         packRows.push({itemId:g.itemId,item:g.item,packs:g.packs,purchased,found,unverified,spend,cash:g.cash,net:g.net,openingLogIds:g.logs.map(x=>x.id),costMethod:"observed-weighted-average"});
       }
+      if(packRows.some(p=>p.unverified>0)){
+        openingPreview={...openingPreview,packTypes:packRows.map(p=>({...p})),opened:packRows.reduce((n,p)=>n+p.packs,0)};
+        try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(_){}
+        renderBatches();
+        throw new Error("Wallet cost basis is incomplete for "+packRows.filter(p=>p.unverified).map(p=>p.item+" ("+p.unverified+" unverified)").join(", ")+". Existing records preserved; no zero-cost rewards were posted.");
+      }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Opening costs were identified but the browser could not save the recovery preview: "+e.message);}
@@ -4560,7 +4566,7 @@ document.addEventListener('click',function(event){
     $("supplyAverageUnitCost").textContent=cash(averageUnitCost);
     const waitingForPrices=previewActive&&currentItems.some(x=>!(Number(x.marketPrice??x.marketValue)>0));
     $("supplyItemsValue").textContent=waitingForPrices?"Pricing…":cash(itemValue);
-    $("supplyPotentialRoi").textContent=waitingForPrices?"Calculating…":potentialRoi===null?"0.0%":potentialRoi.toFixed(1)+"%";
+    $("supplyPotentialRoi").textContent=waitingForPrices?"Calculating…":potentialRoi===null?"N/A":potentialRoi.toFixed(1)+"%";
     const rewardBody=$("supplyCurrentRewardRows");
     if(rewardBody){
       rewardBody.innerHTML=currentItems.slice().sort((a,b)=>(Number(b.quantity)||0)*(Number(b.marketPrice??b.marketValue)||0)-(Number(a.quantity)||0)*(Number(a.marketPrice??a.marketValue)||0)).map(x=>{
@@ -4585,7 +4591,7 @@ document.addEventListener('click',function(event){
     $("supplyAllCashRecovered").textContent=cash(allCash);
     $("supplyAllAverageUnitCost").textContent=cash(allPacks?allSpend/allPacks:0);
     $("supplyAllItemsValue").textContent=cash(allItemValue);
-    $("supplyAllPotentialRoi").textContent=allRoi===null?"0.0%":allRoi.toFixed(1)+"%";
+    $("supplyAllPotentialRoi").textContent=allRoi===null?"N/A":allRoi.toFixed(1)+"%";
     // Group automatic sessions by UTC opening day for display only. Keep all source batches intact.
     const historyGroups=new Map();
     for(const b of batches){
