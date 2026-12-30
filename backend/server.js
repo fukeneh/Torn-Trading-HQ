@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -394,6 +394,26 @@ app.post('/api/inventory-snapshot', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/log-bank', async (req, res, next) => {
+  try {
+    const from = req.query.from === undefined ? null : Number(req.query.from);
+    const to = req.query.to === undefined ? null : Number(req.query.to);
+    const limit = req.query.limit === undefined ? 1000 : Number(req.query.limit);
+    if (from !== null && (!Number.isSafeInteger(from) || from < 0)) return res.status(400).json({error:'Invalid bank start timestamp.'});
+    if (to !== null && (!Number.isSafeInteger(to) || to < 0)) return res.status(400).json({error:'Invalid bank end timestamp.'});
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) return res.status(400).json({error:'Bank limit must be between 1 and 5000.'});
+    const types = req.query.log === undefined ? [] : String(req.query.log).split(',').map(Number);
+    if (types.length > 20 || types.some(x => !Number.isSafeInteger(x) || x < 1)) return res.status(400).json({error:'Invalid bank log type selection.'});
+    const [logs, stats, sync] = await Promise.all([
+      readLogs({from,to,types,limit}),
+      getLogBankStats(),
+      readState('central-log-bank-v1')
+    ]);
+    res.set('Cache-Control','no-store');
+    res.json({logs,stats,sync:sync || null,source:'postgresql'});
+  } catch(error) { next(error); }
+});
+
 app.get('/api/logs', async (req, res, next) => {
   try {
     const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
@@ -613,4 +633,75 @@ app.use((error, req, res, _next) => {
   });
 });
 
+
+const CENTRAL_LOG_TYPES = [2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001,1112,1225,4201];
+let centralLogSyncBusy = false;
+async function syncCentralLogBank() {
+  if (centralLogSyncBusy || !TORN_API_KEY) return;
+  centralLogSyncBusy = true;
+  try {
+    if (!await initStorage()) return;
+    const now = Math.floor(Date.now()/1000);
+    const boundary = Math.floor(Date.parse('2026-12-29T00:00:00Z')/1000);
+    let state = await readState('central-log-bank-v1') || {
+      backfillTo: now,
+      backfillComplete: false,
+      liveFrom: now - 180,
+      lastSuccess: null,
+      lastError: null,
+      capped: false
+    };
+    // Historical backfill advances backwards in bounded pages; live polling runs separately
+    // so new activity is captured while older history is being imported.
+    if (!state.backfillComplete && state.backfillTo >= boundary) {
+      const q = new URLSearchParams({limit:'100',from:String(boundary),to:String(state.backfillTo),log:CENTRAL_LOG_TYPES.join(',')});
+      const payload = await tornGet('user/log?' + q.toString());
+      const entries = Array.isArray(payload.log) ? payload.log : [];
+      await saveLogs(entries);
+      const timestamps = entries.map(x=>Number(x?.timestamp)).filter(Number.isFinite);
+      if (entries.length >= 100) {
+        const oldest = Math.min(...timestamps);
+        if (!Number.isFinite(oldest) || oldest >= state.backfillTo) {
+          state.lastError = 'Backfill pagination did not advance; manual review required.';
+        } else {
+          state.backfillTo = oldest - 1;
+          state.capped = true;
+        }
+      } else {
+        state.backfillComplete = true;
+        state.backfillCompletedAt = new Date().toISOString();
+        state.capped = false;
+      }
+      state.backfillFetched = Number(state.backfillFetched || 0) + entries.length;
+    } else {
+      state.backfillComplete = true;
+    }
+    // Keep a short overlap to tolerate delayed log visibility and make ingestion idempotent.
+    const liveFrom = Math.max(boundary, now - 180);
+    const liveQuery = new URLSearchParams({limit:'100',from:String(liveFrom),to:String(now),log:CENTRAL_LOG_TYPES.join(',')});
+    const livePayload = await tornGet('user/log?' + liveQuery.toString());
+    const liveEntries = Array.isArray(livePayload.log) ? livePayload.log : [];
+    await saveLogs(liveEntries);
+    state.liveFrom = liveFrom;
+    state.lastSuccess = new Date().toISOString();
+    state.liveFetched = liveEntries.length;
+    state.liveCapped = liveEntries.length >= 100;
+    state.lastError = null;
+    await saveState('central-log-bank-v1',state);
+    if (state.liveCapped) console.warn('[central-log-bank] Live window reached Torn 100-log response limit; check ingestion coverage.');
+  } catch(error) {
+    try {
+      const state = await readState('central-log-bank-v1') || {};
+      state.lastError = String(error.message || error).slice(0,240);
+      state.lastAttempt = new Date().toISOString();
+      await saveState('central-log-bank-v1',state);
+    } catch {}
+    console.warn('[central-log-bank] Sync failed: '+String(error.message || error).slice(0,180));
+  } finally {
+    centralLogSyncBusy = false;
+  }
+}
+
 app.listen(PORT, '0.0.0.0', () => console.log(`Torn Trading HQ API listening on ${PORT}`));
+setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
+setInterval(() => { void syncCentralLogBank(); }, 10_000).unref();
