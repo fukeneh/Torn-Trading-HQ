@@ -99,10 +99,14 @@ export async function saveCataloguePrices(records) {
       WHERE hq_item_prices.price IS DISTINCT FROM EXCLUDED.price
       RETURNING item_id,source,price,observed_at
     )
-    INSERT INTO hq_price_snapshots(item_id,source,observed_at,price)
-    SELECT item_id,source,observed_at,price FROM changed
-    WHERE source='city' AND price IS NOT NULL
-    ON CONFLICT DO NOTHING
+    , snapshots AS (
+      INSERT INTO hq_price_snapshots(item_id,source,observed_at,price)
+      SELECT item_id,source,observed_at,price FROM changed
+      WHERE source='city' AND price IS NOT NULL
+      ON CONFLICT DO NOTHING
+      RETURNING 1
+    )
+    SELECT count(*)::int AS updated FROM changed
   `, [JSON.stringify(safe)]);
-  return result.rowCount || 0;
+  return Number(result.rows[0]?.updated || 0);
 }
