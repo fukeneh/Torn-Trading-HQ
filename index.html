@@ -3248,7 +3248,7 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
   $("invExport").addEventListener("click", exportCsv);
   $("resetPerformance").disabled = true;
   $("resetPerformance").addEventListener("click", resetPerformancePeriod);
-  setTimeout(() => { void loadPerformancePeriod(); }, 18000);
+  setTimeout(() => { if (!document.hidden) void loadPerformancePeriod(); }, 30000);
   try { loadLedger(); } catch (error) { const el=$("activityDiagnostics"); if(el) el.textContent="Ledger startup error: "+error.message; console.error(error); }
   // Never delete existing transactions during startup.
   try { syncTypeFields(); render(); setTimeout(() => { try { refreshTornInventory(); } catch (error) { console.error("Inventory startup refresh failed", error); } }, 1200); } catch (error) { console.error("Dashboard startup render failed", error); const el=$("activityDiagnostics"); if(el) el.textContent="Startup render error: "+error.message; }
@@ -3887,16 +3887,21 @@ async function collectTrackedPrices() {
 setInterval(() => { if (typeof renderDashboardDaily === "function") renderDashboardDaily(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && trackedPriceItems.length) collectTrackedPrices(); });
 document.addEventListener("DOMContentLoaded", () => {
+  // Keep price-history restoration away from the initial dashboard workload.
+  // syncScannerTracking() already restores saved history; do not start it twice.
   setTimeout(() => {
-  syncScannerTracking();
-  if (trackedPriceItems.length) {
-    selectedPriceItemId = Number(trackedPriceItems[0].id);
-    renderPriceTracker();
-    void restorePriceHistory();
-    collectTrackedPrices();
-    priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
-  } else renderPriceTracker();
-  }, 22000);
+    if (document.hidden) return;
+    syncScannerTracking();
+    if (trackedPriceItems.length) {
+      selectedPriceItemId = Number(trackedPriceItems[0].id);
+      renderPriceTracker();
+      setTimeout(() => {
+        if (document.hidden || !trackedPriceItems.length) return;
+        void collectTrackedPrices();
+        if (!priceSampleTimer) priceSampleTimer = setInterval(collectTrackedPrices, PRICE_SAMPLE_INTERVAL);
+      }, 10000);
+    } else renderPriceTracker();
+  }, 42000);
 });
 </script>
 
