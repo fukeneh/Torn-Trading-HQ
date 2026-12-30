@@ -2677,7 +2677,8 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       if (!Number.isFinite(date.getTime()) || !sameDay(date)) continue;
       const qty = Number(tx.quantity), price = Number(tx.price);
       if (!Number.isFinite(qty) || !Number.isFinite(price)) continue;
-      if (tx.type === "purchase") { spend += qty * price; bought += qty; }
+      // Supply-pack reward ledger entries are inventory cost allocations, not cash purchases.
+      if (tx.type === "purchase" && tx.source !== "Supply pack opening") { spend += qty * price; bought += qty; }
       if (tx.type === "sale") {
         const gross = qty * price, fee = Number(tx.fees || 0);
         const accounting = saleAccounting(tx);
@@ -2694,7 +2695,13 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
     $("dailySales").textContent = fmt(sales);
     $("dailySoldUnits").textContent = sold.toLocaleString() + " units sold";
     $("dailyProfit").textContent = fmt(profit);
-    const cashMovement = sales - fees - spend;
+    // Opening a supply pack converts cash spent on packs into reward inventory.
+    // Add the rewards' current recorded market value and cash found back to the day's
+    // cash movement; synthetic reward purchase entries are excluded from cash spend above.
+    const packRecovery = typeof window.getSupplyPackDailyCashRecovery === "function"
+      ? window.getSupplyPackDailyCashRecovery(tctDay(now))
+      : { rewardValue:0, cashRecovered:0 };
+    const cashMovement = sales - fees - spend + packRecovery.rewardValue + packRecovery.cashRecovered;
     $("dashboardCashDailyProfit").textContent = (cashMovement < 0 ? "-" : cashMovement > 0 ? "+" : "") + fmt(Math.abs(cashMovement));
     $("dashboardCashDailyProfit").className = cashMovement >= 0 ? "green" : "red";
     $("dailyCostSold").textContent = fmt(cost);
@@ -3817,6 +3824,23 @@ document.addEventListener('click',function(event){
   let playerTrades = [];
   try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); return true; } catch (_) { return false; } }
+  // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
+  // The source batch date is used so a later refresh cannot shift old openings into today.
+  window.getSupplyPackDailyCashRecovery = function(dayKey) {
+    let saved = batches;
+    try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
+    return saved.reduce((tot,b) => {
+      const date=new Date(b.date || b.startedAt || 0);
+      if(!Number.isFinite(date.getTime()) || tctDayForSupply(date)!==dayKey) return tot;
+      const rewards=(b.items||[]).reduce((n,x)=>n+Math.max(0,Number(x.quantity)||0)*Math.max(0,Number(x.marketPrice)||Number(x.marketValue)||0),0);
+      tot.rewardValue+=rewards;
+      tot.cashRecovered+=Math.max(0,Number(b.cashRecovered)||0);
+      return tot;
+    },{rewardValue:0,cashRecovered:0});
+  };
+  function tctDayForSupply(date) {
+    return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Toronto",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
+  }
 
   const OPEN_KEY="tornTradingHQ.activeOpening.v1"; const DISPLAY_KEY="tornTradingHQ.currentSupplySession.v1"; const PREVIEW_KEY="tornTradingHQ.openingPreview.v1"; let opening=null; let openingPreview=null; let displaySessionId=localStorage.getItem(DISPLAY_KEY)||"";
   try{opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null");}catch(_){} try{openingPreview=JSON.parse(localStorage.getItem(PREVIEW_KEY)||"null");}catch(_){} if(openingPreview&&openingPreview.openingId!==opening?.id)openingPreview=null;
