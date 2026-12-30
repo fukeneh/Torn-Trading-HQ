@@ -1320,6 +1320,8 @@ function analyseMarketGap(item, marketPayload, minJump) {
     }
     if (!units || !(sellNet > total/units)) continue;
     const profit=units*sellNet-total;
+    // Require at least 25% return after the market selling fee.
+    if(total<=0 || profit/total<0.25) continue;
     candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:low.price,highPrice:high.price,units,total,average:total/units,maxBuy,profit,roi:total>0?profit/total*100:0,marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
   }
   return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
