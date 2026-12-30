@@ -23,7 +23,7 @@ export function initStorage() {
   return ready;
 }
 export async function saveSnapshot(itemId, source, price, time = new Date()) {
-  if (!Number.isSafeInteger(Number(itemId)) || Number(itemId) <= 0 || !['market','bazaar'].includes(source) || !Number.isFinite(price) || price <= 0) return;
+  if (!Number.isSafeInteger(Number(itemId)) || Number(itemId) <= 0 || !['market','bazaar','city'].includes(source) || !Number.isFinite(price) || price <= 0) return;
   if (!await initStorage()) return;
   await pool.query('INSERT INTO hq_price_snapshots(item_id,source,observed_at,price) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [itemId, source, time, price]);
 }
@@ -40,4 +40,35 @@ export async function readState(key) {
   if (!await initStorage()) return null;
   const r = await pool.query('SELECT value FROM hq_state WHERE state_key=$1', [key]);
   return r.rows[0]?.value ?? null;
+}
+
+export async function saveCurrentPrice(itemId, source, price, payload = {}, ttlMs = null, observedAt = new Date()) {
+  const id = Number(itemId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !['market','bazaar','city','base'].includes(source)) return;
+  const numericPrice = Number(price);
+  const validPrice = Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : null;
+  if (!await initStorage()) return;
+  const expiresAt = Number.isFinite(ttlMs) && ttlMs > 0 ? new Date(Date.now() + ttlMs) : null;
+  const result = await pool.query(`
+    INSERT INTO hq_item_prices(item_id,source,price,observed_at,expires_at,payload)
+    VALUES($1,$2,$3,$4,$5,$6::jsonb)
+    ON CONFLICT(item_id,source) DO UPDATE SET
+      price=EXCLUDED.price, observed_at=EXCLUDED.observed_at,
+      expires_at=EXCLUDED.expires_at, payload=EXCLUDED.payload
+    RETURNING item_id,source,price,observed_at,expires_at,payload
+  `, [id, source, validPrice, observedAt, expiresAt, JSON.stringify(payload && typeof payload === 'object' ? payload : {})]);
+  if (validPrice && ['market','bazaar','city'].includes(source)) {
+    await saveSnapshot(id, source, validPrice, observedAt);
+  }
+  return result.rows[0] ?? null;
+}
+export async function readCurrentPrices(itemId) {
+  const id = Number(itemId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !await initStorage()) return [];
+  const result = await pool.query('SELECT item_id,source,price,observed_at,expires_at,payload FROM hq_item_prices WHERE item_id=$1 ORDER BY source', [id]);
+  return result.rows;
+}
+export async function readCurrentPrice(itemId, source) {
+  const rows = await readCurrentPrices(itemId);
+  return rows.find(row => row.source === source) ?? null;
 }
