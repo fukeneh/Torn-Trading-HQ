@@ -2623,6 +2623,19 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       if (status) status.textContent = "Removed " + removed + " manual transaction(s). Preserved " + imported.length + " Torn-imported records and separated unknown-cost opening stock.";
     }
   }
+  // Read-only bridge for the separate Supply Packs script.
+  window.getSupplyInventorySnapshot = function () {
+    if (!liveInventoryQuantities) return null;
+    const costs = {};
+    for (const entry of Object.values(ledger.inventory || {})) {
+      const id = Number(entry.itemId);
+      if (id > 0) costs[String(id)] = {
+        costedQuantity: Number(entry.costedQuantity) || 0,
+        averageCost: Number(entry.averageCost) || 0
+      };
+    }
+    return { quantities: { ...liveInventoryQuantities }, costs, refreshedAt: tornInventoryLoadedAt || 0 };
+  };
   function saveLedger() {
     try {
       const serialized = JSON.stringify(ledger);
@@ -4676,18 +4689,19 @@ document.addEventListener('click',function(event){
         const row=types.get(String(id))||{itemId:id,item:pack.item||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
         row.found+=Number(pack.found)||0;types.set(String(id),row);
       }
-      const snapshot=liveInventoryQuantities;
+      const inventoryView=window.getSupplyInventorySnapshot?.() || null;
+      const snapshot=inventoryView?.quantities || null;
       const liveStock=id=>{
         if(!snapshot||typeof snapshot!=="object")return null;
         const v=snapshot[String(id)];
         // A complete snapshot omits zero-quantity items. Do not infer zero
         // until this page has successfully refreshed every inventory category.
-        if(v==null)return tornInventoryLoadedAt?0:null;
+        if(v==null)return inventoryView?.refreshedAt?0:null;
         return Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
       };
       body.innerHTML=[...types.values()].sort((a,b)=>a.item.localeCompare(b.item)).map(x=>{
         const qty=liveStock(x.itemId);
-        const entry=Object.values(ledger.inventory||{}).find(e=>Number(e.itemId)===x.itemId);
+        const entry=inventoryView?.costs?.[String(x.itemId)];
         const known=entry?Math.max(0,Number(entry.costedQuantity)||0):0;
         const avg=entry?Number(entry.averageCost):NaN;
         const complete=qty!==null&&qty>0&&known>=qty&&Number.isFinite(avg)&&avg>=0;
