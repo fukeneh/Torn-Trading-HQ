@@ -1931,7 +1931,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const purchases = [];
-      let skipped = 0;
+      let skipped = 0, alreadyKnown = 0;
       for (const entry of entries) {
         const typeId = Number(entry?.log ?? entry?.details?.id);
         if (![1112, 1225, 4201].includes(typeId) || !entry?.data || !entry?.id) { skipped++; continue; }
@@ -1942,7 +1942,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i], itemId = Number(line?.id), qty = Number(line?.qty ?? 1);
           const sourceLogId = String(entry.id) + ":" + i;
-          if (known.has(sourceLogId)) continue;
+          if (known.has(sourceLogId)) { alreadyKnown++; continue; }
           const price = Number.isFinite(each) && each > 0 ? each :
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
@@ -1968,7 +1968,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       }
       if (purchases.length) { rebuildLedgerFromTransactions(); if (!saveLedger()) throw new Error("Imported entries could not be saved on this device."); }
       render();
-      activityDiagnostics.purchases += ", " + purchases.length + " imported, " + skipped + " skipped"; showActivityDiagnostics();
+      activityDiagnostics.purchases += ", " + purchases.length + " imported, " + skipped + " skipped, " + alreadyKnown + " already saved"; showActivityDiagnostics();
       status.textContent = purchases.length
         ? "Imported " + purchases.length + " purchase line(s) from Torn logs. Re-importing will not duplicate them."
         : "Torn market, bazaar and abroad purchase logs checked. No new purchases to import." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
@@ -1988,7 +1988,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
       const itemNames = new Map(inventoryCatalogue.map(item => [String(item.id), item.name]));
       const sales = [];
-      let skipped = 0;
+      let skipped = 0, alreadyKnown = 0;
       for (const entry of entries) {
         const typeId = Number(entry?.details?.id ?? entry?.log);
         const title = String(entry?.details?.title ?? entry?.title ?? "").toLowerCase();
@@ -2003,7 +2003,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i], itemId = Number(line?.id ?? line?.item_id), qty = Number(line?.qty ?? line?.quantity ?? 1);
           const sourceLogId = String(entry.id) + ":" + i;
-          if (known.has(sourceLogId)) continue;
+          if (known.has(sourceLogId)) { alreadyKnown++; continue; }
           const price = Number.isFinite(each) && each > 0 ? each :
             (lines.length === 1 && Number.isFinite(total) && total > 0 && qty > 0 ? total / qty : 0);
           const name = itemNames.get(String(itemId));
@@ -2044,7 +2044,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         if (!syncResponse.ok) throw new Error("Sales were saved locally, but actual sale prices could not be synced to the database.");
       }
       render();
-      activityDiagnostics.sales += ", " + imported.length + " imported, " + skipped + " skipped"; showActivityDiagnostics();
+      activityDiagnostics.sales += ", " + imported.length + " imported, " + skipped + " skipped, " + alreadyKnown + " already saved"; showActivityDiagnostics();
       status.textContent = imported.length
         ? "Imported " + imported.length + " sale line(s) from Torn logs. " + "" + "Re-importing will not duplicate imported sales."
         : "Torn sale logs checked. No new sales found." + (skipped ? " " + skipped + " incomplete or unsupported lines skipped." : "");
