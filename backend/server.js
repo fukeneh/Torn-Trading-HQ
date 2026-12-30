@@ -634,8 +634,23 @@ app.use((error, req, res, _next) => {
 });
 
 
-const CENTRAL_LOG_TYPES = [2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001,1112,1225,4201];
+// Import every individual Torn activity record. Torn's UI may visually group
+// similar events, but the API returns each event with its own unique ID.
 let centralLogSyncBusy = false;
+function nextLogQuery(link) {
+  if (!link || typeof link !== 'string') return null;
+  try {
+    const url = new URL(link, 'https://api.torn.com');
+    if (url.hostname !== 'api.torn.com' || url.pathname !== '/v2/user/log') return null;
+    url.searchParams.delete('key');
+    return url.searchParams.toString() || null;
+  } catch { return null; }
+}
+function logEntriesFrom(payload) {
+  if (Array.isArray(payload?.log)) return payload.log;
+  if (payload?.log && typeof payload.log === 'object') return Object.values(payload.log);
+  return [];
+}
 async function syncCentralLogBank() {
   if (centralLogSyncBusy || !TORN_API_KEY) return;
   centralLogSyncBusy = true;
@@ -643,52 +658,80 @@ async function syncCentralLogBank() {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
     const boundary = Math.floor(Date.parse('2026-12-29T00:00:00Z')/1000);
-    let state = await readState('central-log-bank-v1') || {
-      backfillTo: now,
-      backfillComplete: false,
-      liveFrom: now - 180,
-      lastSuccess: null,
-      lastError: null,
-      capped: false
-    };
-    // Historical backfill advances backwards in bounded pages; live polling runs separately
-    // so new activity is captured while older history is being imported.
+    let state = await readState('central-log-bank-v1') || {};
+    // Version 2 replays the existing history window without deleting anything.
+    // Existing IDs are retained; the database's primary key makes the replay safe.
+    if (state.schemaVersion !== 2) {
+      state = {
+        ...state,
+        schemaVersion: 2,
+        backfillTo: now,
+        backfillComplete: false,
+        backfillNextQuery: null,
+        backfillFetched: 0,
+        backfillStartedAt: new Date().toISOString(),
+        liveNextQuery: null,
+        lastError: null
+      };
+    }
+    if (!Number.isSafeInteger(Number(state.backfillTo))) state.backfillTo = now;
+
+    // Drain one historical page at a time. Torn's next link (when supplied)
+    // carries its exact cursor, avoiding timestamp-boundary gaps.
     if (!state.backfillComplete && state.backfillTo >= boundary) {
-      const q = new URLSearchParams({limit:'100',from:String(boundary),to:String(state.backfillTo),log:CENTRAL_LOG_TYPES.join(',')});
-      const payload = await tornGet('user/log?' + q.toString());
-      const entries = Array.isArray(payload.log) ? payload.log : [];
-      await saveLogs(entries);
-      const timestamps = entries.map(x=>Number(x?.timestamp)).filter(Number.isFinite);
-      if (entries.length >= 100) {
-        const oldest = Math.min(...timestamps);
-        if (!Number.isFinite(oldest) || oldest >= state.backfillTo) {
-          state.lastError = 'Backfill pagination did not advance; manual review required.';
-        } else {
-          state.backfillTo = oldest - 1;
-          state.capped = true;
-        }
+      const query = state.backfillNextQuery
+        ? new URLSearchParams(state.backfillNextQuery)
+        : new URLSearchParams({limit:'100',from:String(boundary),to:String(state.backfillTo)});
+      const payload = await tornGet('user/log?' + query.toString());
+      const entries = logEntriesFrom(payload);
+      const inserted = await saveLogs(entries);
+      const nextQuery = nextLogQuery(payload?._metadata?.links?.next);
+      if (nextQuery) {
+        state.backfillNextQuery = nextQuery;
+        state.backfillCapped = true;
       } else {
-        state.backfillComplete = true;
-        state.backfillCompletedAt = new Date().toISOString();
-        state.capped = false;
+        state.backfillNextQuery = null;
+        const timestamps = entries.map(x=>Number(x?.timestamp)).filter(Number.isFinite);
+        if (entries.length >= 100) {
+          const oldest = Math.min(...timestamps);
+          if (!Number.isFinite(oldest) || oldest >= state.backfillTo) {
+            state.lastError = 'Backfill pagination did not advance; manual review required.';
+          } else {
+            state.backfillTo = oldest - 1;
+            state.backfillCapped = true;
+          }
+        } else {
+          state.backfillComplete = true;
+          state.backfillCompletedAt = new Date().toISOString();
+          state.backfillCapped = false;
+        }
       }
       state.backfillFetched = Number(state.backfillFetched || 0) + entries.length;
-    } else {
+      state.backfillInserted = Number(state.backfillInserted || 0) + inserted;
+      state.backfillLastPageCount = entries.length;
+    } else if (!state.backfillComplete) {
       state.backfillComplete = true;
+      state.backfillCompletedAt = new Date().toISOString();
     }
-    // Keep a short overlap to tolerate delayed log visibility and make ingestion idempotent.
+
+    // Live ingestion also uses Torn's exact next cursor if the 100-record page
+    // is full, so a busy activity window is drained rather than silently capped.
     const liveFrom = Math.max(boundary, now - 180);
-    const liveQuery = new URLSearchParams({limit:'100',from:String(liveFrom),to:String(now),log:CENTRAL_LOG_TYPES.join(',')});
+    const liveQuery = state.liveNextQuery
+      ? new URLSearchParams(state.liveNextQuery)
+      : new URLSearchParams({limit:'100',from:String(liveFrom),to:String(now)});
     const livePayload = await tornGet('user/log?' + liveQuery.toString());
-    const liveEntries = Array.isArray(livePayload.log) ? livePayload.log : [];
-    await saveLogs(liveEntries);
+    const liveEntries = logEntriesFrom(livePayload);
+    const liveInserted = await saveLogs(liveEntries);
+    state.liveNextQuery = nextLogQuery(livePayload?._metadata?.links?.next);
     state.liveFrom = liveFrom;
     state.lastSuccess = new Date().toISOString();
     state.liveFetched = liveEntries.length;
-    state.liveCapped = liveEntries.length >= 100;
+    state.liveInserted = liveInserted;
+    state.liveCapped = Boolean(state.liveNextQuery);
     state.lastError = null;
     await saveState('central-log-bank-v1',state);
-    if (state.liveCapped) console.warn('[central-log-bank] Live window reached Torn 100-log response limit; check ingestion coverage.');
+    if (state.liveCapped) console.warn('[central-log-bank] Live window has another page; it will be drained on the next poll.');
   } catch(error) {
     try {
       const state = await readState('central-log-bank-v1') || {};
