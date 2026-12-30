@@ -2698,17 +2698,17 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       entry.costedQuantity = Math.min(live.quantity, priorCosted);
       entry.unknownCostQuantity = Math.max(0, live.quantity - entry.costedQuantity);
       if (!entry.costedQuantity) entry.averageCost = 0;
-      // Preserve verified costs. Fill missing costs from Market, Bazaar, or zero.
-      // Freeze the estimate once assigned; later market movements are not purchases.
+      // Preserve recorded acquisition costs. Missing acquisition records are estimated
+      // from the live Torn Market first, then Torn's suggested catalogue value.
+      // Bazaar prices are never used for inventory cost basis. Never turn missing data into $0.
       entry.estimatedCostQuantity = Math.min(entry.costedQuantity, Math.max(0, Number(entry.estimatedCostQuantity) || 0));
       const prices = inventoryLivePrices.get(String(id));
-      // Cost fallback: Torn's suggested catalogue price, then player Item Market.
-      // Bazaar prices are never used for inventory cost basis.
       const suggested = Number(catalogueById.get(String(id))?.value?.market_price);
       const market = Number(prices?.marketPrice);
       const hasSuggested = Number.isFinite(suggested) && suggested > 0;
       const hasMarket = Number.isFinite(market) && market > 0;
-      const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasSuggested ? suggested : (hasMarket ? market : 0));
+      const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasMarket ? market : (hasSuggested ? suggested : null));
+      const estimateSource = hasMarket ? "Torn Market estimate" : (hasSuggested ? "Torn suggested price estimate" : "");
       // Recover only explicitly assumed-zero estimates when real reference prices arrive.
       // Never reprice verified purchases or genuine zero-cost acquisitions.
       if (isNonResellableInventoryItem(live.item)) {
@@ -2722,20 +2722,22 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       if (!isNonResellableInventoryItem(live.item) && entry.costEstimateSource === "assumed $0" && estimate > 0 && Number(entry.estimatedCostQuantity) > 0 && entry.costedQuantity > 0) {
         const recover = Math.min(entry.costedQuantity, Number(entry.estimatedCostQuantity));
         entry.averageCost = ((Number(entry.averageCost)||0)*entry.costedQuantity + recover*estimate)/entry.costedQuantity;
-        entry.costEstimateSource = hasSuggested ? "Torn suggested price" : "player Market";
+        entry.costEstimateSource = estimateSource;
         entry.marketCostEstimateAt = new Date().toISOString();
         saveLedger();
       }
-      if (!isNonResellableInventoryItem(live.item) && entry.unknownCostQuantity > 0) {
+      if (!isNonResellableInventoryItem(live.item) && entry.unknownCostQuantity > 0 && estimate !== null) {
         const missing = entry.unknownCostQuantity, known = entry.costedQuantity;
         entry.averageCost = (known * (Number(entry.averageCost) || 0) + missing * estimate) / (known + missing);
-        entry.costEstimateSource = hasSuggested ? "Torn suggested price" : (hasMarket ? "player Market" : "assumed $0");
+        entry.costEstimateSource = estimateSource;
         entry.costedQuantity = known + missing;
         entry.estimatedCostQuantity += missing;
         entry.unknownCostQuantity = 0;
         entry.marketCostEstimateAt = new Date().toISOString();
         saveLedger();
       }
+      // If neither reference price exists, keep the quantity explicitly unverified.
+      // It remains visible in inventory but contributes neither verified cost nor profit.
     }
   }
   function removeManualLedgerEntries() {
