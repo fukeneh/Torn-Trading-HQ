@@ -4013,7 +4013,22 @@ document.addEventListener('click',function(event){
   try{opening=JSON.parse(localStorage.getItem(OPEN_KEY)||"null");}catch(_){} try{openingPreview=JSON.parse(localStorage.getItem(PREVIEW_KEY)||"null");}catch(_){} if(openingPreview&&openingPreview.openingId!==opening?.id)openingPreview=null;
   // Restore the active session as the selected session after refresh/redeploy.
   if(opening&&opening.id&&displaySessionId!==opening.id){displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);}catch(_){}}
-  function showOpening(){ const manual=!!opening&&!String(opening.id).startsWith("auto-supply-"); for(const id of ["startOpening","retrieveOpening","closeSupplySession","cancelOpening","syncOpeningLogs"]) { const el=$(id); el.hidden=!manual; el.style.display=manual?"":"none"; } $("openingStatus").textContent=manual?"Previous manual session preserved. Use the controls to finish or recover it.":"Automatic tracking is enabled while the app is open. Open packs in Torn; results are checked every 30 seconds after logs settle."; }
+  // Preserve legacy manual sessions without letting them block automatic history import.
+  if(opening && !String(opening.id).startsWith("auto-supply-")){
+    try{
+      const archiveKey="tornTradingHQ.legacyManualOpeningBackup.v1."+opening.id;
+      localStorage.setItem(archiveKey,JSON.stringify({opening,preview:openingPreview,displaySessionId}));
+      if(localStorage.getItem(archiveKey)){
+        localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);
+        opening=null;openingPreview=null;displaySessionId="";
+        localStorage.removeItem(DISPLAY_KEY);
+      }
+    }catch(e){console.warn("Legacy session preserved; automatic import blocked:",e);}
+  }
+  function showOpening(){
+    for(const id of ["startOpening","retrieveOpening","closeSupplySession","cancelOpening","syncOpeningLogs"]){const el=$(id);el.hidden=true;el.style.display="none";}
+    $("openingStatus").textContent=opening&&!String(opening.id).startsWith("auto-supply-")?"Legacy session preserved; storage error prevents automatic tracking.":"Automatic tracking enabled. Importing history from 30 Dec 2026 00:00 UTC; keep the app open.";
+  }
   $("startOpening").addEventListener("click",()=>{if(opening)return;const startedAt=new Date().toISOString();opening={id:"opening-"+Date.now(),date:startedAt,startedAt};displaySessionId=opening.id;try{localStorage.setItem(DISPLAY_KEY,displaySessionId);localStorage.setItem(OPEN_KEY,JSON.stringify(opening));}catch(_){opening=null;$("openingStatus").textContent="Could not save session.";return;}showOpening();});
   $("cancelOpening").addEventListener("click",()=>{if(!confirm("Cancel this opening session?"))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();renderBatches();});
   $("closeSupplySession").addEventListener("click",()=>{if(!confirm("Close this supply pack session? Its results will remain in history, and the current-session metrics will reset to zero."))return;localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);localStorage.removeItem(DISPLAY_KEY);opening=null;openingPreview=null;displaySessionId="";retrievedSessionChoice=null;$("retrievedSessionPanel").hidden=true;$("openingLogResults").innerHTML="";$("openingLogStatus").textContent="Session closed. Start a new session when you are ready; previous results remain in history.";showOpening();renderBatches();});
