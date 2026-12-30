@@ -3262,7 +3262,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
         const stock=entry?Number(entry.quantity)||0:0;
         const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
         const factor=saleFees(1).net;
-        const target=avg!==null&&factor>0?Math.ceil(avg*(1+window.hqMetrics.minRoi/100)/factor):null;
+        const target=avg!==null&&Number(entry.costedQuantity)>0&&factor>0?Math.max(window.hqMetrics.minSellPrice,Math.ceil(avg*(1+window.hqMetrics.minRoi/100)/factor)):null;
         const profit=g.profit;
         const itemRoi=g.sold>0&&g.cost>0?g.profit/g.cost*100:null;
         const nameClass=itemRoi===null?"roi-unsold":itemRoi>=25?"green":itemRoi>=5?"yellow":"red";
@@ -3710,7 +3710,7 @@ document.addEventListener("DOMContentLoaded", startTop10Scanner);
       const catalogueItem = sessionCatalogue.find(entry => String(entry.name||"").toLowerCase() === item.name.toLowerCase());
       const itemId = Number(catalogueItem?.id);
       const remaining = Math.max(0, item.bought-item.sold);
-      if (!Number.isSafeInteger(itemId) || itemId <= 0) { const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0; const recommendedList = averagePurchase > 0 ? Math.max(window.hqMetrics.minSellPrice,Math.ceil((averagePurchase * (1+window.hqMetrics.minRoi/100)) / 0.95)) : 0; return '<div class="session-product"><div class="session-product-name">'+escapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining · '+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div><div class="small">Torn item image/link unavailable</div><div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+(averagePurchase > 0 ? fmt(averagePurchase) : "$0 · found/free")+'</b></div><div><span class="small">Recommended list</span><b>'+(recommendedList > 0 ? fmt(recommendedList) : "—")+'</b></div><div><span class="small">Current market</span><b>Unavailable</b></div></div></div>'; }
+      if (!Number.isSafeInteger(itemId) || itemId <= 0) { const averagePurchase = item.costedBought > 0 ? item.purchaseCost / item.costedBought : 0; const recommendedList = item.costedBought > 0 ? Math.max(window.hqMetrics.minSellPrice,Math.ceil((averagePurchase * (1+window.hqMetrics.minRoi/100)) / 0.95)) : 0; return '<div class="session-product"><div class="session-product-name">'+escapeHtml(item.name)+'</div><div class="small">'+remaining.toLocaleString()+' remaining · '+item.bought.toLocaleString()+' bought · '+item.sold.toLocaleString()+' sold</div><div class="small">Torn item image/link unavailable</div><div class="session-product-prices"><div><span class="small">Average purchase</span><b>'+(averagePurchase > 0 ? fmt(averagePurchase) : "$0 · found/free")+'</b></div><div><span class="small">Recommended list</span><b>'+(recommendedList > 0 ? fmt(recommendedList) : "—")+'</b></div><div><span class="small">Current market</span><b>Unavailable</b></div></div></div>'; }
       const marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(itemId);
       const imageUrl = "https://www.torn.com/images/items/" + encodeURIComponent(itemId) + "/large.png";
       const liveQuantities = typeof window.getTradingLiveInventoryQuantities === "function" ? window.getTradingLiveInventoryQuantities() : null;
