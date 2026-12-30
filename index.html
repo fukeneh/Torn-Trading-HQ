@@ -2651,8 +2651,14 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
       if (key !== canonicalKey) {
         const existing = ledger.inventory[canonicalKey];
         if (existing && existing !== entry) {
-          const a = Math.max(0, Number(existing.costedQuantity ?? existing.quantity) || 0);
-          const b = Math.max(0, Number(entry.costedQuantity ?? entry.quantity) || 0);
+          const existingQty = Math.max(0, Number(existing.quantity) || 0);
+          const entryQty = Math.max(0, Number(entry.quantity) || 0);
+          const a = existing.costedQuantity != null && Number.isFinite(Number(existing.costedQuantity))
+            ? Math.max(0, Number(existing.costedQuantity))
+            : (Number(existing.averageCost) > 0 || isNonResellableInventoryItem(existing.item) ? existingQty : 0);
+          const b = entry.costedQuantity != null && Number.isFinite(Number(entry.costedQuantity))
+            ? Math.max(0, Number(entry.costedQuantity))
+            : (Number(entry.averageCost) > 0 || isNonResellableInventoryItem(entry.item) ? entryQty : 0);
           const total = a + b;
           if (total > 0) existing.averageCost = ((a * (Number(existing.averageCost) || 0)) + (b * (Number(entry.averageCost) || 0))) / total;
           existing.costedQuantity = total;
@@ -2689,9 +2695,16 @@ document.addEventListener("DOMContentLoaded", () => { setTimeout(startTop10Scann
         ledger.inventory[key] = entry;
         ledgerById.set(id, entry);
       }
-      const priorCosted = Number.isFinite(Number(entry.costedQuantity))
+      // Legacy rows with no costedQuantity and a zero/missing averageCost have
+      // no reliable acquisition record. Treat them as unknown so the Market /
+      // Torn suggested-price fallback below can estimate their basis.
+      const priorQuantity = Math.max(0, Number(entry.quantity) || 0);
+      const hasStoredCostedQuantity = entry.costedQuantity != null && Number.isFinite(Number(entry.costedQuantity));
+      const hasExplicitZeroCost = isNonResellableInventoryItem(live.item) ||
+        String(entry.costEstimateSource || "").toLowerCase().includes("genuine $0");
+      const priorCosted = hasStoredCostedQuantity
         ? Math.max(0, Number(entry.costedQuantity))
-        : Math.max(0, Number(entry.quantity) || 0);
+        : (Number(entry.averageCost) > 0 || hasExplicitZeroCost ? priorQuantity : 0);
       entry.item = live.item;
       entry.itemId = id;
       entry.quantity = live.quantity;
