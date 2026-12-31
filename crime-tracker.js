@@ -54,7 +54,7 @@
   main.appendChild(section);
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
-  const CRIME_LOG_TYPES=[9010,9015,9020,9150,9155,9158];
+  const CRIME_LOG_TYPES=[9010,9015,9020,9150,9155,9158,217,218,219];
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
     for(const [key,value] of Object.entries(source)){
@@ -81,10 +81,14 @@
   function parseCrimeLogs(logs,catalogue){
     const grouped=new Map(), byOutcomeId=new Map(), byTimestamp=new Map(), pendingHospitalLogs=[];
     for(const log of logs){
-      const category=Number(log.log?.id??log.log??log.type?.id??log.type??log.details?.id)||0;
-      const title=String(log.title??log.details?.title??"");
-      const criticalTitle=/crime\s+critical\s+fail/i.test(title);
-      const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
+      const details=log.details&&typeof log.details==="object"?log.details:{};
+      const category=Number(log.log?.id??log.log??log.type?.id??log.type??details.id)||0;
+      const title=String(log.title??details.title??log.data?.title??"");
+      const categoryName=String(details.category??log.category??"");
+      const criticalTitle=/crime\s+critical\s+fail/i.test(title)||/crime\s+critical\s+fail/i.test(categoryName)||category===219;
+      const failureTitle=/crime\s+fail/i.test(title)||/crime\s+fail/i.test(categoryName)||category===218;
+      const successTitle=/crime\s+success/i.test(title)||/crime\s+success/i.test(categoryName)||category===217;
+      const data=log.data&&typeof log.data==="object"?log.data:(details.data&&typeof details.data==="object"?details.data:details);
       const timestamp=Number(log.timestamp)||0;
       const outcomeId=String(data.outcome??"").trim();
       // Hospitalisation is a separate Torn log entry. Defer matching until all
@@ -93,9 +97,9 @@
         pendingHospitalLogs.push({log,outcomeId,timestamp});
         continue;
       }
-      if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle)continue;
+      if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle&&!failureTitle&&!successTitle)continue;
       if(!timestamp)continue;
-      const outcome=criticalTitle||[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
+      const outcome=criticalTitle||[9155,9158].includes(category)?"critical":failureTitle||category===9150?"failure":"success";
       const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
       const nerve=nestedValue(data,["nerve"])||0;
       // Torn's data.outcome is the unique crime outcome ID shared by its
@@ -110,8 +114,8 @@
       const entry=grouped.get(key);
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
-      if(category===9155||/crime\\s+critical\\s+fail.*jail|jail/i.test(title)){entry.jailed=true;entry.criticalReason="Jail";}
-      if(category===9158||/crime\\s+critical\\s+fail.*injur|injur/i.test(title)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
+      if(category===9155||/crime\s+critical\s+fail.*jail|jail/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
+      if(category===9158||/crime\s+critical\s+fail.*injur|injur/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
