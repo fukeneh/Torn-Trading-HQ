@@ -382,7 +382,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small" id="playerTradesStatus" aria-live="polite">Ready to load completed trades from Torn.</p>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Player</th><th>Trade</th><th>Items received</th><th>Items given</th><th>Cash received</th><th>Cash given</th><th>Total received value</th><th>Total given value</th><th>Difference</th><th>Valuation</th></tr></thead><tbody id="playerTradeRows"></tbody></table></div>
     <div id="playerTradesEmpty" class="empty">Tap Refresh trades to load your completed player trades.</div>
-    <p class="small">Trade values use cash exchanged plus the lowest available market listing for each item. The difference is total received value minus total given value. This screen is read-only and never changes inventory, cost basis, or profit records.</p>
+    <p class="small">Trade values use cash exchanged plus the lowest available Market listing for each item. Importing a trade removes items given from inventory and assigns items received a cost basis equal to the value given, less cash received. Imports are explicit and duplicate-protected.</p>
   </div>
 </section>
 <section id="supply-packs" class="tab">
@@ -5907,7 +5907,7 @@ document.addEventListener('click',function(event){
   async function refreshPlayerTrades(){
     const status=$("playerTradesStatus"),button=$("refreshPlayerTrades");
     button.disabled=true;status.textContent="Loading completed trades from the past 30 days…";
-    try{const response=await fetch(API+"/api/trades?limit=100",{cache:"no-store"}),payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade list request failed.");playerTrades=tradeList(payload).filter(t=>tradeId(t)!=null);renderPlayerTrades();status.textContent="Loaded "+playerTrades.length+" completed trade(s) from the past 30 days. View a trade to calculate its market value. This screen never imports or changes inventory."; }
+    try{const response=await fetch(API+"/api/trades?limit=100",{cache:"no-store"}),payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade list request failed.");playerTrades=tradeList(payload).filter(t=>tradeId(t)!=null);renderPlayerTrades();status.textContent="Loaded "+playerTrades.length+" completed trade(s) from the past 30 days. View a trade to calculate values; inventory changes only after you explicitly import it."; }
     catch(error){status.textContent="Could not load player trades: "+error.message;}
     finally{button.disabled=false;}
   }
