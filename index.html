@@ -2897,8 +2897,15 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   }
   function activeMarketPrice(item) {
     if (isNonResellableInventoryItem(item)) return 0;
+    const match = resolveLedgerCatalogueItem(item);
+    const live = match ? inventoryLivePrices.get(String(match.id)) : null;
+    const market = Number(live?.marketPrice);
+    if (Number.isFinite(market) && market > 0) return market;
     const found = typeof activeDeals === "function" ? activeDeals().find(d => d.item.toLowerCase() === item.toLowerCase()) : null;
-    return found ? safeNum(found.ref) : 0;
+    const reference = found ? safeNum(found.ref) : 0;
+    if (reference > 0) return reference;
+    const suggested = Number(match?.value?.market_price);
+    return Number.isFinite(suggested) && suggested > 0 ? suggested : 0;
   }
   function syncTypeFields() {
     const isSale = $("invType").value === "sale";
@@ -3576,21 +3583,21 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       groupedEntries.get(category).push(entry);
     });
     $("inventoryRows").innerHTML = [...groupedEntries.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([category, categoryEntries]) => {
-      const totals=categoryEntries.reduce((t,entry)=>{const q=Number.isFinite(Number(entry.costedQuantity))?Number(entry.costedQuantity):Number(entry.quantity)||0;const market=activeMarketPrice(entry.item);const knownCost=q*(Number(entry.averageCost)||0);t.units+=Number(entry.quantity)||0;t.cost+=knownCost;t.potential+=market?market*(Number(entry.quantity)||0)*0.95-knownCost:0;return t;},{units:0,cost:0,potential:0});
+      const totals=categoryEntries.reduce((t,entry)=>{const q=Number.isFinite(Number(entry.costedQuantity))?Number(entry.costedQuantity):Number(entry.quantity)||0;const market=activeMarketPrice(entry.item);const knownCost=q*(Number(entry.averageCost)||0);t.units+=Number(entry.quantity)||0;t.cost+=knownCost;t.potential+=market?market*q*0.95-knownCost:0;return t;},{units:0,cost:0,potential:0});
       const rows=categoryEntries.map(entry=>{
         const costedQty=Number.isFinite(Number(entry.costedQuantity))?Number(entry.costedQuantity):entry.quantity;
         const unknownQty=Number.isFinite(Number(entry.unknownCostQuantity))?Number(entry.unknownCostQuantity):0;
         const itemCost=costedQty*entry.averageCost;
         const market=activeMarketPrice(entry.item);
         const estimatedMarketValue=market?market*entry.quantity:0;
-        const estimate=market?estimatedMarketValue*0.95-itemCost:0;
+        const estimate=market?market*costedQty*0.95-itemCost:0;
         units+=entry.quantity;cost+=itemCost;potential+=estimate;
         const catalogueMatch=resolveLedgerCatalogueItem(entry.item,entry.itemId);
         const itemId=catalogueMatch?Number(catalogueMatch.id):0;
         const image=itemId?'<img src="https://www.torn.com/images/items/'+itemId+'/large.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px;background:#0c1625;border-radius:6px" onerror="if(!this.dataset.fallback){this.dataset.fallback=1;this.src=`https://api.lazerpent.com/item/${itemId}.png`}else{this.style.display=\'none\'}">':'';
         return '<tr><td>'+image+'<b>'+escapeHtml(entry.item)+'</b></td><td>'+entry.quantity.toLocaleString()+'</td><td>'+unknownQty.toLocaleString()+'</td><td>'+(costedQty?fmt(entry.averageCost)+(Number(entry.estimatedCostQuantity)>0?' (price est.)':''):'Unverified')+'</td><td>'+fmt(itemCost)+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1)):"—")+'</td><td>'+(costedQty?fmt(targetUnitPrice(Number(entry.averageCost),entry.quantity,1.25)):"—")+'</td><td>'+(market?fmt(estimatedMarketValue):"—")+'</td><td class="'+(estimate>=0?"green":"red")+'">'+(market?fmt(estimate):"—")+'</td></tr>';
       }).join("");
-      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Unpriced units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (all stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>'+escapeHtml(category)+'</b><span class="small">'+categoryEntries.length+' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units in stock</small><b>'+totals.units.toLocaleString()+'</b></span><span><small>Cash invested</small><b>'+fmt(totals.cost)+'</b></span><span><small>Potential profit</small><b class="'+(totals.potential>=0?"green":"red")+'">'+fmt(totals.potential)+'</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Financial units remaining</th><th>Unpriced units</th><th>Avg. cost/item</th><th>Total known cost</th><th>Break-even / unit</th><th>25% target / unit</th><th>Est. value (all stock)*</th><th>Potential profit (costed stock)*</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
     }).join("");
     $("inventoryEmpty").style.display = entries.length ? "none" : "block";
     const realized = ledger.transactions.reduce((sum, tx) => sum + (tx.type === "sale" ? totalSaleProfit(tx) : 0), 0);
