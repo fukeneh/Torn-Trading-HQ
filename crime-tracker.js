@@ -241,11 +241,13 @@
         while(priceCursor<itemIds.length){
           const itemId=itemIds[priceCursor++];
           try{
-            const response=await fetch(API+"/api/prices/"+encodeURIComponent(itemId),{cache:"no-store"});
+            const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
             if(!response.ok)continue;
             const priceData=await response.json();
-            const price=Number(priceData?.prices?.market?.price);
-            if(Number.isFinite(price)&&price>0)marketPrices.set(String(itemId),price);
+            const market=priceData?.itemmarket??priceData?.market?.itemmarket??priceData;
+            const listings=Array.isArray(market?.listings)?market.listings:[];
+            const prices=listings.map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
+            if(prices.length)marketPrices.set(String(itemId),Math.min(...prices));
           }catch(_){/* Missing market data remains explicitly unvalued. */}
         }
       }
