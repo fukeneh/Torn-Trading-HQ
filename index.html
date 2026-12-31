@@ -271,7 +271,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section">
   <div class="row"><div><h2>Fast Movers</h2><div class="small">Explore items with the most visible market listing activity and potentially worthwhile resale spreads.</div></div><div class="controls"><button class="btn" type="button" id="scanFastMovers">Start auto scan</button><span class="pill yellow" id="fastMoverBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
-    <div class="card"><div class="metric-label">Minimum estimated net ROI</div><input id="fastMoverMinRoi" type="number" min="0" max="500" value="10" style="width:100%"><div class="small">After the mandatory 5% sale fee</div></div>
+    <div class="card"><div class="metric-label">Minimum estimated net ROI</div><input id="fastMoverMinRoi" type="number" min="25" max="500" value="25" style="width:100%"><div class="small">After the mandatory 5% sale fee</div></div>
     <div class="card"><div class="metric-label">Market activity</div><div class="metric">Live listings</div><div class="small">Listing count/depth is a proxy, not confirmed completed sales.</div></div>
   </div>
   <p class="small" id="fastMoverStatus" aria-live="polite">Scan batches of 30 items to rank visible listing activity. Press again to continue through the catalogue.</p>
@@ -303,7 +303,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Start auto scan</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
     <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent price levels within the first 15 listings</div></div>
-    <div class="card"><div class="metric-label">Minimum net ROI (%)</div><input id="gapMinRoi" type="number" min="0" step="5" value="25" style="width:100%"><div class="small">Required profit after the 5% selling fee</div></div>
+    <div class="card"><div class="metric-label">Minimum net ROI (%)</div><input id="gapMinRoi" type="number" min="25" step="5" value="25" style="width:100%"><div class="small">Required profit after the 5% selling fee</div></div>
     <div class="card"><div class="metric-label">Available wallet cash</div><div class="metric" id="gapWallet">Checking…</div><div class="small">Bulk purchases limited to current cash on hand</div></div>
     <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
   </div>
@@ -1327,7 +1327,7 @@ async function scanFastMoverBatch(){
     if(!actualSaleHistoryLoaded)await loadActualSalePriceStats();
     if(!scannerCatalogue.length)await loadScannerCatalogue();
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
-    const minRoi=Math.max(0,Math.min(500,Number(document.getElementById("fastMoverMinRoi")?.value)||0));
+    const minRoi=Math.max(25,Math.min(500,Number(document.getElementById("fastMoverMinRoi")?.value)||25));
     const start=fastMoverCursor;let batch=scannerCatalogue.slice(start,start+30);
     if(!batch.length){fastMoverCursor=0;batch=scannerCatalogue.slice(0,30);}
     let checked=0;
@@ -1407,7 +1407,7 @@ document.getElementById("gapCategoryNone")?.addEventListener("click",()=>{gapSel
 const gapRawResults = new Map();
 function recalculateGapResults(){
  const raw=document.getElementById("gapMinRoi")?.value;
- const roi=raw===""?25:Math.max(0,Number(raw)||0);
+ const roi=raw===""?25:Math.max(25,Number(raw)||25);
  const cash=window.tornDashboardCash;
  const budget=cash==null?null:(Number.isFinite(Number(cash))&&Number(cash)>=0?Number(cash):null);
  const wallet=document.getElementById("gapWallet");
