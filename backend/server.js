@@ -784,9 +784,21 @@ async function syncCentralLogBank() {
       }
       if (state.backfillTo < boundary) { p.historyDone = true; state.backfillComplete = true; }
       else {
-        const r = await page(boundary,state.backfillTo,state.backfillNextQuery);
-        state.backfillNextQuery = r.next;
-        if (!r.next) { p.historyDone = true; state.backfillComplete = true; }
+        // Drain a small batch of historical pages per poll. Each Torn request
+        // remains serialized/rate-limited; this makes full-history recovery
+        // practical without starving other API work.
+        let historyPages = 0, historyFetched = 0, historyInserted = 0, oldestHistoryTimestamp = null;
+        while (historyPages < 5 && !p.historyDone) {
+          const r = await page(boundary,state.backfillTo,state.backfillNextQuery);
+          state.backfillNextQuery = r.next;
+          historyPages++;
+          historyFetched += r.count;
+          historyInserted += r.inserted;
+          if (!r.next) { p.historyDone = true; state.backfillComplete = true; }
+        }
+        console.info('[central-log-bank] History backfill pages=' + historyPages +
+          ' fetched=' + historyFetched + ' inserted=' + historyInserted +
+          ' complete=' + p.historyDone + ' cursor=' + (state.backfillNextQuery ? 'more' : 'none'));
       }
     }
     state.lastError = null;
