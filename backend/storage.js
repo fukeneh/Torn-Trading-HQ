@@ -46,7 +46,9 @@ export async function saveLogs(entries) {
     FROM jsonb_to_recordset($1::jsonb) AS x(
       log_id text, log_type integer, occurred_at timestamptz, payload jsonb
     )
-    ON CONFLICT(log_id) DO NOTHING
+    ON CONFLICT(log_id) DO UPDATE SET
+      log_type = COALESCE(hq_logs.log_type, EXCLUDED.log_type)
+    WHERE hq_logs.log_type IS NULL AND EXCLUDED.log_type IS NOT NULL
     RETURNING log_id
   `, [JSON.stringify(safe)]);
   return result.rowCount || 0;
