@@ -624,10 +624,7 @@ function showTab(id){
   // City flip scans continue in the background.
   if(id==="city-flips")void startCityFlipScan();
   if(id==="market-opportunities") void ensureGapCategories();
-  if(id!=="dashboard"){
-    top10ScanRunRequested=false;
-    if(top10ScanTimer){clearTimeout(top10ScanTimer);top10ScanTimer=null;}
-  }
+
 }
 document.getElementById("sectionNavigation")?.addEventListener("change",event=>showTab(event.target.value));
 function cityShopSellPrice(item){
@@ -1527,8 +1524,7 @@ async function scanMarketGapBatch() {
     const complete=gapScanCursor>=scannerCatalogue.length;
     if(complete){
       gapScanCursor=0;
-      gapScanAuto=false;
-      if(status)status.textContent="Full catalogue scan complete: "+scannerCatalogue.length+" items checked · "+gapOpportunityResults.length+" opportunities found.";
+      if(status)status.textContent="Full catalogue checked · "+gapOpportunityResults.length+" opportunities found · starting next automatic cycle.";
     } else if(status) status.textContent="Checked "+Math.min(gapScanCursor,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
     if(badge){badge.textContent=gapScanAuto?"AUTO SCAN":(complete?"COMPLETE":"PAUSED");badge.className=gapScanAuto?"pill yellow":"pill green";}
   }catch(error){gapScanAuto=false;if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
@@ -1554,7 +1550,7 @@ async function opportunityMarketFetch(id){
  let pending=opportunityMarketPending.get(key);
  if(!pending){
    pending=(async()=>{
-     const response=await opportunityMarketFetch(id);
+     const response=await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(id));
      if(!response.ok)throw Error("Market unavailable");
      const body=await response.text();
      opportunityMarketCache.set(key,{at:Date.now(),body});
@@ -1776,7 +1772,7 @@ function top10Render() {
 }
 async function top10CheckItem(item) {
   if(isNonResellableTradingItem(item)) { top10Candidates=top10Candidates.filter(x=>Number(x.itemId)!==Number(item.id)); return; }
-  const marketPromise = fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id))
+  const marketPromise = opportunityMarketFetch(item.id)
     .then(async response => {
       if (!response.ok) throw new Error("Market unavailable");
       return response.json();
@@ -1872,12 +1868,12 @@ async function top10ScanNext() {
       if(badge)badge.textContent="PAUSED";
       top10ScanTimer=null;
     } else if (top10ScanCursor===0) {
-      top10ScanRunRequested=false;
       const badge=document.getElementById("top10ScanBadge");
       const status=document.getElementById("top10ScanStatus");
-      if(badge)badge.textContent="COMPLETE";
-      if(status)status.textContent="Full catalogue scan complete: "+top10ScannedCount+" items checked. Press Refresh deals to run another scan.";
-      top10ScanTimer=null;
+      if(badge)badge.textContent="AUTO SCAN";
+      if(status)status.textContent="Full catalogue checked · starting next automatic cycle.";
+      top10ScannedCount=0;
+      top10ScanTimer=setTimeout(top10ScanNext,30000);
     } else if (document.hidden) {
       top10ScanTimer = setTimeout(top10ScanNext, 5000);
     } else if (bazaarScanEnabled && bazaarBatchCount >= BAZAAR_BATCH_SIZE) {
@@ -5838,6 +5834,9 @@ document.addEventListener('click',function(event){
 window.addEventListener("load",()=>{
  if(!gapScanAuto&&!gapScanBusy){gapScanAuto=true;void scanMarketGapBatch();}
  if(!cityFlipRunning&&!cityFlipBusy)void startCityFlipScan();
+ if(!top10ScanRunRequested&&!top10ScanBusy){
+   void startTop10Scanner().then(()=>{if(!top10ScanRunRequested&&!top10ScanBusy){top10ScanRunRequested=true;void top10ScanNext();}});
+ }
 });
 </script>
 <script>
