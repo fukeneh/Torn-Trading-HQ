@@ -713,3 +713,8 @@ async function syncCentralLogBank() {
 
 setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
 setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
+
+// Bind the HTTP server independently of background log synchronization.
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Torn Trading HQ API listening on port ${PORT}`);
+});
