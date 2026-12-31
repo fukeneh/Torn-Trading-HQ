@@ -1,10 +1,16 @@
 (() => {
   const API="https://torn-trading-hq-api.onrender.com";
   const nav=document.querySelector("main.wrap nav");
+  const navigation=document.getElementById("sectionNavigation");
   const main=document.querySelector("main.wrap");
-  if(!nav||!main||document.getElementById("crime-tracker"))return;
-  const tabButton=document.createElement("button");
-  tabButton.type="button";tabButton.dataset.tab="crime-tracker";tabButton.textContent="Crime Tracker";nav.appendChild(tabButton);
+  if(!nav||!navigation||!main||document.getElementById("crime-tracker"))return;
+  // Main navigation is a select menu; register Crime Tracker as an option
+  // rather than appending the obsolete button-based tab control.
+  if(![...navigation.options].some(option=>option.value==="crime-tracker")){
+    const option=document.createElement("option");
+    option.value="crime-tracker";option.textContent="Crime Tracker";
+    navigation.appendChild(option);
+  }
   const section=document.createElement("section");
   section.id="crime-tracker";section.className="tab";
   section.innerHTML=`
@@ -328,7 +334,7 @@
     const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
 "),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
   });
-  document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll("main.wrap > section.tab").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab));}));
+  // The shared sectionNavigation change handler calls showTab() for this option.
   $("crimeSyncNow").addEventListener("click",()=>void syncCrimeLogs());
   load().then(()=>void syncCrimeLogs());
   setInterval(()=>{if(!document.hidden)void syncCrimeLogs();},30000);
