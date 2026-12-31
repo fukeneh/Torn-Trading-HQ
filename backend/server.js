@@ -452,9 +452,8 @@ app.get('/api/logs', async (req, res, next) => {
     if (types.length > 20 || types.some(x => !Number.isSafeInteger(x) || x < 1)) return res.status(400).json({error:'Invalid log type selection.'});
     if (!await initStorage()) return res.status(503).json({error:'Central activity log database is unavailable.'});
     const sync = await readState('central-log-bank-v1');
-    // Return available logs while historical backfill runs; sync metadata reports completeness.
-    // An incomplete backfill must not prevent newly completed sales from being imported.
-    // Previously saved logs remain readable even if the latest ingestion attempt failed.
+    // Return stored logs without initiating or extending any historical import.
+    // Previously saved logs remain readable; ingestion is forward-only.
     const logs = await readLogs({from,to,types,limit});
     res.set('Cache-Control','no-store');
     res.json({log:logs,source:'postgresql',sync,fetchedAt:new Date().toISOString()});
@@ -695,115 +694,79 @@ function logEntriesFrom(payload) {
   }
   return [];
 }
-// UTC calendar-day priority: today, yesterday, then older history.
-// Each window is paged independently; saved logs are never deleted.
+// Forward-only Central Log Bank ingestion. The activation timestamp is written
+// once and never moved backwards. Previously stored rows are left untouched.
 async function syncCentralLogBank() {
   if (centralLogSyncBusy || !TORN_API_KEY) return;
   centralLogSyncBusy = true;
   try {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
-    const day = Math.floor(now/86400)*86400;
-    const boundary = 0; // Import the complete available Torn log history, not just the app's launch window.
     const state = await readState('central-log-bank-v1') || {};
-    // Preserve the existing historical cursor and all previously stored records.
-    const p = state.priorityV1 || {day, todayDone:false, yesterdayDone:false, liveThrough:day, historyDone:false};
-    state.priorityV1 = p;
-    if (p.day !== day) {
-      // Finish any unfinished previous day as yesterday, using a fresh scan.
-      p.day = day; p.todayDone = false; p.yesterdayDone = false;
-      p.todayCursor = null; p.yesterdayCursor = null; p.liveCursor = null;
-      p.todayTo = null; p.liveTo = null;
-      p.liveThrough = day; p.historyDone = false;
+    if (!Number.isSafeInteger(Number(state.forwardOnlyActivatedAt))) {
+      state.forwardOnly = true;
+      state.forwardOnlyActivatedAt = now;
+      state.forwardCursor = now;
+      state.forwardTo = null;
+      state.forwardQuery = null;
+      state.lastSuccess = new Date().toISOString();
+      state.lastError = null;
+      await saveState('central-log-bank-v1',state);
+      console.info('[central-log-bank] Forward-only tracking activated at ' + new Date(now*1000).toISOString() + '; existing stored logs preserved.');
+      return;
     }
-    async function page(from, to, cursor) {
-      const query = cursor ? new URLSearchParams(cursor) :
-        new URLSearchParams({limit:'100',from:String(from),to:String(to)});
-      const payload = await tornGet('user/log?' + query.toString());
-      const responseShape = {
-        keys:Object.keys(payload || {}).slice(0,20),
-        logKind:Array.isArray(payload?.log)?'array':payload?.log===null?'null':typeof payload?.log,
-        alternateLogKind:Array.isArray(payload?.logs)?'array':payload?.logs===null?'null':typeof payload?.logs,
-        hasMetadata:Boolean(payload?._metadata),
-        hasRecognizedLogField:Array.isArray(payload?.log) || Array.isArray(payload?.logs) ||
-          (payload?.log && typeof payload.log === 'object') || (payload?.logs && typeof payload.logs === 'object'),
-        error:payload?.error?.error || payload?.error || null
-      };
-      // An empty/unrecognised response is not a successful empty page. Keep the
-      // cursor untouched so the next poll retries instead of silently completing.
-      if (!responseShape.keys.length || !responseShape.hasRecognizedLogField) {
-        throw new Error('Torn log endpoint returned an unrecognised response shape: ' + JSON.stringify(responseShape));
-      }
-      const entries = logEntriesFrom(payload);
-      const inserted = await saveLogs(entries);
-      const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
-      let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
-      if (!next && entries.length >= 100) {
-        const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
-        const upper = Number(query.get('to') || to);
-        if (!Number.isFinite(oldest) || oldest > upper) throw Error('Log pagination did not advance.');
-        if (oldest > from) next = new URLSearchParams({limit:'100',from:String(from),to:String(oldest-1)}).toString();
-      }
-      return {next, count:entries.length, inserted, eventTypes, responseShape};
+    state.forwardOnly = true;
+    const activation = Number(state.forwardOnlyActivatedAt);
+    let forwardCursor = Math.max(activation, Number(state.forwardCursor) || activation);
+    if (!state.forwardTo) state.forwardTo = now;
+    const upper = Number(state.forwardTo);
+    const query = state.forwardQuery
+      ? new URLSearchParams(state.forwardQuery)
+      : new URLSearchParams({limit:'100',from:String(Math.max(activation,forwardCursor-1)),to:String(upper)});
+    const payload = await tornGet('user/log?' + query.toString());
+    const responseShape = {
+      keys:Object.keys(payload || {}).slice(0,20),
+      logKind:Array.isArray(payload?.log)?'array':payload?.log===null?'null':typeof payload?.log,
+      alternateLogKind:Array.isArray(payload?.logs)?'array':payload?.logs===null?'null':typeof payload?.logs,
+      hasMetadata:Boolean(payload?._metadata),
+      hasRecognizedLogField:Array.isArray(payload?.log) || Array.isArray(payload?.logs) ||
+        (payload?.log && typeof payload.log === 'object') || (payload?.logs && typeof payload.logs === 'object'),
+      error:payload?.error?.error || payload?.error || null
+    };
+    if (!responseShape.keys.length || !responseShape.hasRecognizedLogField) {
+      throw new Error('Torn log endpoint returned an unrecognised response shape: ' + JSON.stringify(responseShape));
     }
-    // First drain new activity, including any gap while the service was offline.
-    // A fixed upper bound is retained across pages so busy periods cannot starve older logs.
-    if (!p.todayDone) {
-      if (!p.todayTo) p.todayTo = now;
-      const r = await page(day,p.todayTo,p.todayCursor);
-      p.todayCursor = r.next;
-      if (!r.next) { p.todayDone = true; p.liveThrough = p.todayTo; p.todayTo = null; }
-      state.liveFetched = r.count; state.liveInserted = r.inserted;
-      state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape;
-    } else {
-      if (!p.liveTo) p.liveTo = now;
-      const r = await page(Math.max(day,Number(p.liveThrough || day)-180),p.liveTo,p.liveCursor);
-      p.liveCursor = r.next;
-      if (!r.next) { p.liveThrough = p.liveTo; p.liveTo = null; }
-      state.liveFetched = r.count; state.liveInserted = r.inserted;
-      state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape;
+    const entries = logEntriesFrom(payload);
+    const inserted = await saveLogs(entries);
+    const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
+    let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
+    if (!next && entries.length >= 100) {
+      const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
+      const lower = Math.max(activation,forwardCursor-1);
+      if (!Number.isFinite(oldest) || oldest > upper) throw Error('Forward log pagination did not advance.');
+      if (oldest > lower) next = new URLSearchParams({limit:'100',from:String(lower),to:String(oldest-1)}).toString();
+    }
+    state.forwardQuery = next;
+    state.liveFetched = entries.length;
+    state.liveInserted = inserted;
+    state.liveTypes = eventTypes;
+    state.lastResponseShape = responseShape;
+    state.lastPageFetched = entries.length;
+    state.lastPageInserted = inserted;
+    state.lastPageTypes = eventTypes;
+    if (!next) {
+      const newest = entries.reduce((max,e)=>Math.max(max,Number(e.timestamp)||0),forwardCursor);
+      state.forwardCursor = Math.max(upper,newest);
+      state.forwardTo = null;
+      state.forwardQuery = null;
     }
     state.lastSuccess = new Date().toISOString();
-    state.lastPageFetched = Number(state.liveFetched || 0);
-    state.lastPageInserted = Number(state.liveInserted || 0);
-    state.lastPageTypes = Array.isArray(state.liveTypes) ? state.liveTypes : [];
-    console.info('[central-log-bank] Sync page fetched=' + state.lastPageFetched + ' inserted=' + state.lastPageInserted + ' types=' + state.lastPageTypes.join(',') + ' shape=' + JSON.stringify(state.lastResponseShape || {}) + ' todayComplete=' + p.todayDone + ' yesterdayComplete=' + p.yesterdayDone);
-    // Once today's initial scan is complete, work backwards through the full historical range.
-    if (p.todayDone && !p.yesterdayDone) {
-      const r = await page(day-86400,day-1,p.yesterdayCursor);
-      p.yesterdayCursor = r.next;
-      if (!r.next) p.yesterdayDone = true;
-    } else if (p.todayDone && p.yesterdayDone && !p.historyDone) {
-      // Resume older history using the existing cursor, bounded below yesterday.
-      if (state.schemaVersion !== 5) {
-        // Re-run the historical import from the earliest available timestamp.
-        // Existing rows remain untouched; saveLogs is idempotent by Torn log ID.
-        state.schemaVersion = 5; state.backfillTo = day-86401;
-        state.backfillNextQuery = null; state.backfillComplete = false;
-        p.historyDone = false;
-      }
-      if (state.backfillTo < boundary) { p.historyDone = true; state.backfillComplete = true; }
-      else {
-        // Drain a small batch of historical pages per poll. Each Torn request
-        // remains serialized/rate-limited; this makes full-history recovery
-        // practical without starving other API work.
-        let historyPages = 0, historyFetched = 0, historyInserted = 0;
-        while (historyPages < 5 && !p.historyDone) {
-          const r = await page(boundary,state.backfillTo,state.backfillNextQuery);
-          state.backfillNextQuery = r.next;
-          historyPages++;
-          historyFetched += r.count;
-          historyInserted += r.inserted;
-          if (!r.next) { p.historyDone = true; state.backfillComplete = true; }
-        }
-        console.info('[central-log-bank] History backfill pages=' + historyPages +
-          ' fetched=' + historyFetched + ' inserted=' + historyInserted +
-          ' complete=' + p.historyDone + ' cursor=' + (state.backfillNextQuery ? 'more' : 'none'));
-      }
-    }
     state.lastError = null;
-    state.priority = {utcDay:new Date(day*1000).toISOString().slice(0,10),todayComplete:p.todayDone,yesterdayComplete:p.yesterdayDone,historyComplete:p.historyDone};
+    state.priority = {forwardOnly:true,activation:new Date(activation*1000).toISOString(),cursor:Number(state.forwardCursor)};
     await saveState('central-log-bank-v1',state);
+    console.info('[central-log-bank] Forward page fetched=' + entries.length + ' inserted=' + inserted +
+      ' types=' + eventTypes.join(',') + ' activation=' + new Date(activation*1000).toISOString() +
+      ' cursor=' + state.forwardCursor + ' more=' + Boolean(next));
   } catch(error) {
     try {
       const state = await readState('central-log-bank-v1') || {};
