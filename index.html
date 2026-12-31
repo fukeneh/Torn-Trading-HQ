@@ -618,8 +618,8 @@ function showTab(id){
   document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));
   const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
   if(id!=="fast-movers")fastMoverAuto=false;
-  if(id!=="market-opportunities")gapScanAuto=false;
-  if(id!=="city-flips")cityFlipRunning=false;
+  // Opportunity scans continue in the background.
+  // City flip scans continue in the background.
   if(id==="city-flips")void startCityFlipScan();
   if(id==="market-opportunities") void ensureGapCategories();
   if(id!=="dashboard"){
@@ -1461,7 +1461,7 @@ async function recheckGapDeals(minJump,revision){
   renderGapOpportunities();
 }
 async function scanMarketGapBatch() {
-  if(!document.getElementById("market-opportunities")?.classList.contains("active")){gapScanAuto=false;return;}
+  if(!gapScanAuto)return;
   if(gapScanBusy)return;
   gapScanBusy=true;
   const button=document.getElementById("scanMarketGaps"),badge=document.getElementById("gapScanBadge"),status=document.getElementById("gapScanStatus");
@@ -1488,7 +1488,7 @@ async function scanMarketGapBatch() {
       const group=batch.slice(i,i+3);
       const results=await Promise.all(group.map(async item=>{
         try{
-          const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(item.id));
+          const response=await opportunityMarketFetch(item.id);
           if(!response.ok)throw new Error("Market request failed");
           return {item,payload:await response.json(),minJump};
         }catch(_){return null;}
@@ -1543,6 +1543,26 @@ document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
   gapScanAuto=true;scanMarketGapBatch();
 });
 document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
+// Shared listing snapshots for the opportunity and City Store scanners.
+const opportunityMarketCache=new Map();
+const opportunityMarketPending=new Map();
+async function opportunityMarketFetch(id){
+ const key=String(id), cached=opportunityMarketCache.get(key);
+ if(cached&&Date.now()-cached.at<30000)return new Response(cached.body,{status:200,headers:{"Content-Type":"application/json"}});
+ let pending=opportunityMarketPending.get(key);
+ if(!pending){
+   pending=(async()=>{
+     const response=await opportunityMarketFetch(id);
+     if(!response.ok)throw Error("Market unavailable");
+     const body=await response.text();
+     opportunityMarketCache.set(key,{at:Date.now(),body});
+     return body;
+   })();
+   opportunityMarketPending.set(key,pending);
+ }
+ try{return new Response(await pending,{status:200,headers:{"Content-Type":"application/json"}});}
+ finally{if(opportunityMarketPending.get(key)===pending)opportunityMarketPending.delete(key);}
+}
 // City Store flips use actual buy-back prices, not Market resale values.
 let cityFlipRunning=false,cityFlipBusy=false,cityFlipCursor=0,cityFlipRecheckCursor=0;
 const cityFlipResults=new Map();
@@ -1565,7 +1585,7 @@ async function checkCityFlip(item){
  const id=Number(item.id),city=cityShopSellPrice(item);
  let result=null;
  try{
-   const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(id));
+   const response=await opportunityMarketFetch(id);
    if(!response.ok)throw Error("Market unavailable");
    const payload=await response.json();
    const market=payload?.itemmarket??payload?.market?.itemmarket??payload;
@@ -1578,7 +1598,7 @@ async function checkCityFlip(item){
  if(result)cityFlipResults.set(id,result);
 }
 async function startCityFlipScan(){
- if(cityFlipBusy||!document.getElementById("city-flips")?.classList.contains("active"))return;
+ if(cityFlipBusy)return;
  cityFlipRunning=true;cityFlipBusy=true;
  const button=document.getElementById("cityFlipScan"),status=document.getElementById("cityFlipStatus");
  if(button)button.textContent="Pause scan";
@@ -1586,7 +1606,7 @@ async function startCityFlipScan(){
    if(!scannerCatalogue.length)await loadScannerCatalogue();
    const items=scannerCatalogue.filter(x=>!isNonResellableTradingItem(x)&&cityShopSellPrice(x)>0);
    if(!items.length){if(status)status.textContent="No verified City Store buy-back prices available.";cityFlipRunning=false;return;}
-   while(cityFlipRunning&&document.getElementById("city-flips")?.classList.contains("active")){
+   while(cityFlipRunning){
      const existing=[...cityFlipResults.keys()];
      // Recheck a small rotating set of known deals before each new batch.
      const n=Math.min(3,existing.length);
@@ -5802,5 +5822,12 @@ document.addEventListener('click',function(event){
  };
  copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);copy.textContent="Copied";}catch(_){copy.textContent="Select report text to copy";}};
 })();
+</script>
+<script>
+// Begin both scanners when the app opens, independently of the selected tab.
+window.addEventListener("load",()=>{
+ if(!gapScanAuto&&!gapScanBusy){gapScanAuto=true;void scanMarketGapBatch();}
+ if(!cityFlipRunning&&!cityFlipBusy)void startCityFlipScan();
+});
 </script>
 </body></html>
