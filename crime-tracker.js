@@ -164,30 +164,19 @@
     if(status)status.textContent="Checking central Log Bank…";
     let requestTimer;
     try{
-      const windowEnd=Math.floor(Date.now()/1000);
-      // Read the complete stored log history in descending timestamp pages.
-      // This intentionally starts at epoch zero: limiting the query to today
-      // made the tracker appear to have no history before the app was installed.
-      let allLogs=[],before=windowEnd,payload=null,pages=0;
-      while(pages<1000){
-        const params=new URLSearchParams({limit:"5000",from:"0",to:String(before)});
-        const controller=new AbortController();
-        requestTimer=setTimeout(()=>controller.abort(),15000);
-        const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
-        const page=await response.json();
-        clearTimeout(requestTimer);requestTimer=null;
-        if(!response.ok)throw new Error(page.details||page.error||"Crime log request failed");
-        if(page.source!=="postgresql"||!Array.isArray(page.logs))throw new Error("Central activity log bank returned an invalid response.");
-        if(!payload)payload=page;
-        if(!page.logs.length)break;
-        allLogs.push(...page.logs);
-        pages++;
-        if(page.logs.length<5000)break;
-        const oldest=Math.min(...page.logs.map(x=>Number(x.timestamp)||Number.MAX_SAFE_INTEGER));
-        if(!Number.isFinite(oldest)||oldest<=0||oldest>=before)break;
-        before=oldest-1;
-      }
-      payload={...payload,logs:allLogs};
+      const params=new URLSearchParams({limit:"5000"});
+      const controller=new AbortController();
+      requestTimer=setTimeout(()=>controller.abort(),15000);
+      const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
+      const payload=await response.json();
+      clearTimeout(requestTimer);requestTimer=null;
+      if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
+      if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
+      const activation=Number(payload.sync?.forwardOnlyActivatedAt);
+      if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
+      const lowerBound=Math.max(activation,Math.floor(Date.now()/1000)-86400*365*20);
+      const newLogs=payload.logs.filter(log=>Number(log.timestamp)>=lowerBound);
+      payload.logs=newLogs;
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
       const parsed=parseCrimeLogs(payload.logs,catalogue);
@@ -256,7 +245,7 @@
         individual.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent=payload.logs.length+" historical Torn log records checked across "+pages+" database page(s) · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(payload.sync?.forwardOnly?" · Forward-only tracking":"");status.textContent=payload.logs.length+" forward-period Torn log records checked · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
       if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
