@@ -61,7 +61,7 @@
    <div id="crimeStatsPanel" hidden><h2>Crime Statistics</h2><div id="crimeStats"></div><p class="small">Item reward market value is reported separately from cash earned. Only individual crime cash, item values and expenses are included in this crime report; Organized Crime remains faction-only.</p></div>
   </div>`;
   main.appendChild(section);
-  let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
+  let individual=[],organized=[],activeView="individual",crimeSyncBusy=false,crimeSyncRetryAfter=0;
   const CRIME_START_KEY="tornTradingHQ.crimeTrackingStartedAt.v1";
   let crimeTrackingStartedAt=0;
   try{crimeTrackingStartedAt=Math.max(0,Number(localStorage.getItem(CRIME_START_KEY))||0);}catch(_){}
@@ -176,7 +176,7 @@
     });
   }
   async function syncCrimeLogs(){
-    if(crimeSyncBusy)return;
+    if(crimeSyncBusy||Date.now()<crimeSyncRetryAfter)return;
     crimeSyncBusy=true;
     const button=$("crimeSyncNow"),status=$("crimeAutoStatus");
     if(button)button.disabled=true;
@@ -302,6 +302,7 @@
       if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(payload.sync?.forwardOnly?" · Forward-only tracking":"");status.textContent=payload.logs.length+" saved Torn log records checked (older records retained; new collection is forward-only) · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
+      if(/quota|exceeded.*limit|limit.*exceeded/i.test(String(message)))crimeSyncRetryAfter=Date.now()+5*60_000;
       if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
     }finally{clearTimeout(requestTimer);crimeSyncBusy=false;if(button)button.disabled=false;}
   }
