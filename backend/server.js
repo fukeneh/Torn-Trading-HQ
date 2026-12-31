@@ -86,36 +86,75 @@ app.get('/api/connection-test', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Serialize every request made with the Torn key. A shared queue prevents the
+// price scanner, connection checks and Central Log Bank from bursting together.
+let tornRequestQueue = Promise.resolve();
+let tornNextRequestAt = 0;
+let tornCooldownUntil = 0;
+let tornRateLimitStreak = 0;
+const TORN_REQUEST_GAP_MS = 1_100;
+const TORN_MAX_COOLDOWN_MS = 5 * 60_000;
+const waitMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function runTornRequest(task) {
+  const request = tornRequestQueue.then(async () => {
+    const waitUntil = Math.max(tornNextRequestAt, tornCooldownUntil);
+    if (waitUntil > Date.now()) await waitMs(waitUntil - Date.now());
+    tornNextRequestAt = Date.now() + TORN_REQUEST_GAP_MS;
+    return task();
+  });
+  // Keep the queue usable after an individual request fails.
+  tornRequestQueue = request.catch(() => {});
+  return request;
+}
+
+function noteTornRateLimit(response, body) {
+  tornRateLimitStreak = Math.min(tornRateLimitStreak + 1, 6);
+  const header = response.headers.get('retry-after');
+  const headerMs = header
+    ? (Number.isFinite(Number(header)) ? Number(header) * 1000 : Math.max(0, Date.parse(header) - Date.now()))
+    : 0;
+  const backoffMs = Math.min(TORN_MAX_COOLDOWN_MS, 60_000 * (2 ** (tornRateLimitStreak - 1)));
+  tornCooldownUntil = Math.max(tornCooldownUntil, Date.now() + Math.max(headerMs, backoffMs));
+  console.warn('[torn-api] Rate limited; pausing all Torn requests for ' +
+    Math.ceil((tornCooldownUntil - Date.now()) / 1000) + ' seconds.');
+}
+
 async function tornGet(path) {
   if (!TORN_API_KEY) {
     const error = new Error('Torn API key has not been configured on the backend.');
     error.status = 503;
     throw error;
   }
-  const url = new URL(`https://api.torn.com/v2/${path}`);
-  url.searchParams.set('key', TORN_API_KEY);
-  const response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-  const body = await response.text();
-  let data;
-  try {
-    data = JSON.parse(body);
-  } catch {
-    const rateLimited = response.status === 429 || /too many requests/i.test(body);
-    const error = new Error(rateLimited
-      ? 'Torn API rate limit reached. Please wait a minute before refreshing inventory.'
-      : `Torn API returned a non-JSON response (HTTP ${response.status}).`);
-    error.status = rateLimited ? 429 : 502;
-    throw error;
-  }
-  if (!response.ok || data.error) {
-    const rateLimited = response.status === 429 || /too many requests/i.test(data.error?.error || '');
-    const error = new Error(rateLimited
-      ? 'Torn API rate limit reached. Please wait a minute before refreshing inventory.'
-      : (data.error?.error || `Torn API returned HTTP ${response.status}`));
-    error.status = rateLimited ? 429 : 502;
-    throw error;
-  }
-  return data;
+  return runTornRequest(async () => {
+    const url = new URL(`https://api.torn.com/v2/${path}`);
+    url.searchParams.set('key', TORN_API_KEY);
+    const response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+    const body = await response.text();
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      const rateLimited = response.status === 429 || /too many requests/i.test(body);
+      if (rateLimited) noteTornRateLimit(response, body);
+      const error = new Error(rateLimited
+        ? 'Torn API rate limit reached; requests are paused before retrying.'
+        : `Torn API returned a non-JSON response (HTTP ${response.status}).`);
+      error.status = rateLimited ? 429 : 502;
+      throw error;
+    }
+    const rateLimited = response.status === 429 || /too many requests|rate limit/i.test(data.error?.error || '');
+    if (rateLimited) noteTornRateLimit(response, body);
+    else if (response.ok && !data.error) tornRateLimitStreak = 0;
+    if (!response.ok || data.error) {
+      const error = new Error(rateLimited
+        ? 'Torn API rate limit reached; requests are paused before retrying.'
+        : (data.error?.error || `Torn API returned HTTP ${response.status}`));
+      error.status = rateLimited ? 429 : 502;
+      throw error;
+    }
+    return data;
+  });
 }
 
 // Shared price coordinator: all callers, including the sampler, use the same
