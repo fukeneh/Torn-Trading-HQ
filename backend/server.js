@@ -719,6 +719,7 @@ async function syncCentralLogBank() {
       const payload = await tornGet('user/log?' + query.toString());
       const entries = logEntriesFrom(payload);
       const inserted = await saveLogs(entries);
+      const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
       let next = nextLogQuery(payload?._metadata?.links?.next);
       if (!next && entries.length >= 100) {
         const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
@@ -726,7 +727,7 @@ async function syncCentralLogBank() {
         if (!Number.isFinite(oldest) || oldest > upper) throw Error('Log pagination did not advance.');
         if (oldest > from) next = new URLSearchParams({limit:'100',from:String(from),to:String(oldest-1)}).toString();
       }
-      return {next, count:entries.length, inserted};
+      return {next, count:entries.length, inserted, eventTypes};
     }
     // First drain new activity, including any gap while the service was offline.
     // A fixed upper bound is retained across pages so busy periods cannot starve older logs.
@@ -735,7 +736,7 @@ async function syncCentralLogBank() {
       const r = await page(day,p.todayTo,p.todayCursor);
       p.todayCursor = r.next;
       if (!r.next) { p.todayDone = true; p.liveThrough = p.todayTo; p.todayTo = null; }
-      state.liveFetched = r.count; state.liveInserted = r.inserted;
+      state.liveFetched = r.count; state.liveInserted = r.inserted; state.liveTypes = eventTypes;
     } else {
       if (!p.liveTo) p.liveTo = now;
       const r = await page(Math.max(day,Number(p.liveThrough || day)-180),p.liveTo,p.liveCursor);
@@ -744,6 +745,10 @@ async function syncCentralLogBank() {
       state.liveFetched = r.count; state.liveInserted = r.inserted;
     }
     state.lastSuccess = new Date().toISOString();
+    state.lastPageFetched = Number(state.liveFetched || 0);
+    state.lastPageInserted = Number(state.liveInserted || 0);
+    state.lastPageTypes = Array.isArray(state.liveTypes) ? state.liveTypes : [];
+    console.info('[central-log-bank] Sync page fetched=' + state.lastPageFetched + ' inserted=' + state.lastPageInserted + ' types=' + state.lastPageTypes.join(',') + ' todayComplete=' + p.todayDone + ' yesterdayComplete=' + p.yesterdayDone);
     // Once today's initial scan is complete, work backwards one page per poll.
     if (p.todayDone && !p.yesterdayDone) {
       const r = await page(day-86400,day-1,p.yesterdayCursor);
