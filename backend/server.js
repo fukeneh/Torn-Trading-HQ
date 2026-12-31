@@ -781,6 +781,40 @@ async function syncCentralLogBank() {
 setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
 setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
 
+
+// Net worth audit: independent of the trading ledger. Preserve observations
+// across restarts, with UTC day boundaries and Torn's source timestamp.
+let networthBusy=false;
+async function sampleNetworth(){
+ if(networthBusy||!TORN_API_KEY||!process.env.DATABASE_URL)return;
+ networthBusy=true;
+ try{
+  if(!await initStorage())return;
+  const data=await tornGet('user/networth');
+  const n=data.networth??data;
+  const raw=n.total??n.networth??n.networth_total??n.total_networth;
+  const total=Number(raw);
+  if(raw==null||!Number.isFinite(total)||total<0)throw Error('Unrecognized net worth response');
+  const now=new Date().toISOString(), day=now.slice(0,10);
+  const history=await readState('networth-audit-v1')||[];
+  const rows=Array.isArray(history)?history:[];
+  let row=rows.find(x=>x.day===day);
+  if(!row){row={day,first:total,last:total,firstObservedAt:now,lastObservedAt:now,sourceTimestamp:n.timestamp??null};rows.push(row);}
+  else {row.last=total;row.lastObservedAt=now;row.sourceTimestamp=n.timestamp??null;}
+  await saveState('networth-audit-v1',rows);
+ }catch(e){console.warn('[networth] '+String(e.message||e).slice(0,160));}
+ finally{networthBusy=false;}
+}
+app.get('/api/networth-history',async(req,res,next)=>{
+ try{
+  if(!await initStorage())return res.status(503).json({error:'Database unavailable'});
+  const rows=await readState('networth-audit-v1')||[];
+  res.set('Cache-Control','no-store');res.json({days:Array.isArray(rows)?rows:[]});
+ }catch(e){next(e);}
+});
+setTimeout(()=>{void sampleNetworth();},5000).unref();
+setInterval(()=>{void sampleNetworth();},15*60_000).unref();
+
 // Bind the HTTP server independently of background log synchronization.
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Torn Trading HQ API listening on port ${PORT}`);
