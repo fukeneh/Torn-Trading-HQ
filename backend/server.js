@@ -768,7 +768,7 @@ async function syncCentralLogBank() {
     state.lastPageInserted = Number(state.liveInserted || 0);
     state.lastPageTypes = Array.isArray(state.liveTypes) ? state.liveTypes : [];
     console.info('[central-log-bank] Sync page fetched=' + state.lastPageFetched + ' inserted=' + state.lastPageInserted + ' types=' + state.lastPageTypes.join(',') + ' shape=' + JSON.stringify(state.lastResponseShape || {}) + ' todayComplete=' + p.todayDone + ' yesterdayComplete=' + p.yesterdayDone);
-    // Once today's initial scan is complete, work backwards one page per poll.
+    // Once today's initial scan is complete, work backwards through the full historical range.
     if (p.todayDone && !p.yesterdayDone) {
       const r = await page(day-86400,day-1,p.yesterdayCursor);
       p.yesterdayCursor = r.next;
@@ -787,7 +787,7 @@ async function syncCentralLogBank() {
         // Drain a small batch of historical pages per poll. Each Torn request
         // remains serialized/rate-limited; this makes full-history recovery
         // practical without starving other API work.
-        let historyPages = 0, historyFetched = 0, historyInserted = 0, oldestHistoryTimestamp = null;
+        let historyPages = 0, historyFetched = 0, historyInserted = 0;
         while (historyPages < 5 && !p.historyDone) {
           const r = await page(boundary,state.backfillTo,state.backfillNextQuery);
           state.backfillNextQuery = r.next;
