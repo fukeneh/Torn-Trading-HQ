@@ -5022,11 +5022,30 @@ document.addEventListener('click',function(event){
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
+  function deduplicateSupplyBatches(saved){
+    const automatic=saved.filter(b=>String(b.openingId||"").startsWith("auto-supply-"));
+    const duplicateManual=new Set();
+    const logIds=b=>new Set((b.packTypes||[]).flatMap(p=>(Array.isArray(p.openingLogIds)?p.openingLogIds:[]).map(String).filter(Boolean)));
+    const packCount=b=>(b.packTypes||[]).reduce((n,p)=>n+(Number(p.packs)||0),0)||(Number(b.packs)||0);
+    for(const manual of saved){
+      if(!String(manual.openingId||"").startsWith("opening-"))continue;
+      const ids=logIds(manual),count=packCount(manual);
+      if(!count||ids.size!==count)continue;
+      for(const auto of automatic){
+        if(packCount(auto)!==count)continue;
+        const autoIds=logIds(auto);
+        if(autoIds.size===count&&autoIds.size===ids.size&&[...ids].every(id=>autoIds.has(id))){
+          duplicateManual.add(manual.id||manual.openingId);break;
+        }
+      }
+    }
+    return saved.filter(b=>!duplicateManual.has(b.id||b.openingId));
+  }
   window.getSupplyPackDailyTypeStats = function(dayKey) {
     let saved=batches;
     try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
     const totals=new Map();
-    for(const b of saved){
+    for(const b of deduplicateSupplyBatches(saved)){
       const date=new Date(b.date||b.startedAt||0);if(!Number.isFinite(date.getTime())||tctDayForSupply(date)!==dayKey)continue;
       for(const p of b.packTypes||[]){
         const key=String(p.item||("Supply Pack #"+(p.itemId||"")));
@@ -5072,7 +5091,7 @@ document.addEventListener('click',function(event){
   window.getSupplyPackDailyCashRecovery = function(dayKey) {
     let saved = batches;
     try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
-    return saved.reduce((tot,b) => {
+    return deduplicateSupplyBatches(saved).reduce((tot,b) => {
       const date=new Date(b.date || b.startedAt || 0);
       if(!Number.isFinite(date.getTime()) || !supplyInReportWindow(date,dayKey)) return tot;
       const rewards=(b.items||[]).reduce((n,x)=>n+Math.max(0,Number(x.quantity)||0)*Math.max(0,Number(x.marketPrice)||Number(x.marketValue)||0),0);
@@ -5539,7 +5558,7 @@ document.addEventListener('click',function(event){
     const todayUTC=new Date().toISOString().slice(0,10);
     const daySelect=$("supplyReportDay");
     if(daySelect){const dates=[...new Set(batches.map(b=>String(b.date||b.startedAt||"").slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>= "2026-12-29"&&d<todayUTC))].sort().reverse();
-      const selected=daySelect.value||"today";const opts=[["today","Last 24 hours"],...Array.from(new Set(["2026-12-29",...dates])).filter(d=>d<todayUTC).map(d=>[d,d+" (UTC)"])];
+      const selected=daySelect.value||"today";const opts=[["today","Today (UTC)"],...Array.from(new Set(["2026-12-29",...dates])).filter(d=>d<todayUTC).map(d=>[d,d+" (UTC)"])];
       if(daySelect.dataset.days!==opts.map(o=>o[0]).join(",")){daySelect.innerHTML=opts.map(o=>"<option value=\""+o[0]+"\">"+o[1]+"</option>").join("");daySelect.value=opts.some(o=>o[0]===selected)?selected:"today";daySelect.dataset.days=opts.map(o=>o[0]).join(",");}
       daySelect.onchange=()=>renderBatches();}
     const utcDay=daySelect&&daySelect.value!=="today"?daySelect.value:todayUTC;
