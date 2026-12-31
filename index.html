@@ -1544,7 +1544,7 @@ document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
 });
 document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
 // City Store flips use actual buy-back prices, not Market resale values.
-let cityFlipRunning=false,cityFlipBusy=false,cityFlipCursor=0;
+let cityFlipRunning=false,cityFlipBusy=false,cityFlipCursor=0,cityFlipRecheckCursor=0;
 const cityFlipResults=new Map();
 function renderCityFlips(){
  const body=document.getElementById("cityFlipRows");if(!body)return;
@@ -1589,8 +1589,12 @@ async function startCityFlipScan(){
    while(cityFlipRunning&&document.getElementById("city-flips")?.classList.contains("active")){
      const existing=[...cityFlipResults.keys()];
      // Recheck a small rotating set of known deals before each new batch.
-     const rechecks=existing.slice(0,3).map(id=>items.find(x=>Number(x.id)===id)).filter(Boolean);
+     const n=Math.min(3,existing.length);
+     const rechecks=Array.from({length:n},(_,i)=>existing[(cityFlipRecheckCursor+i)%existing.length]).map(id=>items.find(x=>Number(x.id)===id)).filter(Boolean);
+     if(existing.length)cityFlipRecheckCursor=(cityFlipRecheckCursor+n)%existing.length;
      await Promise.all(rechecks.map(checkCityFlip));
+     if(rechecks.length)await new Promise(resolve=>setTimeout(resolve,1100));
+     if(!cityFlipRunning)break;
      const batch=items.slice(cityFlipCursor,cityFlipCursor+3);
      if(!batch.length){cityFlipCursor=0;continue;}
      await Promise.all(batch.map(checkCityFlip));
