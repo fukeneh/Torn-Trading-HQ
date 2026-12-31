@@ -4858,7 +4858,7 @@ document.addEventListener('click',function(event){
   const $ = id => document.getElementById(id);
   const cash = n => "$" + Math.round(Number(n)||0).toLocaleString("en-CA");
   async function fetchSupplyBankLogs(from,to) {
-    const params=new URLSearchParams({log:OPEN_LOG_IDS.join(","),limit:"5000",from:String(from),to:String(to)});
+    const params=new URLSearchParams({log:OPEN_LOG_IDS.join(","),limit:"5000",from:String(from),to:String(to),stats:"0"});
     const payload=await fetchSupplyJsonShared(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
     if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central log bank returned an invalid response. No supply-pack data was changed.");
     const activation=Number(payload.sync?.forwardOnlyActivatedAt);
