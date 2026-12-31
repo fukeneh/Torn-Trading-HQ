@@ -24,7 +24,7 @@
     <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
     <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails with consequences</div><div class="metric red" id="crimeCriticalFails">0</div><div class="small" id="crimeCriticalBreakdown">Injury / hospital: 0 · Jail: 0</div></div>
    </div>
-   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the current UTC calendar day. Previously recorded individual and Organized Crime history is preserved.</div></div>
+   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Imports your full available Torn crime history from the Central Log Bank, then refreshes as new logs arrive. Manually entered and previously saved crime records are preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
     <h2>Individual Crime History</h2>
@@ -55,7 +55,6 @@
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
   const CRIME_LOG_TYPES=[9010,9015,9020,9150,9155,9158];
-  const CRIME_WINDOW_SECONDS=24*60*60;
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
     for(const [key,value] of Object.entries(source)){
