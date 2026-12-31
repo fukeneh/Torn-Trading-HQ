@@ -68,6 +68,11 @@ export async function readLogs({from = null, to = null, types = [], limit = 1000
   `, [from, to, safeTypes, safeLimit]);
   return result.rows.map(row => ({...row.payload, id:row.id, log:row.log ?? row.payload?.log ?? row.payload?.details?.id, timestamp:Number(row.timestamp)}));
 }
+export async function getLogBankVersion() {
+  if (!await initStorage()) return null;
+  const result = await pool.query('SELECT max(stored_at) AS version FROM hq_logs');
+  return result.rows[0]?.version ? new Date(result.rows[0].version).toISOString() : null;
+}
 export async function getLogBankStats() {
   if (!await initStorage()) return {total:0,oldest:null,newest:null};
   const result = await pool.query(`
