@@ -279,6 +279,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="card"><div class="metric-label">Available wallet cash</div><div class="metric" id="gapWallet">Checking…</div><div class="small">Bulk purchases limited to current cash on hand</div></div>
     <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
   </div>
+  <div class="card" style="margin:12px 0">
+    <div class="row"><b>Opportunity categories</b><div class="controls"><button class="btn" type="button" id="gapCategoryAll">Select all</button><button class="btn" type="button" id="gapCategoryNone">Clear</button></div></div>
+    <details><summary id="gapCategorySummary">All categories</summary><div id="gapCategoryChoices" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px"></div></details>
+    <div class="small">Filters displayed opportunities only; the full scan continues in the background.</div>
+  </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
   <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale is the first price tier after a qualifying gap, not a guaranteed sale price. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
@@ -1291,6 +1296,33 @@ let gapScanBusy = false;
 let gapScanAuto = false;
 let gapScanAutoStarted = false;
 let gapOpportunityResults = [];
+// null means all categories, including newly discovered ones.
+let gapSelectedCategories = null;
+function gapCategoryOf(item) {
+  return String(item?.type ?? item?.category ?? item?.type_name ?? item?.category_name ?? item?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
+}
+function renderGapCategoryChoices() {
+  const host=document.getElementById("gapCategoryChoices");
+  const summary=document.getElementById("gapCategorySummary");
+  if(!host || !summary)return;
+  const categories=[...new Set(scannerCatalogue.map(gapCategoryOf))].sort((a,b)=>a.localeCompare(b));
+  host.replaceChildren();
+  for(const category of categories){
+    const label=document.createElement("label");
+    const input=document.createElement("input"); input.type="checkbox";
+    input.checked=gapSelectedCategories===null || gapSelectedCategories.has(category);
+    input.addEventListener("change",()=>{
+      if(gapSelectedCategories===null)gapSelectedCategories=new Set(categories);
+      if(input.checked)gapSelectedCategories.add(category);else gapSelectedCategories.delete(category);
+      if(categories.every(c=>gapSelectedCategories.has(c)))gapSelectedCategories=null;
+      renderGapCategoryChoices();renderGapOpportunities();
+    });
+    label.append(input,document.createTextNode(" "+category));host.append(label);
+  }
+  summary.textContent=gapSelectedCategories===null?"All categories":gapSelectedCategories.size+" categories selected";
+}
+document.getElementById("gapCategoryAll")?.addEventListener("click",()=>{gapSelectedCategories=null;renderGapCategoryChoices();renderGapOpportunities();});
+document.getElementById("gapCategoryNone")?.addEventListener("click",()=>{gapSelectedCategories=new Set();renderGapCategoryChoices();renderGapOpportunities();});
 const gapRawResults = new Map();
 function recalculateGapResults(){
  const raw=document.getElementById("gapMinRoi")?.value;
@@ -1348,13 +1380,13 @@ function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
     if(total<=0 || profit/total<minRoi/100) continue;
     candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:low.price,highPrice:high.price,units,total,average:total/units,maxBuy,profit,roi:total>0?profit/total*100:0,marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
   }
-  return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
+  return candidates.sort((a,b)=>b.profit-a.profit).map(c=>({...c,category:gapCategoryOf(item)}))[0]||null;
 }
 function renderGapOpportunities() {
   const body=document.getElementById("gapOpportunityRows");
   if(!body)return;
-  const rows=[...gapOpportunityResults].sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
-  body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="11" class="empty">No qualifying profitable gaps found in the scanned items yet.</td></tr>';
+  const rows=[...gapOpportunityResults].filter(d=>gapSelectedCategories===null || gapSelectedCategories.has(d.category || "Other / Uncategorised")).sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
+  body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="11" class="empty">No qualifying opportunities in the selected categories yet.</td></tr>';
 }
 async function scanMarketGapBatch() {
   if(!document.getElementById("market-opportunities")?.classList.contains("active")){gapScanAuto=false;return;}
@@ -1367,7 +1399,8 @@ async function scanMarketGapBatch() {
     if(!scannerCatalogue.length)await loadScannerCatalogue();
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
     const minJump=Math.max(5,Math.min(500,Number(document.getElementById("gapMinJump")?.value)||20));
-    const start=gapScanCursor, batch=scannerCatalogue.slice(start,start+30);
+    renderGapCategoryChoices();
+    const start=gapScanCursor; let batch=scannerCatalogue.slice(start,start+30);
     if(!batch.length){gapScanCursor=0;batch=scannerCatalogue.slice(0,30);}
     let checked=0,found=0;
     for(let i=0;i<batch.length;i+=3){
