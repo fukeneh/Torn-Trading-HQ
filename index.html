@@ -3708,14 +3708,14 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const categories=new Map();
     for(const pair of recentGroups){const category=categoryOfName(pair[1].item);if(!categories.has(category))categories.set(category,[]);categories.get(category).push(pair);}
     $ (ids[2]).innerHTML=recentGroups.length?[...categories.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([category,items])=>{
-      const totals=items.reduce((t,[key,g])=>{t.bought+=g.bought;t.spend+=g.spend;t.sold+=g.sold;t.gross+=g.gross;t.profit+=g.profit;return t;},{bought:0,spend:0,sold:0,gross:0,profit:0});
+      const totals=items.reduce((t,[key,g])=>{t.bought+=g.bought;t.spend+=g.spend;t.sold+=g.sold;t.gross+=g.gross;t.profit+=g.profit+g.foundProfit;return t;},{bought:0,spend:0,sold:0,gross:0,profit:0});
       const itemRows=items.sort((a,b)=>a[1].item.localeCompare(b[1].item)).map(([key,g])=>{
         const entry=Object.values(ledger.inventory).find(e=>String(e.item).trim().toLowerCase()===key);
         const stock=entry?Number(entry.quantity)||0:0;
         const avg=entry&&stock>0?Number(entry.averageCost)||0:null;
         const factor=saleFees(1).net;
         const target=avg!==null&&factor>0?Math.ceil(avg*1.25/factor):null;
-        const profit=g.profit;
+        const profit=g.profit+g.foundProfit;
         const itemRoi=g.sold>0&&g.cost>0?g.profit/g.cost*100:null;
         const nameClass=itemRoi===null?"roi-unsold":itemRoi>=25?"green":itemRoi>=5?"yellow":"red";
         const catalogueItem=[...inventoryCatalogue,...scannerCatalogue].find(i=>String(i.name).trim().toLowerCase()===key&&Number(i.id)>0);
