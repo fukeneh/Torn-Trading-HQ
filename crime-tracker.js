@@ -115,7 +115,8 @@
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
       if(category===9155||/\b(jail|jailed|going to jail)\b/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
-      if(category===9158||/\b(injur|injured|losing\s+[\d,]+\s+life|lost\s+[\d,]+\s+life)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}\n      const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);\n      if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
+      if(category===9158||/\b(injur|injured)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
+      const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);\n      if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
@@ -232,7 +233,8 @@
           if(record.outcome==="critical" && existing.outcome!=="critical"){
             existing.outcome="critical";changed=true;upgradedCount++;
           }
-          if(Number(record.lifeLostAmount)>Number(existing.lifeLostAmount||0)){existing.lifeLostAmount=record.lifeLostAmount;changed=true;}\n          if(record.criticalReason && existing.criticalReason!==record.criticalReason){
+          if(Number(record.lifeLostAmount)>Number(existing.lifeLostAmount||0)){existing.lifeLostAmount=record.lifeLostAmount;changed=true;}
+          if(record.criticalReason && existing.criticalReason!==record.criticalReason){
             existing.criticalReason=record.criticalReason;changed=true;
           }
           for(const field of ["injuryHospital","hospitalized","jailed","lifeLost"]){
@@ -283,7 +285,8 @@
     const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
     
     const injuryHospitalCount=individual.filter(x=>x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital").length;
-    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;\n    const lifeLostCount=individual.filter(x=>x.lifeLost===true||Number(x.lifeLostAmount)>0).length;
+    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;
+    const lifeLostCount=individual.filter(x=>x.lifeLost===true||Number(x.lifeLostAmount)>0).length;
     const critical=individual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||x.lifeLost===true||Number(x.lifeLostAmount)>0||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
     const failures=individual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
     $("crimeCriticalFails").textContent=critical.toLocaleString();
