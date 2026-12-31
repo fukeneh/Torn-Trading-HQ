@@ -194,6 +194,7 @@
       if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
       crimeTrackingStartedAt=activation;
       try{localStorage.setItem(CRIME_START_KEY,String(activation));}catch(_){}
+      render();
       const versionKey="tornTradingHQ.crimeLogBankVersion.v1";
       let lastVersion=null;
       try{lastVersion=localStorage.getItem(versionKey);}catch(_){}
