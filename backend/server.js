@@ -645,6 +645,7 @@ async function syncCentralLogBank() {
       // Finish any unfinished previous day as yesterday, using a fresh scan.
       p.day = day; p.todayDone = false; p.yesterdayDone = false;
       p.todayCursor = null; p.yesterdayCursor = null; p.liveCursor = null;
+      p.todayTo = null; p.liveTo = null;
       p.liveThrough = day; p.historyDone = false;
     }
     async function page(from, to, cursor) {
