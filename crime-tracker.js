@@ -204,7 +204,7 @@
       }
       // Fetch the full stored history only when the central bank has changed.
       // The status check is a lightweight MAX(stored_at) query, not a log scan.
-      const params=new URLSearchParams({limit:"5000"});
+      const params=new URLSearchParams({limit:"5000",stats:"0"});
       const controller=new AbortController();
       requestTimer=setTimeout(()=>controller.abort(),15000);
       const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
