@@ -627,90 +627,78 @@ function logEntriesFrom(payload) {
   if (payload?.log && typeof payload.log === 'object') return Object.values(payload.log);
   return [];
 }
+// UTC calendar-day priority: today, yesterday, then older history.
+// Each window is paged independently; saved logs are never deleted.
 async function syncCentralLogBank() {
   if (centralLogSyncBusy || !TORN_API_KEY) return;
   centralLogSyncBusy = true;
   try {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
+    const day = Math.floor(now/86400)*86400;
     const boundary = Math.floor(Date.parse('2026-12-29T00:00:00Z')/1000);
-    let state = await readState('central-log-bank-v1') || {};
-    // Version 2 replays the existing history window without deleting anything.
-    // Existing IDs are retained; the database's primary key makes the replay safe.
-    if (state.schemaVersion !== 2) {
-      state = {
-        ...state,
-        schemaVersion: 2,
-        backfillTo: now,
-        backfillComplete: false,
-        backfillNextQuery: null,
-        backfillFetched: 0,
-        backfillStartedAt: new Date().toISOString(),
-        liveNextQuery: null,
-        lastError: null
-      };
+    const state = await readState('central-log-bank-v1') || {};
+    // Preserve the existing historical cursor and all previously stored records.
+    const p = state.priorityV1 || {day, todayDone:false, yesterdayDone:false, liveThrough:day, historyDone:false};
+    state.priorityV1 = p;
+    if (p.day !== day) {
+      // Finish any unfinished previous day as yesterday, using a fresh scan.
+      p.day = day; p.todayDone = false; p.yesterdayDone = false;
+      p.todayCursor = null; p.yesterdayCursor = null; p.liveCursor = null;
+      p.liveThrough = day; p.historyDone = false;
     }
-    if (!Number.isSafeInteger(Number(state.backfillTo))) state.backfillTo = now;
-
-    // Drain one historical page at a time. Torn's next link (when supplied)
-    // carries its exact cursor, avoiding timestamp-boundary gaps.
-    if (!state.backfillComplete && state.backfillTo >= boundary) {
-      const query = state.backfillNextQuery
-        ? new URLSearchParams(state.backfillNextQuery)
-        : new URLSearchParams({limit:'100',from:String(boundary),to:String(state.backfillTo)});
+    async function page(from, to, cursor) {
+      const query = cursor ? new URLSearchParams(cursor) :
+        new URLSearchParams({limit:'100',from:String(from),to:String(to)});
       const payload = await tornGet('user/log?' + query.toString());
       const entries = logEntriesFrom(payload);
       const inserted = await saveLogs(entries);
-      const nextQuery = nextLogQuery(payload?._metadata?.links?.next);
-      if (nextQuery) {
-        state.backfillNextQuery = nextQuery;
-        state.backfillCapped = true;
-      } else {
-        state.backfillNextQuery = null;
-        const timestamps = entries.map(x=>Number(x?.timestamp)).filter(Number.isFinite);
-        if (entries.length >= 100) {
-          const oldest = Math.min(...timestamps);
-          if (!Number.isFinite(oldest) || oldest >= state.backfillTo) {
-            state.lastError = 'Backfill pagination did not advance; manual review required.';
-          } else {
-            state.backfillTo = oldest - 1;
-            state.backfillCapped = true;
-          }
-        } else {
-          state.backfillComplete = true;
-          state.backfillCompletedAt = new Date().toISOString();
-          state.backfillCapped = false;
-        }
+      let next = nextLogQuery(payload?._metadata?.links?.next);
+      if (!next && entries.length >= 100) {
+        const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
+        const upper = Number(query.get('to') || to);
+        if (!Number.isFinite(oldest) || oldest > upper) throw Error('Log pagination did not advance.');
+        if (oldest > from) next = new URLSearchParams({limit:'100',from:String(from),to:String(oldest-1)}).toString();
       }
-      state.backfillFetched = Number(state.backfillFetched || 0) + entries.length;
-      state.backfillInserted = Number(state.backfillInserted || 0) + inserted;
-      state.backfillLastPageCount = entries.length;
-      // Persist the historical cursor, but never block live ingestion on backfill.
-      state.lastError = null;
-      await saveState('central-log-bank-v1',state);
-    } else if (!state.backfillComplete) {
-      state.backfillComplete = true;
-      state.backfillCompletedAt = new Date().toISOString();
+      return {next, count:entries.length, inserted};
     }
-
-    // Live ingestion also uses Torn's exact next cursor if the 100-record page
-    // is full, so a busy activity window is drained rather than silently capped.
-    const liveFrom = Math.max(boundary, now - 180);
-    const liveQuery = state.liveNextQuery
-      ? new URLSearchParams(state.liveNextQuery)
-      : new URLSearchParams({limit:'100',from:String(liveFrom),to:String(now)});
-    const livePayload = await tornGet('user/log?' + liveQuery.toString());
-    const liveEntries = logEntriesFrom(livePayload);
-    const liveInserted = await saveLogs(liveEntries);
-    state.liveNextQuery = nextLogQuery(livePayload?._metadata?.links?.next);
-    state.liveFrom = liveFrom;
+    // First drain new activity, including any gap while the service was offline.
+    // A fixed upper bound is retained across pages so busy periods cannot starve older logs.
+    if (!p.todayDone) {
+      if (!p.todayTo) p.todayTo = now;
+      const r = await page(day,p.todayTo,p.todayCursor);
+      p.todayCursor = r.next;
+      if (!r.next) { p.todayDone = true; p.liveThrough = p.todayTo; p.todayTo = null; }
+      state.liveFetched = r.count; state.liveInserted = r.inserted;
+    } else {
+      if (!p.liveTo) p.liveTo = now;
+      const r = await page(Math.max(day,Number(p.liveThrough || day)-180),p.liveTo,p.liveCursor);
+      p.liveCursor = r.next;
+      if (!r.next) { p.liveThrough = p.liveTo; p.liveTo = null; }
+      state.liveFetched = r.count; state.liveInserted = r.inserted;
+    }
     state.lastSuccess = new Date().toISOString();
-    state.liveFetched = liveEntries.length;
-    state.liveInserted = liveInserted;
-    state.liveCapped = Boolean(state.liveNextQuery);
+    // Once today's initial scan is complete, work backwards one page per poll.
+    if (p.todayDone && !p.yesterdayDone) {
+      const r = await page(day-86400,day-1,p.yesterdayCursor);
+      p.yesterdayCursor = r.next;
+      if (!r.next) p.yesterdayDone = true;
+    } else if (p.todayDone && p.yesterdayDone && !p.historyDone) {
+      // Resume older history using the existing cursor, bounded below yesterday.
+      if (state.schemaVersion !== 3) {
+        state.schemaVersion = 3; state.backfillTo = day-86401;
+        state.backfillNextQuery = null; state.backfillComplete = false;
+      }
+      if (state.backfillTo < boundary) { p.historyDone = true; state.backfillComplete = true; }
+      else {
+        const r = await page(boundary,state.backfillTo,state.backfillNextQuery);
+        state.backfillNextQuery = r.next;
+        if (!r.next) { p.historyDone = true; state.backfillComplete = true; }
+      }
+    }
     state.lastError = null;
+    state.priority = {utcDay:new Date(day*1000).toISOString().slice(0,10),todayComplete:p.todayDone,yesterdayComplete:p.yesterdayDone,historyComplete:p.historyDone};
     await saveState('central-log-bank-v1',state);
-    if (state.liveCapped) console.warn('[central-log-bank] Live window has another page; it will be drained on the next poll.');
   } catch(error) {
     try {
       const state = await readState('central-log-bank-v1') || {};
@@ -719,11 +707,8 @@ async function syncCentralLogBank() {
       await saveState('central-log-bank-v1',state);
     } catch {}
     console.warn('[central-log-bank] Sync failed: '+String(error.message || error).slice(0,180));
-  } finally {
-    centralLogSyncBusy = false;
-  }
+  } finally { centralLogSyncBusy = false; }
 }
 
-app.listen(PORT, '0.0.0.0', () => console.log(`Torn Trading HQ API listening on ${PORT}`));
 setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
 setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
