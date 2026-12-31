@@ -2687,7 +2687,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
 
   function rebuildLedgerFromTransactions() {
     const rebuilt = {};
-    const kept = [...ledger.transactions].filter(tx => tx && tx.sourceLogId && ["Torn activity log", "Torn inventory snapshot", "Torn player trade", "Supply pack opening"].includes(tx.source))
+    // Preserve every saved transaction, including manual entries and future source types.
+    // Inventory reconstruction must never silently delete history because its source is unfamiliar.
+    const kept = [...ledger.transactions].filter(tx => tx && typeof tx === "object")
       .sort((a,b) => new Date(a.date) - new Date(b.date));
     for (const tx of kept) {
       const catalogueItem = resolveLedgerCatalogueItem(tx.item, tx.itemId);
