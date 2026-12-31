@@ -24,7 +24,7 @@
     <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
     <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails with consequences</div><div class="metric red" id="crimeCriticalFails">0</div><div class="small" id="crimeCriticalBreakdown">Injury / hospital: 0 · Jail: 0</div></div>
    </div>
-   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Imports your full available Torn crime history from the Central Log Bank, then refreshes as new logs arrive. Manually entered and previously saved crime records are preserved.</div></div>
+   <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Displays previously collected Torn crime logs and keeps collecting new logs from activation onward. It does not backfill older Torn history. Manually entered and previously saved crime records are preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
     <h2>Individual Crime History</h2>
@@ -174,7 +174,10 @@
       if(meta.source!=="postgresql"||!Array.isArray(meta.logs))throw new Error("Central activity log bank returned an invalid response.");
       const activation=Number(meta.sync?.forwardOnlyActivatedAt);
       if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
-      const params=new URLSearchParams({limit:"5000",from:String(activation),to:String(Math.floor(Date.now()/1000))});
+      // Read already-stored records for reporting, including those predating
+      // forward-only activation. This reads the database only; it does not
+      // request older records from Torn or change the ingestion cursor.
+      const params=new URLSearchParams({limit:"5000"});
       const controller=new AbortController();
       requestTimer=setTimeout(()=>controller.abort(),15000);
       const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
@@ -251,7 +254,7 @@
         individual.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(payload.sync?.forwardOnly?" · Forward-only tracking":"");status.textContent=payload.logs.length+" forward-period Torn log records checked · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(payload.sync?.forwardOnly?" · Forward-only tracking":"");status.textContent=payload.logs.length+" saved Torn log records checked (older records retained; new collection is forward-only) · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
       if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
