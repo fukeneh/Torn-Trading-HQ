@@ -77,7 +77,18 @@ export async function getLogBankStats() {
     FROM hq_logs
   `);
   const row = result.rows[0] || {};
-  return {total:Number(row.total || 0),oldest:row.oldest === null ? null : Number(row.oldest),newest:row.newest === null ? null : Number(row.newest)};
+  const byType = await pool.query(`
+    SELECT log_type, count(*)::int AS count
+    FROM hq_logs
+    GROUP BY log_type
+    ORDER BY count(*) DESC
+  `);
+  return {
+    total:Number(row.total || 0),
+    oldest:row.oldest === null ? null : Number(row.oldest),
+    newest:row.newest === null ? null : Number(row.newest),
+    byType:byType.rows.map(x=>({type:x.log_type===null?null:Number(x.log_type),count:Number(x.count)}))
+  };
 }
 
 export async function saveSnapshot(itemId, source, price, time = new Date()) {
