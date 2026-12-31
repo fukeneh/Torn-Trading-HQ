@@ -690,6 +690,8 @@ app.use((error, req, res, _next) => {
 // Import every individual Torn activity record. Torn's UI may visually group
 // similar events, but the API returns each event with its own unique ID.
 let centralLogSyncBusy = false;
+let databaseQuotaBackoffUntil = 0;
+const isDatabaseQuotaError = error => /quota|exceeded.*limit|limit.*exceeded/i.test(String(error?.message || error));
 function nextLogQuery(link) {
   if (!link || typeof link !== 'string') return null;
   try {
@@ -710,7 +712,7 @@ function logEntriesFrom(payload) {
 // Forward-only Central Log Bank ingestion. The activation timestamp is written
 // once and never moved backwards. Previously stored rows are left untouched.
 async function syncCentralLogBank() {
-  if (centralLogSyncBusy || !TORN_API_KEY) return;
+  if (centralLogSyncBusy || !TORN_API_KEY || Date.now() < databaseQuotaBackoffUntil) return;
   centralLogSyncBusy = true;
   try {
     if (!await initStorage()) return;
@@ -781,12 +783,16 @@ async function syncCentralLogBank() {
       ' types=' + eventTypes.join(',') + ' activation=' + new Date(activation*1000).toISOString() +
       ' cursor=' + state.forwardCursor + ' more=' + Boolean(next));
   } catch(error) {
-    try {
-      const state = await readState('central-log-bank-v1') || {};
-      state.lastError = String(error.message || error).slice(0,240);
-      state.lastAttempt = new Date().toISOString();
-      await saveState('central-log-bank-v1',state);
-    } catch {}
+    if (isDatabaseQuotaError(error)) {
+      databaseQuotaBackoffUntil = Date.now() + 5 * 60_000;
+    } else {
+      try {
+        const state = await readState('central-log-bank-v1') || {};
+        state.lastError = String(error.message || error).slice(0,240);
+        state.lastAttempt = new Date().toISOString();
+        await saveState('central-log-bank-v1',state);
+      } catch {}
+    }
     console.warn('[central-log-bank] Sync failed: '+String(error.message || error).slice(0,180));
   } finally { centralLogSyncBusy = false; }
 }
@@ -799,7 +805,7 @@ setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
 // across restarts, with UTC day boundaries and Torn's source timestamp.
 let networthBusy=false;
 async function sampleNetworth(){
- if(networthBusy||!TORN_API_KEY||!process.env.DATABASE_URL)return;
+ if(networthBusy||!TORN_API_KEY||!process.env.DATABASE_URL||Date.now()<databaseQuotaBackoffUntil)return;
  networthBusy=true;
  try{
   if(!await initStorage())return;
@@ -815,7 +821,7 @@ async function sampleNetworth(){
   if(!row){row={day,first:total,last:total,firstObservedAt:now,lastObservedAt:now,sourceTimestamp:n.timestamp??null};rows.push(row);}
   else {row.last=total;row.lastObservedAt=now;row.sourceTimestamp=n.timestamp??null;}
   await saveState('networth-audit-v1',rows);
- }catch(e){console.warn('[networth] '+String(e.message||e).slice(0,160));}
+ }catch(e){if(isDatabaseQuotaError(e))databaseQuotaBackoffUntil=Date.now()+5*60_000;console.warn('[networth] '+String(e.message||e).slice(0,160));}
  finally{networthBusy=false;}
 }
 app.get('/api/networth-history',async(req,res,next)=>{
