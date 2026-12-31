@@ -86,26 +86,52 @@ app.get('/api/connection-test', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Serialize every request made with the Torn key. A shared queue prevents the
-// price scanner, connection checks and Central Log Bank from bursting together.
-let tornRequestQueue = Promise.resolve();
+// Serialize every request made with the Torn key. Central Log Bank imports
+// jump ahead of market lookups, while a bounded normal queue prevents inventory
+// scans from building an hours-long backlog against Torn's API.
+let tornQueueActive = false;
+const tornPriorityQueue = [];
+const tornNormalQueue = [];
 let tornNextRequestAt = 0;
 let tornCooldownUntil = 0;
 let tornRateLimitStreak = 0;
 const TORN_REQUEST_GAP_MS = 1_100;
 const TORN_MAX_COOLDOWN_MS = 5 * 60_000;
+const TORN_MAX_PENDING_NORMAL = 12;
 const waitMs = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function runTornRequest(task) {
-  const request = tornRequestQueue.then(async () => {
-    const waitUntil = Math.max(tornNextRequestAt, tornCooldownUntil);
-    if (waitUntil > Date.now()) await waitMs(waitUntil - Date.now());
-    tornNextRequestAt = Date.now() + TORN_REQUEST_GAP_MS;
-    return task();
+function pumpTornQueue() {
+  if (tornQueueActive) return;
+  const job = tornPriorityQueue.shift() || tornNormalQueue.shift();
+  if (!job) return;
+  tornQueueActive = true;
+  (async () => {
+    try {
+      const waitUntil = Math.max(tornNextRequestAt, tornCooldownUntil);
+      if (waitUntil > Date.now()) await waitMs(waitUntil - Date.now());
+      tornNextRequestAt = Date.now() + TORN_REQUEST_GAP_MS;
+      job.resolve(await job.task());
+    } catch (error) {
+      job.reject(error);
+    } finally {
+      tornQueueActive = false;
+      pumpTornQueue();
+    }
+  })();
+}
+
+function runTornRequest(task, priority = false) {
+  return new Promise((resolve, reject) => {
+    if (!priority && tornNormalQueue.length >= TORN_MAX_PENDING_NORMAL) {
+      const error = new Error('Market refresh deferred because the Torn request queue is busy.');
+      error.status = 429;
+      reject(error);
+      return;
+    }
+    const job = {task, resolve, reject};
+    (priority ? tornPriorityQueue : tornNormalQueue).push(job);
+    pumpTornQueue();
   });
-  // Keep the queue usable after an individual request fails.
-  tornRequestQueue = request.catch(() => {});
-  return request;
 }
 
 function noteTornRateLimit(response, body) {
@@ -154,7 +180,7 @@ async function tornGet(path) {
       throw error;
     }
     return data;
-  });
+  }, /^user\\/log(?:\\?|$)/.test(path));
 }
 
 // Shared price coordinator: all callers, including the sampler, use the same
