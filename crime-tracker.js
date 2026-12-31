@@ -115,6 +115,7 @@
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
       if(category===9155||/\b(jail|jailed|going to jail)\b/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
+      if(/\b(hospital|hospitalized|hospitalised|going to the hospital)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;entry.hospitalized=true;entry.criticalReason="Hospital";}
       if(category===9158||/\b(injur|injured)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
       const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);
       if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
