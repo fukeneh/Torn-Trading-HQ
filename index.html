@@ -5020,6 +5020,7 @@ document.addEventListener('click',function(event){
   $("supplySummaryButton")?.addEventListener("click",showSupplySummary);
   $("closeSupplySummary")?.addEventListener("click",()=>{const panel=$("supplySummaryPanel");if(panel)panel.hidden=true;});
   function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
+  let reconciledSupplyBatches=null, reconciliationBusy=false;
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
   function deduplicateSupplyBatches(saved){
@@ -5042,7 +5043,7 @@ document.addEventListener('click',function(event){
     return saved.filter(b=>!duplicateManual.has(b.id||b.openingId));
   }
   window.getSupplyPackDailyTypeStats = function(dayKey) {
-    let saved=batches;
+    let saved=reconciledSupplyBatches||batches;
     try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
     const totals=new Map();
     for(const b of deduplicateSupplyBatches(saved)){
@@ -5089,7 +5090,7 @@ document.addEventListener('click',function(event){
     return {...totals,batches:rows};
   };
   window.getSupplyPackDailyCashRecovery = function(dayKey) {
-    let saved = batches;
+    let saved = reconciledSupplyBatches || batches;
     try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
     return deduplicateSupplyBatches(saved).reduce((tot,b) => {
       const date=new Date(b.date || b.startedAt || 0);
@@ -5425,7 +5426,6 @@ document.addEventListener('click',function(event){
   setInterval(()=>{void autoSupply();},60000);
   const originalSupplyBatches=batches;
   // Non-destructive report reconciliation. Original batches and ledger are never rewritten.
-  let reconciledSupplyBatches=null, reconciliationBusy=false;
   async function reconcileSupplyReports(){
     if(reconciliationBusy)return;
     reconciliationBusy=true;
