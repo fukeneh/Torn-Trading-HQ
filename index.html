@@ -335,6 +335,16 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 <div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Session purchases checked against your latest live Torn inventory. Missing from inventory = marked already listed. Items still in inventory show pricing and a clickable picture to open Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
 <div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
+<div class="section" id="dailyPerformanceSection">
+<div class="row"><div><h2>Daily trading performance</h2><div class="small">UTC calendar days · imported trading ledger · includes today so far</div></div></div>
+<div class="row" style="margin:12px 0;gap:10px;flex-wrap:wrap">
+<label>Metric <select id="dailyGraphMetric"><option value="profit">Realized profit</option><option value="netSales">Net sales</option><option value="buy">Purchase spend</option><option value="roi">ROI</option><option value="cost">Cost of goods sold</option></select></label>
+<label>Range <select id="dailyGraphRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="all">All recorded days</option></select></label>
+</div>
+<div id="dailyGraphSummary" class="small"></div>
+<div id="dailyGraphPlot" style="overflow-x:auto"></div>
+<div class="small">Each point represents one UTC day. Today is in progress. ROI uses known cost basis only; missing ROI is shown as a gap.</div>
+</div>
 <div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th><th>Actions</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed UTC daily sessions will appear here.</div></div>
 </section>
 <section id="player-trades" class="tab">
@@ -4080,6 +4090,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }).join("");
     $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
     const history = sessions.slice().sort((a,b) => Number(b.startedAt)-Number(a.startedAt));
+    renderDailyGraph(history);
     $("sessionHistoryRows").innerHTML = history.map(session => {
       const v=totals(session);
       const isCurrent = !session.endedAt;
@@ -4095,6 +4106,44 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }).join("");
     $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
   }
+  let dailyGraphSignature = "";
+  function renderDailyGraph(history) {
+    const metric = $("dailyGraphMetric").value, range = $("dailyGraphRange").value;
+    const today = dayStart(Date.now());
+    const rows = history.filter(s => s.dailyUtc && (range === "all" || Number(s.startedAt) >= today - (Number(range)-1)*DAY))
+      .sort((a,b)=>Number(a.startedAt)-Number(b.startedAt)).map(s=>{
+        const t=totals(s);
+        return {day:Number(s.startedAt), value:metric==="roi" ? (t.cost>0?t.roiProfit/t.cost*100:null) : t[metric]};
+      });
+    const signature=JSON.stringify([metric,range,rows]);
+    if(signature===dailyGraphSignature) return;
+    dailyGraphSignature=signature;
+    const plot=$("dailyGraphPlot"), summary=$("dailyGraphSummary");
+    const valid=rows.filter(r=>r.value!=null && Number.isFinite(r.value));
+    const format=v=>metric==="roi"?pct(v):((v<0?"-":"")+fmt(Math.abs(v)));
+    if(!valid.length){summary.textContent="No recorded values for this metric yet.";plot.innerHTML="";return;}
+    const last=valid[valid.length-1], previous=valid.length>1?valid[valid.length-2]:null;
+    summary.textContent=new Date(last.day).toISOString().slice(0,10)+" UTC: "+format(last.value)+(previous?" · Change vs previous recorded day: "+(last.value-previous.value>0?"+":"")+format(last.value-previous.value):"");
+    const W=Math.max(340,rows.length*52+80), H=230, left=66,right=18,top=18,bottom=38;
+    let min=Math.min(0,...valid.map(r=>r.value)),max=Math.max(0,...valid.map(r=>r.value));
+    if(min===max){max=min+1;}
+    const x=i=>rows.length===1?(left+W-right)/2:left+i*(W-left-right)/(rows.length-1);
+    const y=v=>top+(max-v)*(H-top-bottom)/(max-min);
+    const short=v=>{const a=Math.abs(v),unit=a>=1e9?"B":a>=1e6?"M":a>=1e3?"K":"";const div=unit==="B"?1e9:unit==="M"?1e6:unit==="K"?1e3:1;return (v<0?"-":"")+(metric==="roi"?"":"$")+(a/div).toFixed(a/div<10?1:0)+unit+(metric==="roi"?"%":"");};
+    let svg='<svg role="img" aria-label="Daily trading performance graph" viewBox="0 0 '+W+' '+H+'" style="width:100%;min-width:'+W+'px;max-height:300px;color:inherit">';
+    for(let i=0;i<=4;i++){const v=min+(max-min)*i/4, yy=y(v);svg+='<line x1="'+left+'" y1="'+yy+'" x2="'+(W-right)+'" y2="'+yy+'" stroke="currentColor" opacity=".15"/><text x="'+(left-6)+'" y="'+(yy+4)+'" text-anchor="end" font-size="10" fill="currentColor">'+short(v)+'</text>';}
+    svg+='<line x1="'+left+'" y1="'+y(0)+'" x2="'+(W-right)+'" y2="'+y(0)+'" stroke="currentColor" opacity=".35"/>';
+    let prev=null;
+    rows.forEach((r,i)=>{
+      if(r.value==null || !Number.isFinite(r.value)){prev=null;return;}
+      if(prev && r.day-prev.day===DAY) svg+='<line x1="'+x(prev.i)+'" y1="'+y(prev.value)+'" x2="'+x(i)+'" y2="'+y(r.value)+'" stroke="#22a879" stroke-width="2.5"/>';
+      prev={...r,i};
+      svg+='<circle cx="'+x(i)+'" cy="'+y(r.value)+'" r="4" fill="#22a879"><title>'+new Date(r.day).toISOString().slice(0,10)+' UTC: '+format(r.value)+'</title></circle>';
+    });
+    rows.forEach((r,i)=>{if(rows.length>20 && i%Math.ceil(rows.length/20)!==0 && i!==rows.length-1)return;svg+='<text x="'+x(i)+'" y="'+(H-12)+'" text-anchor="middle" font-size="10" fill="currentColor">'+new Date(r.day).toISOString().slice(5,10)+'</text>';});
+    plot.innerHTML=svg+'</svg>';
+  }
+  ["dailyGraphMetric","dailyGraphRange"].forEach(id=>$(id).addEventListener("change",()=>{dailyGraphSignature="";renderDailyGraph(sessions);}));
   function showSessionDetail(kind) {
     const panel=$("sessionDetailPanel"), title=$("sessionDetailTitle"), content=$("sessionDetailContent");
     const current=active(), shown=current||sessions[sessions.length-1]||null, txs=shown?transactionsFor(shown):[];
