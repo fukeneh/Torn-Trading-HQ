@@ -5095,9 +5095,9 @@ document.addEventListener('click',function(event){
     let saved=batches;
     try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
     const unique=new Map();
-    for(const b of saved){
+    for(const b of deduplicateSupplyBatches(saved)){
       const date=new Date(b.date||b.startedAt||0);
-      if(!Number.isFinite(date.getTime())||!supplyInReportWindow(date,dayKey)||!String(b.openingId||"").startsWith("auto-supply-"))continue;
+      if(!Number.isFinite(date.getTime())||!supplyInReportWindow(date,dayKey))continue;
       const key=String(b.id||b.openingId||((b.date||"")+"|"+(b.packs||0)));
       if(!unique.has(key))unique.set(key,b);
     }
@@ -5595,7 +5595,8 @@ document.addEventListener('click',function(event){
       if(daySelect.dataset.days!==opts.map(o=>o[0]).join(",")){daySelect.innerHTML=opts.map(o=>"<option value=\""+o[0]+"\">"+o[1]+"</option>").join("");daySelect.value=opts.some(o=>o[0]===selected)?selected:"today";daySelect.dataset.days=opts.map(o=>o[0]).join(",");}
       daySelect.onchange=()=>renderBatches();}
     const utcDay=daySelect&&daySelect.value!=="today"?daySelect.value:todayUTC;
-    const sessionBatches=batches.filter(b=>String(b.openingId||"").startsWith("auto-supply-")&&supplyInReportWindow(new Date(b.date||b.startedAt||0),daySelect&&daySelect.value!=="today"?utcDay:"rolling"));
+    // Include all saved opening sessions for the selected UTC day. Exact duplicates are excluded only when proven.
+    const sessionBatches=deduplicateSupplyBatches(batches).filter(b=>supplyInReportWindow(new Date(b.date||b.startedAt||0),daySelect&&daySelect.value!=="today"?utcDay:"rolling"));
     
     const currentBatch=sessionBatches[0]||null;
     const previewActive=!!(opening&&openingPreview&&supplyInReportWindow(new Date(opening.date||0),daySelect&&daySelect.value!=="today"?utcDay:"rolling"));
