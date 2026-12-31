@@ -330,12 +330,12 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <button type="button" class="card session-drill" data-session-detail="position" aria-expanded="false"><div class="metric-label">Session position vs start ▾</div><div class="metric" id="sessionPosition">—</div><div class="small" id="sessionPositionNote">Cash plus remaining session stock at cost</div></button>
   </div>
   <div class="section" id="sessionDetailPanel" hidden><div class="row"><h3 id="sessionDetailTitle">Calculation breakdown</h3><button type="button" class="btn" id="closeSessionDetail">Close</button></div><div id="sessionDetailContent"></div></div>
-  <div class="small" id="sessionDataNote">Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale. Sales count only against quantities purchased during this session, so sales of older listed stock are excluded unless they are indistinguishable from the same item bought during this session.</div>
+  <div class="small" id="sessionDataNote">Daily sessions are reconstructed from all available imported Torn activity logs, including earlier days. Historical wallet balances may be unavailable. Session results are calculated from imported Torn activity logs. Only completed sales count as revenue; simply posting an item for sale does not count as a sale. All completed sales within the UTC day are included, even when the stock was purchased on an earlier day.</div>
   <div class="notice" id="sessionRecoveryNotice" style="margin-top:12px">Checking saved session records…</div><button class="btn" id="recoverRecentSession" type="button" style="display:none;margin-top:10px">Build test session from last 15 minutes</button>
 </div>
 <div class="section"><div class="row"><div><h2>Items to list</h2><div class="small">Session purchases checked against your latest live Torn inventory. Missing from inventory = marked already listed. Items still in inventory show pricing and a clickable picture to open Torn Market.</div></div><span class="small" id="sessionReadyCount">0 items ready</span></div><div id="sessionProductGrid" class="session-products"><div class="empty">Start a session and make a purchase to see items here.</div></div></div>
 <div class="section"><div class="row"><h2>Session activity</h2><span class="small" id="sessionLastSync">Not synced yet</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Activity</th><th>Item</th><th>Qty</th><th>Price each</th><th>Fees</th><th>Net / profit</th></tr></thead><tbody id="sessionActivityRows"></tbody></table></div><div class="empty" id="sessionActivityEmpty">No purchases or completed sales in this session yet.</div></div>
-<div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th><th>Actions</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed sessions will appear here.</div></div>
+<div class="section"><h2>Previous sessions</h2><div class="tablewrap"><table><thead><tr><th>Started</th><th>Duration</th><th>Purchases</th><th>Net sales</th><th>Profit</th><th>ROI</th><th>Actions</th></tr></thead><tbody id="sessionHistoryRows"></tbody></table></div><div class="empty" id="sessionHistoryEmpty">Your completed UTC daily sessions will appear here.</div></div>
 </section>
 <section id="player-trades" class="tab">
   <div class="section">
@@ -3882,9 +3882,14 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         changed = true;
       }
     }
-    // Reconstruct missing calendar days after the app was closed, without
-    // changing the shared ledger or inventing historical wallet balances.
-    const first = sessions.filter(s => s.dailyUtc).reduce((min,s) => Math.min(min, Number(s.startedAt)), start);
+    // Backfill UTC days from the entire imported ledger, including activity
+    // predating the daily-session feature. Never modify the ledger itself.
+    const ledgerRows = typeof window.getTradingLedgerTransactions === "function" ? window.getTradingLedgerTransactions() : [];
+    const ledgerDays = ledgerRows.filter(tx => ["purchase","sale"].includes(tx.type))
+      .map(tx => new Date(tx.date).getTime())
+      .filter(t => Number.isFinite(t) && t <= now)
+      .map(dayStart);
+    const first = sessions.filter(s => s.dailyUtc).reduce((min,s) => Math.min(min, Number(s.startedAt)), ledgerDays.reduce((min,d) => Math.min(min,d), start));
     for (let d = first; d < start; d += DAY) {
       if (!sessions.some(s => s.dailyUtc && Number(s.startedAt) === d)) {
         sessions.push({id:"utc-"+d, dailyUtc:true, startedAt:d, endedAt:d+DAY, startingCash:null});
@@ -3998,7 +4003,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const knownCostUnits = txs.filter(tx=>tx.type==="sale").reduce((sum,tx)=>sum+Math.max(0,Number(tx.quantity||0)-Math.min(Number(tx.quantity||0),Number(tx.unknownCostSold||0))),0);
     $("sessionCogsUnits").textContent = knownCostUnits.toLocaleString() + " known-cost items sold";
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
-    const shownCash = shown ? (shown.endedAt ? (shown.endingCash ?? currentCash) : currentCash) : currentCash;
+    const shownCash = shown ? (shown.endedAt ? (shown.endingCash ?? null) : currentCash) : currentCash;
     $("sessionCash").textContent = shownCash == null ? "Unavailable" : fmt(shownCash);
     const remainingSessionCost = Math.max(0, t.buy - t.cost);
     const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
