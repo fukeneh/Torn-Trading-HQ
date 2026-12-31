@@ -5328,10 +5328,11 @@ document.addEventListener('click',function(event){
   // Automatic tracking starts at first launch, never replays unverified old history.
   // A fixed, persisted window is retried until the batch has been saved.
   const AUTO_KEY="tornTradingHQ.supplyAuto.v1";
-  let autoBusy=false;
+  let autoBusy=false,autoRetryAfter=0;
   function readAuto(){try{return JSON.parse(localStorage.getItem(AUTO_KEY)||"null");}catch(_){return null;}}
   function saveAuto(v){localStorage.setItem(AUTO_KEY,JSON.stringify(v));}
   async function autoSupply(){
+    if(Date.now()<autoRetryAfter)return;
     const status=$("openingLogStatus");
     const reportStatus=$("supplyImportStatus");
     if(autoBusy){if(reportStatus)reportStatus.textContent="Supply history import is already running…";return;}
@@ -5418,7 +5419,7 @@ document.addEventListener('click',function(event){
         // Keep the pending window and preview for retry; never discard saved batches.
         if(opening?.id===id){localStorage.removeItem(OPEN_KEY);opening=null;showOpening();}
       }
-    }catch(e){status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
+    }catch(e){if(/quota|exceeded.*limit|limit.*exceeded/i.test(String(e.message||e)))autoRetryAfter=Date.now()+5*60_000;status.textContent="Automatic supply tracking: "+(e.message||"retry pending");}
     finally{autoBusy=false;const el=$("supplyImportStatus");if(el&&status)el.textContent=status.textContent;}
   }
   // Run as soon as the page is ready; continue checking every minute.
