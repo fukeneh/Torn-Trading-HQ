@@ -4880,17 +4880,19 @@ document.addEventListener('click',function(event){
   const supplyReadCache=new Map();
   async function fetchSupplyJsonShared(url,label,ttlMs=15000){
     const now=Date.now(),cached=supplyReadCache.get(url);
-    if(cached&&cached.expiresAt>now)return cached.promise;
-    const promise=fetchSupplyJson(url,label).then(payload=>{
-      supplyReadCache.set(url,{promise:Promise.resolve(payload),expiresAt:Date.now()+ttlMs});
+    if(cached&&(cached.pending||cached.expiresAt>now))return cached.promise;
+    const entry={promise:null,expiresAt:now+ttlMs,pending:true};
+    entry.promise=fetchSupplyJson(url,label).then(payload=>{
+      entry.pending=false;entry.expiresAt=Date.now()+ttlMs;
       return payload;
     }).catch(error=>{
-      if(supplyReadCache.get(url)?.promise===promise)supplyReadCache.delete(url);
+      if(supplyReadCache.get(url)===entry)supplyReadCache.delete(url);
       throw error;
     });
-    supplyReadCache.set(url,{promise,expiresAt:now+ttlMs});
-    return promise;
+    supplyReadCache.set(url,entry);
+    return entry.promise;
   }
+
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let batches = [];
   let playerTrades = [];
