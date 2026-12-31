@@ -704,7 +704,7 @@ async function syncCentralLogBank() {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
     const day = Math.floor(now/86400)*86400;
-    const boundary = Math.floor(Date.parse('2026-12-29T00:00:00Z')/1000);
+    const boundary = 0; // Import the complete available Torn log history, not just the app's launch window.
     const state = await readState('central-log-bank-v1') || {};
     // Preserve the existing historical cursor and all previously stored records.
     const p = state.priorityV1 || {day, todayDone:false, yesterdayDone:false, liveThrough:day, historyDone:false};
@@ -737,7 +737,7 @@ async function syncCentralLogBank() {
       const entries = logEntriesFrom(payload);
       const inserted = await saveLogs(entries);
       const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
-      let next = nextLogQuery(payload?._metadata?.links?.next);
+      let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
       if (!next && entries.length >= 100) {
         const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
         const upper = Number(query.get('to') || to);
@@ -775,9 +775,12 @@ async function syncCentralLogBank() {
       if (!r.next) p.yesterdayDone = true;
     } else if (p.todayDone && p.yesterdayDone && !p.historyDone) {
       // Resume older history using the existing cursor, bounded below yesterday.
-      if (state.schemaVersion !== 3) {
-        state.schemaVersion = 3; state.backfillTo = day-86401;
+      if (state.schemaVersion !== 4) {
+        // Re-run the historical import from the earliest available timestamp.
+        // Existing rows remain untouched; saveLogs is idempotent by Torn log ID.
+        state.schemaVersion = 4; state.backfillTo = day-86401;
         state.backfillNextQuery = null; state.backfillComplete = false;
+        p.historyDone = false;
       }
       if (state.backfillTo < boundary) { p.historyDone = true; state.backfillComplete = true; }
       else {
