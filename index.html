@@ -1866,7 +1866,7 @@ async function top10CheckItem(item) {
   const resalePrice = Number(actual?.averageSalePrice) || reference;
   const net = Number(actual?.averageNetSalePrice) || saleFees(reference).net;
   const roi = (net-best.price)/best.price*100;
-  if (roi < TOP10_MIN_ROI && net - best.price <= BIG_MONEY_MIN_PROFIT) {
+  if (roi < TOP10_MIN_ROI) {
     top10Candidates = top10Candidates.filter(x => Number(x.itemId) !== Number(item.id));
     return;
   }
