@@ -5070,7 +5070,7 @@ document.addEventListener('click',function(event){
   };
   try{if(typeof window.refreshDashboardDailyMetrics==="function")window.refreshDashboardDailyMetrics();}catch(dailyRenderError){console.warn("Daily dashboard refresh skipped during supply-pack startup:",dailyRenderError);}
   function supplyInReportWindow(date,dayKey){
-    if(dayKey==="rolling"){const now=Date.now();return date.getTime()>now-86400000&&date.getTime()<=now;}
+    if(dayKey==="rolling")return tctDayForSupply(date)===tctDayForSupply(new Date());
     return tctDayForSupply(date)===dayKey;
   }
   function tctDayForSupply(date) {
