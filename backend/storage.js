@@ -35,7 +35,7 @@ export async function saveLogs(entries) {
   const safe = entries.filter(x => x && typeof x === 'object' && x.id !== undefined && x.id !== null)
     .map(x => ({
       log_id: String(x.id).slice(0, 160),
-      log_type: Number(x.log ?? x.details?.id ?? x.type) || null,
+      log_type: Number(x.log?.id ?? x.log ?? x.details?.id ?? x.type?.id ?? x.type) || null,
       occurred_at: Number.isFinite(Number(x.timestamp)) ? new Date(Number(x.timestamp) * 1000) : new Date(),
       payload: x
     }));
