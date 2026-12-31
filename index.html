@@ -1161,7 +1161,7 @@ async function fetchLiveDeals() {
     }
     const selected = scannerWatchlist.map(saved => scannerCatalogue.find(item => Number(item.id) === Number(saved.id))).filter(Boolean);
     const results = await Promise.all(selected.map(async item => {
-      const response = await fetch(TORN_API_BASE + "/api/market/" + encodeURIComponent(item.id));
+      const response = await opportunityMarketFetch(item.id);
       if (!response.ok) throw new Error("Market data request failed for " + item.name + " (HTTP " + response.status + ").");
       const payload = await response.json();
       const market = payload?.itemmarket ?? payload?.market?.itemmarket ?? payload;
