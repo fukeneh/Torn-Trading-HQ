@@ -15,8 +15,11 @@
   section.id="crime-tracker";section.className="tab";
   section.innerHTML=`
   <style>
-    #crimeRows tr.failure-row td { color:#dc2626 !important; }
-    #crimeRows tr.failure-row { background:rgba(220,38,38,.07); }
+    #crimeRows tr.failure-row td { color:#f97316 !important; }
+    #crimeRows tr.failure-row { background:rgba(249,115,22,.08); }
+    #crimeRows tr.critical-row td { color:#dc2626 !important; }
+    #crimeRows tr.critical-row { background:rgba(220,38,38,.07); }
+    #crime-tracker .metric.orange { color:#f97316 !important; }
     #crimeRows .consequence-check { color:#16a34a !important;font-weight:800;text-align:center;font-size:18px; }
     #crimeRows .consequence-none { color:#64748b !important;text-align:center; }
   </style>
@@ -26,8 +29,8 @@
     <div class="card"><div class="metric-label">Successful attempts</div><div class="metric green" id="crimeSuccesses">0</div></div>
     <div class="card"><div class="metric-label">Success rate</div><div class="metric green" id="crimeSuccessRate">—</div></div>
     <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
-    <div class="card"><div class="metric-label">Failed attempts</div><div class="metric red" id="crimeFailures">0</div></div>
-    <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
+    <div class="card"><div class="metric-label">Failed attempts</div><div class="metric orange" id="crimeFailures">0</div></div>
+    <div class="card"><div class="metric-label">Failure rate</div><div class="metric orange" id="crimeFailureRate">—</div></div>
     <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails with consequences</div><div class="metric red" id="crimeCriticalFails">0</div><div class="small" id="crimeCriticalBreakdown">Injury / hospital: 0 · Jail: 0</div></div>
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Displays previously collected Torn crime logs and keeps collecting new logs from activation onward. It does not backfill older Torn history. Manually entered and previously saved crime records are preserved.</div></div>
@@ -304,7 +307,7 @@
     $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{
       const injury=x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital";
       const jail=x.jailed===true||x.criticalReason==="Jail";
-      return '<tr class="'+((x.outcome==="failure"||x.outcome==="critical")?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td class="'+(injury?"consequence-check":"consequence-none")+'" title="'+(x.hospitalized?"Hospitalised":injury?"Injury":"No injury / hospital log")+'">'+(injury?"✓":"—")+'</td><td class="'+(jail?"consequence-check":"consequence-none")+'" title="'+(jail?"Jailed":"No jail log")+'">'+(jail?"✓":"—")+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>';
+      return '<tr class="'+(x.outcome==="critical"?"critical-row":x.outcome==="failure"?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td class="'+(injury?"consequence-check":"consequence-none")+'" title="'+(x.hospitalized?"Hospitalised":injury?"Injury":"No injury / hospital log")+'">'+(injury?"✓":"—")+'</td><td class="'+(jail?"consequence-check":"consequence-none")+'" title="'+(jail?"Jailed":"No jail log")+'">'+(jail?"✓":"—")+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>';
     }).join("");
     $("crimeEmpty").style.display=individual.length?"none":"block";
     $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
