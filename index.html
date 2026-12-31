@@ -274,7 +274,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="section">
   <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Start auto scan</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
   <div class="grid" style="margin:12px 0">
-    <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent listing price levels</div></div>
+    <div class="card"><div class="metric-label">Minimum price jump</div><input id="gapMinJump" type="number" min="5" max="500" value="20" style="width:100%"><div class="small">Percent increase between adjacent price levels within the first 15 listings</div></div>
     <div class="card"><div class="metric-label">Minimum net ROI (%)</div><input id="gapMinRoi" type="number" min="0" step="5" value="25" style="width:100%"><div class="small">Required profit after the 5% selling fee</div></div>
     <div class="card"><div class="metric-label">Available wallet cash</div><div class="metric" id="gapWallet">Checking…</div><div class="small">Bulk purchases limited to current cash on hand</div></div>
     <div class="card"><div class="metric-label">Sale fee</div><div class="metric">5%</div><div class="small">Mandatory fee deducted from resale proceeds</div></div>
@@ -286,7 +286,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Target resale requires at least three visible listings within 10% of the target; estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
+  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -1369,45 +1369,34 @@ function gapListingQuantity(listing) {
 }
 function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
   if(isNonResellableTradingItem(item))return null;
-  const market = marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
-  const listings = (Array.isArray(market?.listings) ? market.listings : [])
-    .map(x => ({price:Number(x?.price), quantity:gapListingQuantity(x)}))
-    .filter(x => Number.isFinite(x.price) && x.price > 0 && x.quantity > 0)
-    .sort((a,b) => a.price-b.price);
-  if(listings.length < 4 || !Number.isFinite(budget) || budget<=0) return null;
+  const market=marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
+  // Limit to the cheapest 15 individual listings BEFORE grouping price tiers.
+  // Quantity does not determine whether a price gap exists.
+  const listings=(Array.isArray(market?.listings)?market.listings:[])
+    .map(x=>({price:Number(x?.price),quantity:gapListingQuantity(x)}))
+    .filter(x=>Number.isFinite(x.price)&&x.price>0)
+    .sort((a,b)=>a.price-b.price).slice(0,15);
+  if(listings.length<2 || !Number.isFinite(budget) || budget<=0)return null;
   const tiers=[];
-  for(const listing of listings){
+  for(const x of listings){
     const last=tiers[tiers.length-1];
-    if(last && last.price===listing.price)last.quantity+=listing.quantity;
-    else tiers.push({...listing});
+    if(last&&last.price===x.price)last.quantity+=x.quantity;
+    else tiers.push({...x});
   }
   const candidates=[];
   for(let i=0;i<tiers.length-1;i++){
-    const low=tiers[i], high=tiers[i+1];
-    const jump=(high.price-low.price)/low.price*100;
-    if(jump<minJump)continue;
-    // A single expensive listing is not evidence of a realistic resale price.
-    // Require three separate visible listings in the next 10% price band.
-    const support=listings.filter(x=>x.price>=high.price && x.price<=high.price*1.10);
-    if(support.length<3)continue;
-    const sellNet=high.price*0.95;
+    const low=tiers[i], high=tiers[i+1], jump=(high.price-low.price)/low.price*100;
+    const roi=(high.price*0.95/low.price-1)*100;
+    if(jump<minJump || roi<minRoi || roi>300 || low.price>budget)continue;
     let units=0,total=0,maxBuy=0,firstBuy=0;
     for(const tier of tiers.slice(0,i+1)){
-      if(tier.price>sellNet)break;
       const take=Math.min(tier.quantity,Math.floor((budget-total)/tier.price));
-      if(take<=0)break;
-      if(!firstBuy)firstBuy=tier.price;
-      units+=take;total+=take*tier.price;maxBuy=tier.price;
+      if(take>0){if(!firstBuy)firstBuy=tier.price;units+=take;total+=take*tier.price;maxBuy=tier.price;}
     }
-    if(!units || !total)continue;
-    const profit=units*sellNet-total, roi=profit/total*100;
-    // Extreme gaps are usually sparse or anomalous markets, not reliable deals.
-    if(roi<minRoi || roi>300)continue;
-    // Do not report a gap whose upper buy tier is unaffordable.
-    if(maxBuy!==low.price)continue;
-    candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:firstBuy,highPrice:high.price,units,total,average:total/units,maxBuy,profit,roi,category:gapCategoryOf(item),marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
+    const profit=units?units*high.price*0.95-total:0;
+    candidates.push({item:item.name,itemId:Number(item.id),jump,lowPrice:tiers[0].price,highPrice:high.price,units,total,average:units?total/units:0,maxBuy:low.price,profit,roi,category:gapCategoryOf(item),marketUrl:"https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id)});
   }
-  return candidates.sort((a,b)=>b.profit-a.profit)[0]||null;
+  return candidates.sort((a,b)=>b.profit-a.profit||b.roi-a.roi)[0]||null;
 }
 function renderGapOpportunities() {
   const body=document.getElementById("gapOpportunityRows");
