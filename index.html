@@ -4095,10 +4095,32 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       String(tx.item || "").trim() && Number.isSafeInteger(Number(tx.quantity)) && Number(tx.quantity) > 0 &&
       Number.isFinite(Number(tx.price)) && Number(tx.price) >= 0 && !known.has(String(tx.sourceLogId)));
     if (!accepted.length) return {added:0,error:"No new valid transactions to add."};
+    const priorLiveQuantities=liveInventoryQuantities?{...liveInventoryQuantities}:null;
+    if(liveInventoryQuantities){
+      const deltas=new Map();
+      for(const tx of accepted){
+        if(tx.source!=="Torn player trade")continue;
+        const id=Number(tx.itemId),name=normalizeLedgerItemName(tx.item);
+        if(!Number.isSafeInteger(id)||id<=0)continue;
+        const row=deltas.get(id)||{name:name,delta:0};
+        row.delta+=(tx.type==="purchase"?1:-1)*Number(tx.quantity);
+        deltas.set(id,row);
+      }
+      for(const [id,row] of deltas){
+        const keys=Object.keys(liveInventoryQuantities).filter(key=>Number(key)===id||normalizeLedgerItemName(key)===row.name);
+        const current=keys.length?Math.max(...keys.map(key=>Number(liveInventoryQuantities[key])||0)):0;
+        const next=Math.max(0,current+row.delta);
+        for(const key of keys)liveInventoryQuantities[key]=next;
+        liveInventoryQuantities[String(id)]=next;
+        if(row.name)liveInventoryQuantities[row.name]=next;
+      }
+      try{localStorage.setItem(LIVE_QTY_KEY,JSON.stringify(liveInventoryQuantities));}catch(_){}
+    }
     ledger.transactions.push(...accepted);
     rebuildLedgerFromTransactions();
     if (!saveLedger()) {
       ledger.transactions = ledger.transactions.filter(tx => !accepted.some(a => a.sourceLogId === tx.sourceLogId));
+      if(priorLiveQuantities){liveInventoryQuantities=priorLiveQuantities;try{localStorage.setItem(LIVE_QTY_KEY,JSON.stringify(liveInventoryQuantities));}catch(_){}}
       rebuildLedgerFromTransactions();
       return {added:0,error:"Browser storage could not safely save these transactions."};
     }
