@@ -116,7 +116,8 @@
       entry.ids.push(String(log.id||""));
       if(category===9155||/\b(jail|jailed|going to jail)\b/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
       if(category===9158||/\b(injur|injured)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
-      const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);\n      if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
+      const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);
+      if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
@@ -194,7 +195,7 @@
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
       const parsed=parseCrimeLogs(payload.logs,catalogue);
-      const criticalLogs=payload.logs.filter(l=>[9155,9158].includes(Number(l.log?.id??l.log??l.type?.id??l.type??l.details?.id))||/crime\s+critical\s+fail/i.test(String(l.title??l.details?.title??"")));
+      const criticalLogs=payload.logs.filter(l=>[9155,9158,219].includes(Number(l.log?.id??l.log??l.type?.id??l.type??l.details?.id))||/crime\s+critical\s+fail|\bcritically\s+failed\b/i.test(String(l.title??l.details?.title??"")));
       const criticalCount=parsed.filter(x=>x.outcome==="critical").length;
       // Price each distinct reward using the current Torn Market quote, then
       // store the total value for that reward line (quantity × unit price).
@@ -323,7 +324,8 @@
     const rows=[["Type","Date","Crime","Outcome","Injury / hospital","Jail","Cash reward","Item reward market value","Expenses","Net result","Members / notes"]];
     for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,(x.injuryHospital||x.hospitalized||["Injury","Injury / hospital","Hospital"].includes(x.criticalReason))?"Yes":"No",(x.jailed||x.criticalReason==="Jail")?"Yes":"No",x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||""]);
     for(const x of organized)rows.push(["Organized",x.date,x.crimeType,x.outcome,x.factionCash,"",x.losses,"","Members: "+(x.members||[]).join("; ")+" | Allocations: "+(x.allocations||[]).map(a=>a.member+":"+a.amount+":"+a.status).join("; ")]);
-    const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
+    const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
+"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
   });
   document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll("main.wrap > section.tab").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab));}));
   $("crimeSyncNow").addEventListener("click",()=>void syncCrimeLogs());
