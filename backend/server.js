@@ -720,15 +720,23 @@ async function syncCentralLogBank() {
       const query = cursor ? new URLSearchParams(cursor) :
         new URLSearchParams({limit:'100',from:String(from),to:String(to)});
       const payload = await tornGet('user/log?' + query.toString());
-      const entries = logEntriesFrom(payload);
-      const inserted = await saveLogs(entries);
-      const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
       const responseShape = {
         keys:Object.keys(payload || {}).slice(0,20),
         logKind:Array.isArray(payload?.log)?'array':payload?.log===null?'null':typeof payload?.log,
         alternateLogKind:Array.isArray(payload?.logs)?'array':payload?.logs===null?'null':typeof payload?.logs,
+        hasMetadata:Boolean(payload?._metadata),
+        hasRecognizedLogField:Array.isArray(payload?.log) || Array.isArray(payload?.logs) ||
+          (payload?.log && typeof payload.log === 'object') || (payload?.logs && typeof payload.logs === 'object'),
         error:payload?.error?.error || payload?.error || null
       };
+      // An empty/unrecognised response is not a successful empty page. Keep the
+      // cursor untouched so the next poll retries instead of silently completing.
+      if (!responseShape.keys.length || !responseShape.hasRecognizedLogField) {
+        throw new Error('Torn log endpoint returned an unrecognised response shape: ' + JSON.stringify(responseShape));
+      }
+      const entries = logEntriesFrom(payload);
+      const inserted = await saveLogs(entries);
+      const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
       let next = nextLogQuery(payload?._metadata?.links?.next);
       if (!next && entries.length >= 100) {
         const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
@@ -745,13 +753,15 @@ async function syncCentralLogBank() {
       const r = await page(day,p.todayTo,p.todayCursor);
       p.todayCursor = r.next;
       if (!r.next) { p.todayDone = true; p.liveThrough = p.todayTo; p.todayTo = null; }
-      state.liveFetched = r.count; state.liveInserted = r.inserted; state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape; state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape;
+      state.liveFetched = r.count; state.liveInserted = r.inserted;
+      state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape;
     } else {
       if (!p.liveTo) p.liveTo = now;
       const r = await page(Math.max(day,Number(p.liveThrough || day)-180),p.liveTo,p.liveCursor);
       p.liveCursor = r.next;
       if (!r.next) { p.liveThrough = p.liveTo; p.liveTo = null; }
       state.liveFetched = r.count; state.liveInserted = r.inserted;
+      state.liveTypes = r.eventTypes; state.lastResponseShape = r.responseShape;
     }
     state.lastSuccess = new Date().toISOString();
     state.lastPageFetched = Number(state.liveFetched || 0);
