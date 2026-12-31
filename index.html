@@ -282,7 +282,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="card" style="margin:12px 0">
     <div class="row"><b>Opportunity categories</b><div class="controls"><button class="btn" type="button" id="gapCategoryAll">Select all</button><button class="btn" type="button" id="gapCategoryNone">Clear</button></div></div>
     <details><summary id="gapCategorySummary">All categories</summary><div id="gapCategoryChoices" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px"></div></details>
-    <div class="small">Filters displayed opportunities only; the full scan continues in the background.</div>
+    <div class="small">Selected categories are scanned first and shown in results. Remaining categories are scanned afterward.</div>
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
@@ -1292,6 +1292,7 @@ document.getElementById("scanFastMovers")?.addEventListener("click",()=>{
 });
 // Market gap scanner: scans small batches to respect Torn API rate limits.
 let gapScanCursor = 0;
+let gapScanRevision = 0;
 let gapScanBusy = false;
 let gapScanAuto = false;
 let gapScanAutoStarted = false;
@@ -1315,14 +1316,15 @@ function renderGapCategoryChoices() {
       if(gapSelectedCategories===null)gapSelectedCategories=new Set(categories);
       if(input.checked)gapSelectedCategories.add(category);else gapSelectedCategories.delete(category);
       if(categories.every(c=>gapSelectedCategories.has(c)))gapSelectedCategories=null;
-      renderGapCategoryChoices();renderGapOpportunities();
+      restartGapPriority();renderGapCategoryChoices();renderGapOpportunities();
     });
     label.append(input,document.createTextNode(" "+category));host.append(label);
   }
   summary.textContent=gapSelectedCategories===null?"All categories":gapSelectedCategories.size+" categories selected";
 }
-document.getElementById("gapCategoryAll")?.addEventListener("click",()=>{gapSelectedCategories=null;renderGapCategoryChoices();renderGapOpportunities();});
-document.getElementById("gapCategoryNone")?.addEventListener("click",()=>{gapSelectedCategories=new Set();renderGapCategoryChoices();renderGapOpportunities();});
+function restartGapPriority(){gapScanCursor=0;gapScanRevision++;}
+document.getElementById("gapCategoryAll")?.addEventListener("click",()=>{gapSelectedCategories=null;restartGapPriority();renderGapCategoryChoices();renderGapOpportunities();});
+document.getElementById("gapCategoryNone")?.addEventListener("click",()=>{gapSelectedCategories=new Set();restartGapPriority();renderGapCategoryChoices();renderGapOpportunities();});
 const gapRawResults = new Map();
 function recalculateGapResults(){
  const raw=document.getElementById("gapMinRoi")?.value;
@@ -1400,10 +1402,17 @@ async function scanMarketGapBatch() {
     if(!scannerCatalogue.length)throw new Error("Torn item catalogue is unavailable.");
     const minJump=Math.max(5,Math.min(500,Number(document.getElementById("gapMinJump")?.value)||20));
     renderGapCategoryChoices();
-    const start=gapScanCursor; let batch=scannerCatalogue.slice(start,start+30);
-    if(!batch.length){gapScanCursor=0;batch=scannerCatalogue.slice(0,30);}
+    const revision=gapScanRevision;
+    // Selected categories are scanned first; the rest follow without duplicate requests.
+    const ordered=gapSelectedCategories===null ? scannerCatalogue : [
+      ...scannerCatalogue.filter(item=>gapSelectedCategories.has(gapCategoryOf(item))),
+      ...scannerCatalogue.filter(item=>!gapSelectedCategories.has(gapCategoryOf(item)))
+    ];
+    const start=gapScanCursor; let batch=ordered.slice(start,start+30);
+    if(!batch.length){gapScanCursor=0;batch=ordered.slice(0,30);}
     let checked=0,found=0;
     for(let i=0;i<batch.length;i+=3){
+      if(revision!==gapScanRevision)break;
       const group=batch.slice(i,i+3);
       const results=await Promise.all(group.map(async item=>{
         try{
@@ -1426,6 +1435,7 @@ async function scanMarketGapBatch() {
       renderGapOpportunities();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
     }
+    if(revision!==gapScanRevision){if(status)status.textContent="Category selection changed; restarting with selected categories first.";return;}
     gapScanCursor=start+batch.length;
     const complete=gapScanCursor>=scannerCatalogue.length;
     if(complete){
