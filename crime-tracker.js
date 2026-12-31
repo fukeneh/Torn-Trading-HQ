@@ -62,6 +62,9 @@
   </div>`;
   main.appendChild(section);
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
+  const CRIME_START_KEY="tornTradingHQ.crimeTrackingStartedAt.v1";
+  let crimeTrackingStartedAt=0;
+  try{crimeTrackingStartedAt=Math.max(0,Number(localStorage.getItem(CRIME_START_KEY))||0);}catch(_){}
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
   const CRIME_LOG_TYPES=[9010,9015,9020,9150,9155,9158,217,218,219];
   function nestedValue(source,keys,depth=0){
@@ -189,6 +192,8 @@
       if(bankStatus.source!=="postgresql")throw new Error("Central activity log bank returned an invalid status.");
       const activation=Number(bankStatus.sync?.forwardOnlyActivatedAt);
       if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
+      crimeTrackingStartedAt=activation;
+      try{localStorage.setItem(CRIME_START_KEY,String(activation));}catch(_){}
       const versionKey="tornTradingHQ.crimeLogBankVersion.v1";
       let lastVersion=null;
       try{lastVersion=localStorage.getItem(versionKey);}catch(_){}
@@ -209,8 +214,9 @@
       payload.sync=bankStatus.sync;
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
-      const parsed=parseCrimeLogs(payload.logs,catalogue);
-      const criticalLogs=payload.logs.filter(l=>[9155,9158,219].includes(Number(l.log?.id??l.log??l.type?.id??l.type??l.details?.id))||/crime\s+critical\s+fail|\bcritically\s+failed\b/i.test(String(l.title??l.details?.title??"")));
+      const eligibleLogs=payload.logs.filter(l=>Number(l.timestamp)>=activation);
+      const parsed=parseCrimeLogs(eligibleLogs,catalogue);
+      const criticalLogs=eligibleLogs.filter(l=>[9155,9158,219].includes(Number(l.log?.id??l.log??l.type?.id??l.type??l.details?.id))||/crime\s+critical\s+fail|\bcritically\s+failed\b/i.test(String(l.title??l.details?.title??"")));
       const criticalCount=parsed.filter(x=>x.outcome==="critical").length;
       // Price each distinct reward using the current Torn Market quote, then
       // store the total value for that reward line (quantity × unit price).
@@ -312,13 +318,14 @@
   }
   function net(x){return Number(x.cashReward||0)+ (x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0)-Number(x.expenses||0);}
   function render(){
-    const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
+    const countedIndividual=crimeTrackingStartedAt?individual.filter(x=>Date.parse(x.date)>=crimeTrackingStartedAt*1000):individual;
+    const attempts=countedIndividual.length,success=countedIndividual.filter(x=>x.outcome==="success").length,netTotal=countedIndividual.reduce((s,x)=>s+net(x),0);
     
-    const injuryHospitalCount=individual.filter(x=>x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital").length;
-    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;
-    const lifeLostCount=individual.filter(x=>x.lifeLost===true||Number(x.lifeLostAmount)>0).length;
-    const critical=individual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||x.lifeLost===true||Number(x.lifeLostAmount)>0||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
-    const failures=individual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
+    const injuryHospitalCount=countedIndividual.filter(x=>x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital").length;
+    const jailCount=countedIndividual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;
+    const lifeLostCount=countedIndividual.filter(x=>x.lifeLost===true||Number(x.lifeLostAmount)>0).length;
+    const critical=countedIndividual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||x.lifeLost===true||Number(x.lifeLostAmount)>0||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
+    const failures=countedIndividual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
     $("crimeCriticalFails").textContent=critical.toLocaleString();
     $("crimeCriticalBreakdown").textContent="Injury / hospital: "+injuryHospitalCount.toLocaleString()+" · Jail: "+jailCount.toLocaleString()+" · Life lost: "+lifeLostCount.toLocaleString();
     $("crimeSuccesses").textContent=success.toLocaleString();$("crimeFailures").textContent=failures.toLocaleString();$("crimeFailureRate").textContent=attempts?(failures/attempts*100).toFixed(1)+"%":"—";
@@ -331,7 +338,7 @@
     $("crimeEmpty").style.display=individual.length?"none":"block";
     $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
     $("ocEmpty").style.display=organized.length?"none":"block";
-    const types=new Map();for(const x of individual){const t=types.get(x.crimeType)||{attempts:0,success:0,net:0};t.attempts++;if(x.outcome==="success")t.success++;t.net+=net(x);types.set(x.crimeType,t);}
+    const types=new Map();for(const x of countedIndividual){const t=types.get(x.crimeType)||{attempts:0,success:0,net:0};t.attempts++;if(x.outcome==="success")t.success++;t.net+=net(x);types.set(x.crimeType,t);}
     $("crimeStats").innerHTML='<div class="tablewrap"><table><thead><tr><th>Crime</th><th>Attempts</th><th>Success rate</th><th>Net result</th></tr></thead><tbody>'+[...types.entries()].sort((a,b)=>b[1].net-a[1].net).map(([name,t])=>'<tr><td>'+esc(name)+'</td><td>'+t.attempts+'</td><td>'+(t.success/t.attempts*100).toFixed(1)+'%</td><td class="'+(t.net>=0?"green":"red")+'">'+money(t.net)+'</td></tr>').join("")+'</tbody></table></div>';
   }
   function view(name){activeView=name;$("crimeIndividualPanel").hidden=name!=="individual";$("crimeOrganizedPanel").hidden=name!=="organized";$("crimeStatsPanel").hidden=name!=="stats";document.querySelectorAll("[data-crime-view]").forEach(b=>{b.classList.toggle("primary",b.dataset.crimeView===name);});}
