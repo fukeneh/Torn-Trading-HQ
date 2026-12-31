@@ -633,7 +633,7 @@ app.post('/api/crimes', async (req,res,next) => {
       const id=String(x?.id||''); const type=String(x?.crimeType||'').trim();
       const date=String(x?.date||''); const outcome=x?.outcome;
       const cash=Number(x?.cashReward||0), expenses=Number(x?.expenses||0);
-      if(!id||id.length>100||!type||type.length>100||!validDate(date)||!['success','failure'].includes(outcome)||
+      if(!id||id.length>100||!type||type.length>100||!validDate(date)||!['success','failure','critical'].includes(outcome)||
          !Number.isFinite(cash)||cash<0||!Number.isFinite(expenses)||expenses<0) throw new Error('An individual crime record has invalid fields.');
       const rewards=Array.isArray(x.rewards)?x.rewards.slice(0,100).map(r=>{
         const name=String(r?.name||'').trim(),quantity=Number(r?.quantity||1),value=r?.marketValue===null||r?.marketValue===undefined?null:Number(r.marketValue);
@@ -644,7 +644,7 @@ app.post('/api/crimes', async (req,res,next) => {
       }):[];
       const sourceLogIds=Array.isArray(x.sourceLogIds)?x.sourceLogIds.slice(0,100).map(v=>String(v).slice(0,64)):[];
       const outcomeId=x.outcomeId===null||x.outcomeId===undefined?null:String(x.outcomeId).slice(0,40);
-      return {id,crimeType:type,date:new Date(date).toISOString(),outcome,cashReward:cash,expenses,rewards,sourceLogIds,outcomeId,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
+      return {id,crimeType:type,date:new Date(date).toISOString(),outcome,criticalReason:['Jail','Injury','Injury / hospital','Hospital'].includes(x.criticalReason)?x.criticalReason:null,injuryHospital:x.injuryHospital===true,hospitalized:x.hospitalized===true,jailed:x.jailed===true,cashReward:cash,expenses,rewards,sourceLogIds,outcomeId,notes:String(x.notes||'').slice(0,1000),createdAt:String(x.createdAt||new Date().toISOString())};
     });
     const cleanOrganized=organized.map(x=>{
       const id=String(x?.id||''),type=String(x?.crimeType||'').trim(),date=String(x?.date||'');
