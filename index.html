@@ -1413,6 +1413,39 @@ function renderGapTable(id,results) {
   const rows=[...results].filter(d=>gapSelectedCategories===null || gapSelectedCategories.has(d.category || "Other / Uncategorised")).sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
   body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="11" class="empty">No qualifying opportunities in the selected categories yet.</td></tr>';
 }
+// Revalidate previously found deals before advancing the catalogue scan.
+let gapRecheckCursor=0;
+async function recheckGapDeals(minJump,revision){
+  const ids=[...new Set([...gapOpportunityResults,...gapCheapResults].map(x=>x.itemId))];
+  if(!ids.length)return;
+  const count=Math.min(3,ids.length);
+  const selected=Array.from({length:count},(_,i)=>ids[(gapRecheckCursor+i)%ids.length]);
+  gapRecheckCursor=(gapRecheckCursor+count)%ids.length;
+  await Promise.all(selected.map(async id=>{
+    const item=scannerCatalogue.find(x=>Number(x.id)===id);
+    if(!item)return;
+    let payload=null;
+    try{const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(id));if(response.ok)payload=await response.json();}catch(_){}
+    if(revision!==gapScanRevision)return;
+    gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==id);
+    gapCheapResults=gapCheapResults.filter(x=>x.itemId!==id);
+    gapRawResults.delete(id);
+    if(payload){
+      const raw=document.getElementById("gapMinRoi")?.value;
+      const roi=raw===""?25:Math.max(0,Number(raw)||0);
+      const cash=window.tornDashboardCash;
+      const budget=cash==null?null:Number(cash);
+      gapRawResults.set(id,{item,payload,minJump});
+      if(budget!=null&&Number.isFinite(budget)&&budget>0){
+        const normal=analyseMarketGap(item,payload,minJump,roi,budget);
+        const cheap=analyseMarketGap(item,payload,minJump,roi,budget,200);
+        if(normal)gapOpportunityResults.push(normal);
+        if(cheap)gapCheapResults.push(cheap);
+      }
+    }
+  }));
+  renderGapOpportunities();
+}
 async function scanMarketGapBatch() {
   if(!document.getElementById("market-opportunities")?.classList.contains("active")){gapScanAuto=false;return;}
   if(gapScanBusy)return;
@@ -1431,6 +1464,8 @@ async function scanMarketGapBatch() {
       ...scannerCatalogue.filter(item=>gapSelectedCategories.has(gapCategoryOf(item))),
       ...scannerCatalogue.filter(item=>!gapSelectedCategories.has(gapCategoryOf(item)))
     ];
+    await recheckGapDeals(minJump,revision);
+    if(revision!==gapScanRevision)return;
     const start=gapScanCursor; let batch=ordered.slice(start,start+30);
     if(!batch.length){gapScanCursor=0;batch=ordered.slice(0,30);}
     let checked=0,found=0;
@@ -1489,7 +1524,8 @@ async function scanMarketGapBatch() {
 }
 document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
   if(gapScanAuto){gapScanAuto=false;const button=document.getElementById("scanMarketGaps");if(button)button.textContent="Start auto scan";const badge=document.getElementById("gapScanBadge");if(badge)badge.textContent="PAUSED";const status=document.getElementById("gapScanStatus");if(status)status.textContent="Auto scan paused. Press Start auto scan to resume from the next batch.";return;}
-  if(gapScanCursor===0){gapRawResults.clear();gapOpportunityResults=[];gapCheapResults=[];renderGapOpportunities();}
+  // Retain previous deals so they can be revalidated before scanning new items.
+  if(gapScanCursor===0)gapRecheckCursor=0;
   gapScanAuto=true;scanMarketGapBatch();
 });
 document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
