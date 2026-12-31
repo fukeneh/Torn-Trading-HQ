@@ -2173,8 +2173,20 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     draw();
     loadInventoryLivePrices(rows, draw);
     scheduleInventoryMarketRefresh();
+    scheduleInventoryBazaarRefresh();
     return rows.length;
   }
+  function scheduleInventoryBazaarRefresh(delay = 150_000) {
+    if (scheduleInventoryBazaarRefresh.timer) return;
+    scheduleInventoryBazaarRefresh.timer = window.setTimeout(async () => {
+      scheduleInventoryBazaarRefresh.timer = null;
+      const rows = loadInventoryLivePrices.latestRows || [];
+      const redraw = loadInventoryLivePrices.latestRedraw;
+      if (rows.length && !document.hidden) await loadInventoryLivePrices(rows, redraw);
+      scheduleInventoryBazaarRefresh();
+    }, delay);
+  }
+
   async function loadInventoryLivePrices(rows, redraw) {
     loadInventoryLivePrices.latestRows = rows;
     loadInventoryLivePrices.latestRedraw = redraw;
@@ -2241,8 +2253,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const queue = rows.filter(item => {
       if (!item.id) return false;
       const previous = inventoryLivePrices.get(String(item.id));
-      const missingMarket = !previous?.marketUrl || previous?.marketStale;
-      const missingBazaar = !previous?.bazaarUrl || previous?.bazaarStale;
+      const missingMarket = !previous?.marketUrl || previous?.marketStale || (Number(previous?.marketExpiresAt) > 0 && Number(previous.marketExpiresAt) <= now);
+      const missingBazaar = !previous?.bazaarUrl || previous?.bazaarStale || (Number(previous?.bazaarExpiresAt) > 0 && Number(previous.bazaarExpiresAt) <= now);
       return (missingMarket || missingBazaar) &&
         now - Number(previous?.lastCheckedAt || 0) >= 30_000;
     });
