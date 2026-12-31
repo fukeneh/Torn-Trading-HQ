@@ -2301,8 +2301,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
             const marketPrices = listings.map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
             if (marketPrices.length) {
               result.marketPrice = Math.min(...marketPrices);
-              result.marketStale = false;
-              result.marketExpiresAt = Date.now() + 30_000;
+              result.marketStale = Boolean(payload?.stale);
+              result.marketExpiresAt = result.marketStale ? Date.now() : Date.now() + 30_000;
               result.marketUrl = "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(item.id);
             } else {
               result.marketError = "No active listings";
@@ -2342,8 +2342,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
             if (valid.length) {
               const listing = valid[0];
               result.bazaarPrice = listing.price;
-              result.bazaarStale = false;
-              result.bazaarExpiresAt = Date.now() + 150_000;
+              result.bazaarStale = Boolean(payload?.stale);
+              result.bazaarExpiresAt = result.bazaarStale ? Date.now() : Date.now() + 150_000;
               result.bazaarSeller = listing.player;
               result.bazaarObservedAt = bazaarObservedAt(listing, payload);
               // Open the seller's Bazaar with this exact item highlighted; view-only.
@@ -2461,8 +2461,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
               ...previous,
               marketPrice: Math.min(...prices),
               marketCheckedAt: Date.now(),
-              marketExpiresAt: Date.now() + 30_000,
-              marketStale: false,
+              marketExpiresAt: payload?.stale ? Date.now() : Date.now() + 30_000,
+              marketStale: Boolean(payload?.stale),
               marketError: ""
             });
             refreshed++;
