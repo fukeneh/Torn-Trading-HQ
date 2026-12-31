@@ -2976,8 +2976,15 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     } catch (e) { console.warn("Could not read saved Torn inventory quantities."); }
     for (const tx of ledger.transactions) {
       if (tx.type !== "sale" || !Number.isFinite(Number(tx.knownCostBasis)) || tx.knownCostBasis == null) continue;
-      const gross = Number(tx.quantity) * Number(tx.price);
-      if (Number.isFinite(gross)) tx.realizedProfit = gross - Number(tx.fees || 0) - Number(tx.knownCostBasis);
+      const quantity = Number(tx.quantity), gross = quantity * Number(tx.price);
+      if (quantity > 0 && Number.isFinite(gross)) {
+        const unknown = Math.min(quantity, Math.max(0, Number(tx.unknownCostSold) || 0));
+        const estimated = Math.min(unknown, Math.max(0, Number(tx.estimatedCostSold) || 0));
+        const recognizedUnits = quantity - unknown + estimated;
+        const estimatedCost = estimated * Math.max(0, Number(tx.estimatedUnitCost) || 0);
+        tx.realizedProfit = (gross - Number(tx.fees || 0)) * recognizedUnits / quantity -
+          Number(tx.knownCostBasis) - estimatedCost;
+      }
     }
     applyLiveQuantitiesToLedger();
   }
@@ -3229,7 +3236,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       const unknownSold = qty - knownSold;
       unknownSoldForTx = unknownSold;
       knownCostBasis = knownSold * current.averageCost;
-      profit = gross - fees - knownCostBasis;
+      profit = (gross - fees) * knownSold / qty - knownCostBasis;
       current.costedQuantity -= knownSold;
       current.unknownCostQuantity -= unknownSold;
       current.quantity -= qty;
