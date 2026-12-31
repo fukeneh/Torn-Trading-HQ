@@ -2714,7 +2714,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         tx.averageCostAfter = current.costedQuantity ? current.averageCost : null;
         tx.unknownCostAdded = openingQty;
         rebuilt[key] = current;
-      } else if (tx.type === "purchase" && Number.isFinite(price) && (price > 0 || tx.source === "Supply pack opening")) {
+      } else if (tx.type === "purchase" && Number.isFinite(price) && (price > 0 || ["Supply pack opening","Torn player trade"].includes(tx.source))) {
         const oldCosted = current.costedQuantity;
         const nextCosted = oldCosted + qty;
         current.averageCost = ((oldCosted * current.averageCost) + (qty * price)) / nextCosted;
@@ -2723,9 +2723,17 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         tx.averageCostAfter = current.averageCost;
         tx.realizedProfit = 0;
         rebuilt[key] = current;
-      } else if (tx.type === "consume" && tx.source === "Supply pack opening") {
+      } else if (tx.type === "consume" && ["Supply pack opening","Torn player trade"].includes(tx.source)) {
+        if (tx.source === "Torn player trade" && qty > current.quantity) {
+          const untracked = qty - current.quantity;
+          current.quantity += untracked;
+          current.unknownCostQuantity += untracked;
+        }
         const known = Math.min(qty, current.costedQuantity);
         const unknown = Math.min(qty-known, current.unknownCostQuantity);
+        tx.knownCostBasis = known * current.averageCost;
+        tx.unknownCostConsumed = unknown;
+        tx.realizedProfit = 0;
         current.costedQuantity -= known;
         current.unknownCostQuantity -= unknown;
         current.quantity -= known+unknown;
@@ -2748,7 +2756,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         tx.estimatedCostSold = estimatedSold;
         tx.estimatedUnitCost = estimatedSold ? suggestedBasis : null;
         const gross = qty * price;
-        const marketFee = ["Abroad","City Store"].includes(tx.channel) ? 0 : gross * 0.05;
+        const marketFee = ["Abroad","City Store","Player Trade"].includes(tx.channel) ? 0 : gross * 0.05;
         const anonymousFee = !["Abroad","City Store"].includes(tx.channel) && tx.anonymous && gross > 1000000 ? gross * 0.10 : 0;
         current.estimatedCostQuantity = Math.max(0, (Number(current.estimatedCostQuantity) || 0) - knownSold);
       current.costedQuantity -= knownSold;
@@ -4083,7 +4091,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     if (!Array.isArray(incoming) || !incoming.length) return {added:0,error:"No valid transactions were supplied."};
     const known = new Set(ledger.transactions.map(tx => String(tx.sourceLogId || "")));
     const accepted = incoming.filter(tx => tx && tx.sourceLogId && ["Torn player trade","Supply pack opening"].includes(tx.source) &&
-      (tx.type === "purchase" || (tx.type === "consume" && tx.source === "Supply pack opening")) && String(tx.item || "").trim() && Number.isSafeInteger(Number(tx.quantity)) && Number(tx.quantity) > 0 &&
+      (tx.type === "purchase" || (tx.type === "consume" && ["Supply pack opening","Torn player trade"].includes(tx.source)) || (tx.type === "sale" && tx.source === "Torn player trade")) &&
+      String(tx.item || "").trim() && Number.isSafeInteger(Number(tx.quantity)) && Number(tx.quantity) > 0 &&
       Number.isFinite(Number(tx.price)) && Number(tx.price) >= 0 && !known.has(String(tx.sourceLogId)));
     if (!accepted.length) return {added:0,error:"No new valid transactions to add."};
     ledger.transactions.push(...accepted);
