@@ -164,7 +164,17 @@
     if(status)status.textContent="Checking central Log Bank…";
     let requestTimer;
     try{
-      const params=new URLSearchParams({limit:"5000"});
+      const metaParams=new URLSearchParams({limit:"1"});
+      const metaController=new AbortController();
+      requestTimer=setTimeout(()=>metaController.abort(),15000);
+      const metaResponse=await fetch(API+"/api/log-bank?"+metaParams.toString(),{cache:"no-store",signal:metaController.signal});
+      const meta=await metaResponse.json();
+      clearTimeout(requestTimer);requestTimer=null;
+      if(!metaResponse.ok)throw new Error(meta.details||meta.error||"Crime log status request failed");
+      if(meta.source!=="postgresql"||!Array.isArray(meta.logs))throw new Error("Central activity log bank returned an invalid response.");
+      const activation=Number(meta.sync?.forwardOnlyActivatedAt);
+      if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
+      const params=new URLSearchParams({limit:"5000",from:String(activation),to:String(Math.floor(Date.now()/1000))});
       const controller=new AbortController();
       requestTimer=setTimeout(()=>controller.abort(),15000);
       const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
@@ -172,11 +182,7 @@
       clearTimeout(requestTimer);requestTimer=null;
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
-      const activation=Number(payload.sync?.forwardOnlyActivatedAt);
-      if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
-      const lowerBound=Math.max(activation,Math.floor(Date.now()/1000)-86400*365*20);
-      const newLogs=payload.logs.filter(log=>Number(log.timestamp)>=lowerBound);
-      payload.logs=newLogs;
+      payload.sync=meta.sync;
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
       const parsed=parseCrimeLogs(payload.logs,catalogue);
