@@ -5888,4 +5888,29 @@ window.addEventListener("load",()=>{
  window.addEventListener("load",()=>{void refresh();setInterval(refresh,300000);});
 })();
 </script>
+<script>
+/* Prefer the official Android Torn app for external deal links. */
+(function(){
+  if (!/Android/i.test(navigator.userAgent)) return;
+  document.addEventListener("click",function(e){
+    const a=e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    let url;
+    try { url=new URL(a.href); } catch (_) { return; }
+    if (url.protocol!=="https:" || !["www.torn.com","torn.com"].includes(url.hostname)) return;
+    if (!a.matches('a[target="_blank"]')) return;
+    const intent="intent://"+url.host+url.pathname+url.search+url.hash+
+      "#Intent;scheme=https;package=com.ionicframework.tornv2301860;S.browser_fallback_url="+encodeURIComponent(url.href)+";end";
+    e.preventDefault();
+    // A separate browsing context keeps HQ out of the external navigation history.
+    const launch=document.createElement("a");
+    launch.href=intent;
+    launch.target="_blank";
+    launch.rel="noopener noreferrer";
+    document.body.appendChild(launch);
+    launch.click();
+    launch.remove();
+  },true);
+})();
+</script>
 </body></html>
