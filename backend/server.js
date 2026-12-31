@@ -387,8 +387,9 @@ app.get('/api/logs', async (req, res, next) => {
     if (types.length > 20 || types.some(x => !Number.isSafeInteger(x) || x < 1)) return res.status(400).json({error:'Invalid log type selection.'});
     if (!await initStorage()) return res.status(503).json({error:'Central activity log database is unavailable.'});
     const sync = await readState('central-log-bank-v1');
-    if (!sync?.backfillComplete) return res.status(503).json({error:'Central activity history is still being imported. No partial log results were returned.'});
-    if (sync.lastError) return res.status(503).json({error:'Central activity log ingestion needs attention: '+sync.lastError});
+    // Return available logs while historical backfill runs; sync metadata reports completeness.
+    // An incomplete backfill must not prevent newly completed sales from being imported.
+    // Previously saved logs remain readable even if the latest ingestion attempt failed.
     const logs = await readLogs({from,to,types,limit});
     res.set('Cache-Control','no-store');
     res.json({log:logs,source:'postgresql',sync,fetchedAt:new Date().toISOString()});
@@ -684,13 +685,9 @@ async function syncCentralLogBank() {
       state.backfillFetched = Number(state.backfillFetched || 0) + entries.length;
       state.backfillInserted = Number(state.backfillInserted || 0) + inserted;
       state.backfillLastPageCount = entries.length;
-      // Drain historical pages separately; do not make a second Torn API call
-      // for live logs in the same cycle while the backfill is still running.
-      if (!state.backfillComplete) {
-        state.lastError = null;
-        await saveState('central-log-bank-v1',state);
-        return;
-      }
+      // Persist the historical cursor, but never block live ingestion on backfill.
+      state.lastError = null;
+      await saveState('central-log-bank-v1',state);
     } else if (!state.backfillComplete) {
       state.backfillComplete = true;
       state.backfillCompletedAt = new Date().toISOString();
