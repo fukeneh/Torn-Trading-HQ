@@ -5862,11 +5862,44 @@ document.addEventListener('click',function(event){
     return {id,detail,given,received,cashGiven,cashReceived,givenItemValue,receivedItemValue,totalGivenValue,totalReceivedValue,valueDifference:totalReceivedValue-totalGivenValue,ready:true};
   }
   function tradeItemsText(items){return items.length?items.map(x=>x.quantity+" × "+x.name).join(", "):"—";}
+  function tradeAlreadyImported(id){
+    const prefix="trade:"+String(id)+":";
+    return (window.getTradingLedgerTransactions?.()||[]).some(tx=>String(tx.sourceLogId||"").startsWith(prefix));
+  }
+  function buildTradeLedgerTransactions(trade,preview){
+    const date=tradeDate(trade);
+    if(!Number.isFinite(date.getTime()))throw new Error("Torn did not provide a valid trade completion date.");
+    const stamp=date.toISOString(),id=String(preview.id),out=[];
+    const givenValue=preview.given.reduce((n,x)=>n+(Number(x.marketValue)||0),0);
+    const receivedValue=preview.received.reduce((n,x)=>n+(Number(x.marketValue)||0),0);
+    if(preview.received.length){
+      if(!(receivedValue>0))throw new Error("Received item values are unavailable; nothing was imported.");
+      const consideration=Math.max(0,Number(preview.totalGivenValue)-Number(preview.cashReceived));
+      for(const item of preview.given)out.push({sourceLogId:"trade:"+id+":given:"+item.index,type:"consume",source:"Torn player trade",date:stamp,item:item.name,itemId:item.itemId,quantity:item.quantity,price:0,channel:"Player Trade"});
+      for(const item of preview.received){
+        const allocated=consideration*(Number(item.marketValue)||0)/receivedValue;
+        out.push({sourceLogId:"trade:"+id+":received:"+item.index,type:"purchase",source:"Torn player trade",date:stamp,item:item.name,itemId:item.itemId,quantity:item.quantity,price:allocated/item.quantity,channel:"Player Trade"});
+      }
+    }else if(preview.given.length){
+      const proceeds=Math.max(0,Number(preview.cashReceived)-Number(preview.cashGiven));
+      if(proceeds>0&&givenValue>0){
+        for(const item of preview.given){
+          const allocated=proceeds*(Number(item.marketValue)||0)/givenValue;
+          out.push({sourceLogId:"trade:"+id+":sale:"+item.index,type:"sale",source:"Torn player trade",date:stamp,item:item.name,itemId:item.itemId,quantity:item.quantity,price:allocated/item.quantity,channel:"Player Trade",fees:0,anonymous:false});
+        }
+      }else{
+        for(const item of preview.given)out.push({sourceLogId:"trade:"+id+":given:"+item.index,type:"consume",source:"Torn player trade",date:stamp,item:item.name,itemId:item.itemId,quantity:item.quantity,price:0,channel:"Player Trade"});
+      }
+    }
+    return out;
+  }
   function renderPlayerTrades(){
+    const imported=new Set((window.getTradingLedgerTransactions?.()||[]).map(tx=>String(tx.sourceLogId||"").match(/^trade:([^:]+):/)?.[1]).filter(Boolean));
     $("playerTradeRows").innerHTML=playerTrades.map(t=>{
       const date=tradeDate(t),id=tradeId(t),p=t._preview;
       const received=p?tradeItemsText(p.received):"—",given=p?tradeItemsText(p.given):"—";
-      const action=p?.ready?'<span class="small">Values calculated</span>':'<button class="btn" type="button" data-trade-action="load" data-trade-id="'+esc(id)+'">'+(t._loading?"Loading…":"View trade value")+'</button>';
+      const isImported=imported.has(String(id));
+      const action=isImported?'<span class="small">Imported to inventory</span>':p?.ready?'<button class="btn" type="button" data-trade-action="import" data-trade-id="'+esc(id)+'">Import trade</button>':'<button class="btn" type="button" data-trade-action="load" data-trade-id="'+esc(id)+'">'+(t._loading?"Loading…":"View trade value")+'</button>';
       return '<tr><td>'+(Number.isFinite(date.getTime())?date.toLocaleString():"—")+'</td><td>'+esc(tradePlayer(t))+'</td><td>'+esc(id??"—")+'</td><td>'+esc(received)+'</td><td>'+esc(given)+'</td><td>'+esc(p?cash(p.cashReceived):"—")+'</td><td>'+esc(p?cash(p.cashGiven):"—")+'</td><td>'+esc(p?cash(p.totalReceivedValue):"—")+'</td><td>'+esc(p?cash(p.totalGivenValue):"—")+'</td><td>'+esc(p?cash(p.valueDifference):"—")+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("playerTradesEmpty").style.display=playerTrades.length?"none":"block";
@@ -5889,8 +5922,17 @@ document.addEventListener('click',function(event){
       if(!detail){const response=await fetch(API+"/api/trades/"+encodeURIComponent(id),{cache:"no-store"}),payload=await response.json();if(!response.ok)throw new Error(payload?.details||payload?.error||"Trade detail request failed.");detail=payload?.trade??payload?.data?.trade??payload?.data??payload;trade._details=detail;}
       trade._preview=await buildTradePreview(detail,id);
       const p=trade._preview;
-      const priceSummary=[...p.given,...p.received].map(x=>x.name+": "+cash(x.marketPrice)+" ("+x.priceSource+")").join(" · ");
-      status.textContent="Trade "+id+" valuation loaded. Total given: "+cash(p.totalGivenValue)+"; total received: "+cash(p.totalReceivedValue)+"; difference: "+cash(p.valueDifference)+". Read-only — inventory and cost basis are untouched. "+priceSummary;
+      if(action==="import"){
+        if(tradeAlreadyImported(id))throw new Error("This trade has already been imported; no duplicate transactions were added.");
+        const incoming=buildTradeLedgerTransactions(trade,p);
+        if(!incoming.length)throw new Error("This trade contains no item inventory changes to import.");
+        const result=window.addExternalLedgerTransactions?.(incoming);
+        if(!result||result.error)throw new Error(result?.error||"Trading ledger import is unavailable.");
+        status.textContent="Trade "+id+" imported: "+result.added+" inventory transaction(s). Items received use the value of what you gave, less any cash received. Items given were removed from costed inventory.";
+      }else{
+        const priceSummary=[...p.given,...p.received].map(x=>x.name+": "+cash(x.marketPrice)+" ("+x.priceSource+")").join(" · ");
+        status.textContent="Trade "+id+" valuation loaded. Total given: "+cash(p.totalGivenValue)+"; total received: "+cash(p.totalReceivedValue)+"; difference: "+cash(p.valueDifference)+". Review the values, then choose Import trade to update inventory. "+priceSummary;
+      }
     }catch(error){trade._preview=null;status.textContent="Trade "+id+" cannot be imported yet: "+error.message;}
     finally{trade._loading=false;renderPlayerTrades();}
   });
