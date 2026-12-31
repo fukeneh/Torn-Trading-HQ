@@ -3232,7 +3232,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       }
       const gross = qty * price;
       const marketFee = gross * 0.05;
-      const anonymousFee = anonymous ? gross * 0.10 : 0;
+      const anonymousFee = anonymous && gross > 1000000 ? gross * 0.10 : 0;
       fees = marketFee + anonymousFee;
       const knownSold = Math.min(qty, current.costedQuantity);
       const unknownSold = qty - knownSold;
