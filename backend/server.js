@@ -202,6 +202,10 @@ async function sharedPrice(itemId, source) {
         payload = await tornGet('market/' + itemId + '/itemmarket');
         const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
         const price = lowestListingPrice(market.listings);
+        if (!(price > 0)) {
+          if (previous) return previous;
+          throw new Error('No active Market listings.');
+        }
         payload = {...payload, fetchedAt:new Date().toISOString()};
         return await saveCurrentPrice(itemId, source, price, payload, 30_000);
       }
@@ -211,8 +215,12 @@ async function sharedPrice(itemId, source) {
       const data = await response.json();
       if (!response.ok || !Array.isArray(data?.listings)) throw new Error('Bazaar provider unavailable.');
       const price = lowestListingPrice(data.listings);
+      if (!(price > 0)) {
+        if (previous) return previous;
+        throw new Error('No active Bazaar listings.');
+      }
       payload = {...data, fetchedAt:new Date().toISOString()};
-      return await saveCurrentPrice(itemId, source, price, payload, price ? 150_000 : 30_000);
+      return await saveCurrentPrice(itemId, source, price, payload, 150_000);
     } catch (error) {
       if (!previous) throw error;
       console.warn('[shared-price] Refresh failed for ' + key);
