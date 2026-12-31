@@ -11,6 +11,8 @@
   <style>
     #crimeRows tr.failure-row td { color:#dc2626 !important; }
     #crimeRows tr.failure-row { background:rgba(220,38,38,.07); }
+    #crimeRows .consequence-check { color:#16a34a !important;font-weight:800;text-align:center;font-size:18px; }
+    #crimeRows .consequence-none { color:#64748b !important;text-align:center; }
   </style>
   <div class="section"><div class="row"><h2>Crime Tracker</h2><span class="small" id="crimeSaveStatus">Loading saved crime history…</span></div>
    <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
@@ -20,13 +22,13 @@
     <div class="card" style="grid-column:1 / -1;min-width:0"><div class="metric-label">Individual net profit</div><div class="metric" id="crimeNetProfit" style="font-size:clamp(18px,5vw,30px);white-space:normal;overflow-wrap:anywhere;line-height:1.25">$0</div></div>
     <div class="card"><div class="metric-label">Failed attempts</div><div class="metric red" id="crimeFailures">0</div></div>
     <div class="card"><div class="metric-label">Failure rate</div><div class="metric red" id="crimeFailureRate">—</div></div>
-    <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails</div><div class="metric red" id="crimeCriticalFails">0</div></div>
+    <div class="card" style="background:rgba(220,38,38,.12);border-color:rgba(220,38,38,.55)"><div class="metric-label" style="color:#ef4444">Critical fails with consequences</div><div class="metric red" id="crimeCriticalFails">0</div><div class="small" id="crimeCriticalBreakdown">Injury / hospital: 0 · Jail: 0</div></div>
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Sync now checks Torn success, failure and critical-failure logs from the current UTC calendar day. Previously recorded individual and Organized Crime history is preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
    <div id="crimeIndividualPanel">
     <h2>Individual Crime History</h2>
-    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Cash</th><th>Item rewards</th><th>Expenses</th><th>Net result</th><th></th></tr></thead><tbody id="crimeRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Injury / hospital</th><th>Jail</th><th>Cash</th><th>Item rewards</th><th>Expenses</th><th>Net result</th><th></th></tr></thead><tbody id="crimeRows"></tbody></table></div>
     <div class="empty" id="crimeEmpty">No individual crime attempts recorded yet.</div>
    </div>
    <div id="crimeOrganizedPanel" hidden>
@@ -78,29 +80,40 @@
     return crimeCataloguePromise;
   }
   function parseCrimeLogs(logs,catalogue){
-    const grouped=new Map();
+    const grouped=new Map(), byOutcomeId=new Map(), byTimestamp=new Map();
     for(const log of logs){
       const category=Number(log.log?.id??log.log??log.type?.id??log.type??log.details?.id)||0;
       const title=String(log.title??log.details?.title??"");
-      const criticalTitle=/crime\s+critical\s+fail/i.test(title);
-      if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle)continue;
+      const criticalTitle=/crime\\s+critical\\s+fail/i.test(title);
       const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
-      const outcome=criticalTitle||[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
       const timestamp=Number(log.timestamp)||0;
+      const outcomeId=String(data.outcome??"").trim();
+      // Hospitalisation is a separate Torn log entry. Link it to the crime by
+      // the shared outcome ID when available, otherwise by an exact timestamp.
+      if(/hospital|sent to the hospital/i.test(title) && !criticalTitle){
+        const linked=(outcomeId&&byOutcomeId.get(outcomeId))||byTimestamp.get(String(timestamp));
+        if(linked){linked.injuryHospital=true;linked.hospitalized=true;linked.criticalReason="Hospital";}
+        continue;
+      }
+      if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle)continue;
       if(!timestamp)continue;
+      const outcome=criticalTitle||[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
       const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
       const nerve=nestedValue(data,["nerve"])||0;
       // Torn's data.outcome is the unique crime outcome ID shared by its
-      // cash, item-gain and failure log entries. Timestamps differ by seconds,
-      // so grouping by timestamp splits one crime into several false records.
-      const outcomeId=String(data.outcome??"").trim();
+      // cash, item-gain and failure log entries. Timestamps may differ.
       const key=[outcomeId||timestamp,action,nerve,outcome].join("|");
-      if(!grouped.has(key))grouped.set(key,{timestamp,action,nerve,outcome,outcomeId,ids:[],criticalReason:null,cash:0,itemGains:{}});
+      if(!grouped.has(key)){
+        const entry={timestamp,action,nerve,outcome,outcomeId,ids:[],criticalReason:null,injuryHospital:false,hospitalized:false,jailed:false,cash:0,itemGains:{}};
+        grouped.set(key,entry);
+        if(outcomeId)byOutcomeId.set(outcomeId,entry);
+        byTimestamp.set(String(timestamp),entry);
+      }
       const entry=grouped.get(key);
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
-      if(category===9155||/jail/i.test(title))entry.criticalReason="Jail";
-      if(category===9158||/injur|hospital/i.test(title))entry.criticalReason="Injury / hospital";
+      if(category===9155||/crime\\s+critical\\s+fail.*jail|jail/i.test(title)){entry.jailed=true;entry.criticalReason="Jail";}
+      if(category===9158||/crime\\s+critical\\s+fail.*injur|injur/i.test(title)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
@@ -122,6 +135,9 @@
         date:new Date(entry.timestamp*1000).toISOString(),
         outcome:entry.outcome,
         criticalReason:entry.criticalReason,
+        injuryHospital:entry.injuryHospital,
+        hospitalized:entry.hospitalized,
+        jailed:entry.jailed,
         cashReward:entry.cash,
         expenses:0,
         sourceLogIds:ids,
@@ -145,7 +161,9 @@
     try{
       const windowEnd=Math.floor(Date.now()/1000);
       const windowStart=Math.floor(windowEnd/CRIME_WINDOW_SECONDS)*CRIME_WINDOW_SECONDS;
-      const params=new URLSearchParams({log:CRIME_LOG_TYPES.join(","),limit:"5000",from:String(windowStart),to:String(windowEnd)});
+      // Read all log types for today so the separate hospitalisation event can
+      // be joined back to its originating critical-fail crime entry.
+      const params=new URLSearchParams({limit:"5000",from:String(windowStart),to:String(windowEnd)});
       const controller=new AbortController();
       requestTimer=setTimeout(()=>controller.abort(),15000);
       const response=await fetch(API+"/api/log-bank?"+params.toString(),{cache:"no-store",signal:controller.signal});
@@ -197,6 +215,9 @@
           if(record.criticalReason && existing.criticalReason!==record.criticalReason){
             existing.criticalReason=record.criticalReason;changed=true;
           }
+          for(const field of ["injuryHospital","hospitalized","jailed"]){
+            if(record[field]===true&&existing[field]!==true){existing[field]=true;changed=true;}
+          }
           if(!(existing.rewards||[]).length&&(record.rewards||[]).length){
             existing.rewards=record.rewards;
             existing.cashReward=record.cashReward;
@@ -241,12 +262,19 @@
   function render(){
     const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
     
-    const critical=individual.filter(x=>x.outcome==="critical").length;
+    const injuryHospitalCount=individual.filter(x=>x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital").length;
+    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;
+    const critical=individual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
     const failures=individual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
     $("crimeCriticalFails").textContent=critical.toLocaleString();
+    $("crimeCriticalBreakdown").textContent="Injury / hospital: "+injuryHospitalCount.toLocaleString()+" · Jail: "+jailCount.toLocaleString();
     $("crimeSuccesses").textContent=success.toLocaleString();$("crimeFailures").textContent=failures.toLocaleString();$("crimeFailureRate").textContent=attempts?(failures/attempts*100).toFixed(1)+"%":"—";
     $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");
-    $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>'<tr class="'+((x.outcome==="failure"||x.outcome==="critical")?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>').join("");
+    $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{
+      const injury=x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital";
+      const jail=x.jailed===true||x.criticalReason==="Jail";
+      return '<tr class="'+((x.outcome==="failure"||x.outcome==="critical")?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td class="'+(injury?"consequence-check":"consequence-none")+'" title="'+(x.hospitalized?"Hospitalised":injury?"Injury":"No injury / hospital log")+'">'+(injury?"✓":"—")+'</td><td class="'+(jail?"consequence-check":"consequence-none")+'" title="'+(jail?"Jailed":"No jail log")+'">'+(jail?"✓":"—")+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>';
+    }).join("");
     $("crimeEmpty").style.display=individual.length?"none":"block";
     $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
     $("ocEmpty").style.display=organized.length?"none":"block";
@@ -269,8 +297,8 @@
     try{await persist();render();$("ocType").value="";$("ocMembers").value="";$("ocAllocations").value="";$("ocFactionCash").value="0";$("ocLosses").value="0";$("ocItems").value="";$("ocNotes").value="";}catch(e){organized.pop();setStatus("OC was not saved: "+e.message);}
   });
   $("crimeExport").addEventListener("click",()=>{
-    const rows=[["Type","Date","Crime","Outcome","Cash reward","Item reward market value","Expenses","Net result","Members / notes"]];
-    for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||""]);
+    const rows=[["Type","Date","Crime","Outcome","Injury / hospital","Jail","Cash reward","Item reward market value","Expenses","Net result","Members / notes"]];
+    for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,(x.injuryHospital||x.hospitalized||["Injury","Injury / hospital","Hospital"].includes(x.criticalReason))?"Yes":"No",(x.jailed||x.criticalReason==="Jail")?"Yes":"No",x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||""]);
     for(const x of organized)rows.push(["Organized",x.date,x.crimeType,x.outcome,x.factionCash,"",x.losses,"","Members: "+(x.members||[]).join("; ")+" | Allocations: "+(x.allocations||[]).map(a=>a.member+":"+a.amount+":"+a.status).join("; ")]);
     const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
   });
