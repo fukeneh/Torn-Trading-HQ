@@ -1752,7 +1752,7 @@ function bigMoneyRender() {
     const catalogueItem=scannerCatalogue.find(item=>Number(item.id)===Number(d.itemId));
     const cityPrice=Number(d.citySellPrice)||cityShopSellPrice(catalogueItem)||cityShopSellPrice(d.itemData);
     return {...d, citySellPrice:cityPrice, exit:cityExitComparison(d.resalePrice,cityPrice), netProfit, roi: d.buyPrice > 0 ? netProfit / d.buyPrice * 100 : 0};
-  }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT)
+  }).filter(d => d.netProfit > BIG_MONEY_MIN_PROFIT && d.roi >= TOP10_MIN_ROI)
     .sort((a,b) => b.netProfit-a.netProfit || b.roi-a.roi).slice(0,10);
   body.innerHTML = ranked.length ? ranked.map(d => {
     const buyLink = d.buySource === "Bazaar" ? d.buyUrl : d.marketUrl;
@@ -1765,7 +1765,7 @@ function bigMoneyRender() {
       '" href="' + buyLink + '" target="_blank" rel="noopener noreferrer">' + buyLabel +
       '</a> · <a class="inventory-price-link market" href="' + d.marketUrl +
       '" target="_blank" rel="noopener noreferrer">Resell</a></td></tr>';
-  }).join("") : '<tr><td colspan="9" class="empty">No scanned offers currently exceed $100,000 net profit per item. Scanning continues.</td></tr>';
+  }).join("") : '<tr><td colspan="9" class="empty">No scanned offers currently meet both 25% net ROI and $100,000 net profit per item. Scanning continues.</td></tr>';
   const status = document.getElementById("bigMoneyStatus");
   if (status) status.textContent = "Checked " + top10ScannedCount + " of " + scannerCatalogue.length +
     " catalogue items · " + ranked.length + " qualifying deals · last update " + new Date().toLocaleTimeString();
