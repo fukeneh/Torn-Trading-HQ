@@ -85,7 +85,7 @@
       const category=Number(log.log?.id??log.log??log.type?.id??log.type??details.id)||0;
       const title=String(log.title??details.title??log.data?.title??"");
       const categoryName=String(details.category??log.category??"");
-      const criticalTitle=/crime\s+critical\s+fail/i.test(title)||/crime\s+critical\s+fail/i.test(categoryName)||category===219;
+      const criticalTitle=/crime\s+critical\s+fail/i.test(title)||/crime\s+critical\s+fail/i.test(categoryName)||/\bcritically\s+failed\b/i.test(title)||/\bcritically\s+failed\b/i.test(categoryName)||category===219;
       const failureTitle=/crime\s+fail/i.test(title)||/crime\s+fail/i.test(categoryName)||category===218;
       const successTitle=/crime\s+success/i.test(title)||/crime\s+success/i.test(categoryName)||category===217;
       const data=log.data&&typeof log.data==="object"?log.data:(details.data&&typeof details.data==="object"?details.data:details);
@@ -106,7 +106,7 @@
       // cash, item-gain and failure log entries. Timestamps may differ.
       const key=[outcomeId||timestamp,action,nerve,outcome].join("|");
       if(!grouped.has(key)){
-        const entry={timestamp,action,nerve,outcome,outcomeId,ids:[],criticalReason:null,injuryHospital:false,hospitalized:false,jailed:false,cash:0,itemGains:{}};
+        const entry={timestamp,action,nerve,outcome,outcomeId,ids:[],criticalReason:null,injuryHospital:false,hospitalized:false,jailed:false,lifeLost:false,lifeLostAmount:0,cash:0,itemGains:{}};
         grouped.set(key,entry);
         if(outcomeId)byOutcomeId.set(outcomeId,entry);
         byTimestamp.set(String(timestamp),entry);
@@ -114,8 +114,8 @@
       const entry=grouped.get(key);
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
-      if(category===9155||/crime\s+critical\s+fail.*jail|jail/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
-      if(category===9158||/crime\s+critical\s+fail.*injur|injur/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}
+      if(category===9155||/\b(jail|jailed|going to jail)\b/i.test(title+" "+categoryName)){entry.jailed=true;entry.criticalReason="Jail";}
+      if(category===9158||/\b(injur|injured|losing\s+[\d,]+\s+life|lost\s+[\d,]+\s+life)\b/i.test(title+" "+categoryName)){entry.injuryHospital=true;if(!entry.criticalReason)entry.criticalReason="Injury";}\n      const lifeLossMatch=(title+" "+categoryName).match(/(?:losing|lost)\s+([\d,]+)\s+life/i);\n      if(lifeLossMatch){entry.lifeLost=true;entry.lifeLostAmount=Math.max(entry.lifeLostAmount,Number(lifeLossMatch[1].replace(/,/g,""))||0);}
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
@@ -232,10 +232,10 @@
           if(record.outcome==="critical" && existing.outcome!=="critical"){
             existing.outcome="critical";changed=true;upgradedCount++;
           }
-          if(record.criticalReason && existing.criticalReason!==record.criticalReason){
+          if(Number(record.lifeLostAmount)>Number(existing.lifeLostAmount||0)){existing.lifeLostAmount=record.lifeLostAmount;changed=true;}\n          if(record.criticalReason && existing.criticalReason!==record.criticalReason){
             existing.criticalReason=record.criticalReason;changed=true;
           }
-          for(const field of ["injuryHospital","hospitalized","jailed"]){
+          for(const field of ["injuryHospital","hospitalized","jailed","lifeLost"]){
             if(record[field]===true&&existing[field]!==true){existing[field]=true;changed=true;}
           }
           if(!(existing.rewards||[]).length&&(record.rewards||[]).length){
@@ -283,11 +283,11 @@
     const attempts=individual.length,success=individual.filter(x=>x.outcome==="success").length,netTotal=individual.reduce((s,x)=>s+net(x),0);
     
     const injuryHospitalCount=individual.filter(x=>x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital").length;
-    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;
-    const critical=individual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
+    const jailCount=individual.filter(x=>x.jailed===true||x.criticalReason==="Jail").length;\n    const lifeLostCount=individual.filter(x=>x.lifeLost===true||Number(x.lifeLostAmount)>0).length;
+    const critical=individual.filter(x=>x.outcome==="critical"&&(x.injuryHospital===true||x.hospitalized===true||x.jailed===true||x.lifeLost===true||Number(x.lifeLostAmount)>0||["Jail","Injury","Injury / hospital","Hospital"].includes(x.criticalReason))).length;
     const failures=individual.filter(x=>x.outcome==="failure"||x.outcome==="critical").length;
     $("crimeCriticalFails").textContent=critical.toLocaleString();
-    $("crimeCriticalBreakdown").textContent="Injury / hospital: "+injuryHospitalCount.toLocaleString()+" · Jail: "+jailCount.toLocaleString();
+    $("crimeCriticalBreakdown").textContent="Injury / hospital: "+injuryHospitalCount.toLocaleString()+" · Jail: "+jailCount.toLocaleString()+" · Life lost: "+lifeLostCount.toLocaleString();
     $("crimeSuccesses").textContent=success.toLocaleString();$("crimeFailures").textContent=failures.toLocaleString();$("crimeFailureRate").textContent=attempts?(failures/attempts*100).toFixed(1)+"%":"—";
     $("crimeAttempts").textContent=attempts.toLocaleString();$("crimeSuccessRate").textContent=attempts?(success/attempts*100).toFixed(1)+"%":"—";$("crimeNetProfit").textContent=money(netTotal);$("crimeNetProfit").className="metric "+(netTotal>=0?"green":"red");
     $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{
