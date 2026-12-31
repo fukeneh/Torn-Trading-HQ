@@ -286,7 +286,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
+  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. The buy-side listing must be under $200. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -1387,7 +1387,7 @@ function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
   for(let i=0;i<tiers.length-1;i++){
     const low=tiers[i], high=tiers[i+1], jump=(high.price-low.price)/low.price*100;
     const roi=(high.price*0.95/low.price-1)*100;
-    if(jump<minJump || roi<minRoi || roi>300 || low.price>budget)continue;
+    if(low.price>=200 || jump<minJump || roi<minRoi || roi>300 || low.price>budget)continue;
     let units=0,total=0,maxBuy=0,firstBuy=0;
     for(const tier of tiers.slice(0,i+1)){
       const take=Math.min(tier.quantity,Math.floor((budget-total)/tier.price));
