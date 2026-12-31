@@ -1606,7 +1606,7 @@ function renderCityFlips(){
    rows.push({...d,id,profit,units,total:units*profit});
  }
  rows.sort((a,b)=>b.total-a.total);
- body.innerHTML=rows.length?rows.map(d=>'<tr><td>'+scannerEscapeHtml(d.name)+'</td><td>'+money(d.buy)+'</td><td>'+money(d.city)+'</td><td class="green">'+money(d.profit)+'</td><td>'+pct(d.profit/d.buy*100)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td class="green">'+money(d.total)+'</td><td><a class="inventory-price-link market" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&amp;itemID='+encodeURIComponent(d.id)+'">Open Market</a></td></tr>').join(""):'<tr><td colspan="8" class="empty">No qualifying verified flips yet.</td></tr>';
+ body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&amp;itemID='+encodeURIComponent(d.id)+'" title="Open this item in Torn Market">'+scannerEscapeHtml(d.name)+'</a></td><td>'+money(d.buy)+'</td><td>'+money(d.city)+'</td><td class="green">'+money(d.profit)+'</td><td>'+pct(d.profit/d.buy*100)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td class="green">'+money(d.total)+'</td><td><a class="inventory-price-link market" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&amp;itemID='+encodeURIComponent(d.id)+'">Open Market</a></td></tr>').join(""):'<tr><td colspan="8" class="empty">No qualifying verified flips yet.</td></tr>';
 }
 async function checkCityFlip(item){
  const id=Number(item.id),city=cityShopSellPrice(item);
