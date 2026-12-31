@@ -286,7 +286,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
   <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. The buy-side listing must be under $200. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
+  <div class="card" style="margin-top:16px"><h3>Low-cost opportunities — $200 and under</h3><div class="small">Additional results from the same scan, using the same profit rules.</div>  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapCheapRows"><tr><td colspan="11" class="empty">No qualifying low-cost opportunities yet.</td></tr></tbody></table></div></div>
+  <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. The additional low-cost list shows buy-side prices of $200 or less. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
 <section id="scanner" class="tab">
@@ -1281,6 +1282,7 @@ async function scanFastMoverBatch(){
       checked+=group.length;
       for(const result of results){if(result){fastMoverResults=fastMoverResults.filter(x=>x.id!==result.id);fastMoverResults.push(result);}}
       recalculateGapResults();
+      recalculateGapResults();
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+fastMoverResults.length+" qualifying items ranked.";
       renderFastMovers();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
@@ -1309,6 +1311,7 @@ let gapScanBusy = false;
 let gapScanAuto = false;
 let gapScanAutoStarted = false;
 let gapOpportunityResults = [];
+let gapCheapResults = [];
 // null means all categories, including newly discovered ones.
 let gapSelectedCategories = null;
 function gapCategoryOf(item) {
@@ -1355,9 +1358,12 @@ function recalculateGapResults(){
  const wallet=document.getElementById("gapWallet");
  if(wallet)wallet.textContent=budget==null?"Unavailable":money(budget);
  gapOpportunityResults=[];
+ gapCheapResults=[];
  if(budget!=null)for(const entry of gapRawResults.values()){
   const result=analyseMarketGap(entry.item,entry.payload,entry.minJump,roi,budget);
   if(result)gapOpportunityResults.push(result);
+  const cheap=analyseMarketGap(entry.item,entry.payload,entry.minJump,roi,budget,200);
+  if(cheap)gapCheapResults.push(cheap);
  }
  renderGapOpportunities();
 }
@@ -1367,7 +1373,7 @@ function gapListingQuantity(listing) {
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
-function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
+function analyseMarketGap(item, marketPayload, minJump, minRoi, budget, maxBuyPrice=Infinity) {
   if(isNonResellableTradingItem(item))return null;
   const market=marketPayload?.itemmarket ?? marketPayload?.market?.itemmarket ?? marketPayload;
   // Limit to the cheapest 15 individual listings BEFORE grouping price tiers.
@@ -1387,7 +1393,7 @@ function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
   for(let i=0;i<tiers.length-1;i++){
     const low=tiers[i], high=tiers[i+1], jump=(high.price-low.price)/low.price*100;
     const roi=(high.price*0.95/low.price-1)*100;
-    if(low.price>=200 || jump<minJump || roi<minRoi || roi>300 || low.price>budget)continue;
+    if(low.price>maxBuyPrice || jump<minJump || roi<minRoi || roi>300 || low.price>budget)continue;
     let units=0,total=0,maxBuy=0,firstBuy=0;
     for(const tier of tiers.slice(0,i+1)){
       const take=Math.min(tier.quantity,Math.floor((budget-total)/tier.price));
@@ -1399,9 +1405,13 @@ function analyseMarketGap(item, marketPayload, minJump, minRoi, budget) {
   return candidates.sort((a,b)=>b.profit-a.profit||b.roi-a.roi)[0]||null;
 }
 function renderGapOpportunities() {
-  const body=document.getElementById("gapOpportunityRows");
+  renderGapTable("gapOpportunityRows",gapOpportunityResults);
+  renderGapTable("gapCheapRows",gapCheapResults);
+}
+function renderGapTable(id,results) {
+  const body=document.getElementById(id);
   if(!body)return;
-  const rows=[...gapOpportunityResults].filter(d=>gapSelectedCategories===null || gapSelectedCategories.has(d.category || "Other / Uncategorised")).sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
+  const rows=[...results].filter(d=>gapSelectedCategories===null || gapSelectedCategories.has(d.category || "Other / Uncategorised")).sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
   body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="11" class="empty">No qualifying opportunities in the selected categories yet.</td></tr>';
 }
 async function scanMarketGapBatch() {
@@ -1467,7 +1477,7 @@ async function scanMarketGapBatch() {
 }
 document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
   if(gapScanAuto){gapScanAuto=false;const button=document.getElementById("scanMarketGaps");if(button)button.textContent="Start auto scan";const badge=document.getElementById("gapScanBadge");if(badge)badge.textContent="PAUSED";const status=document.getElementById("gapScanStatus");if(status)status.textContent="Auto scan paused. Press Start auto scan to resume from the next batch.";return;}
-  if(gapScanCursor===0){gapRawResults.clear();gapOpportunityResults=[];renderGapOpportunities();}
+  if(gapScanCursor===0){gapRawResults.clear();gapOpportunityResults=[];gapCheapResults=[];renderGapOpportunities();}
   gapScanAuto=true;scanMarketGapBatch();
 });
 document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
