@@ -596,13 +596,17 @@ let trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
   .map(x => Number(x.trim())).filter(x => Number.isSafeInteger(x) && x > 0))].slice(0, 8);
 let sampling = false;
 async function samplePrices() {
-  if (sampling || !trackedIds.length || !process.env.DATABASE_URL) return;
+  if (sampling || !trackedIds.length || !process.env.DATABASE_URL || Date.now() < databaseQuotaBackoffUntil) return;
   sampling = true;
   try {
     await initStorage();
     for (const id of trackedIds) {
       try {
-        await Promise.allSettled([sharedPrice(id,'market'), sharedPrice(id,'bazaar')]);
+        const results = await Promise.allSettled([sharedPrice(id,'market'), sharedPrice(id,'bazaar')]);
+        if (results.some(result => result.status === 'rejected' && isDatabaseQuotaError(result.reason))) {
+          databaseQuotaBackoffUntil = Date.now() + 5 * 60_000;
+          break;
+        }
       } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
     }
   } finally { sampling = false; }
