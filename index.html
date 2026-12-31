@@ -2759,7 +2759,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         tx.fees = marketFee + anonymousFee;
         tx.knownCostBasis = knownSold * current.averageCost;
         tx.unknownCostSold = unknownSold;
-        tx.realizedProfit = knownSold > 0 ? (gross - tx.fees) * knownSold / qty - tx.knownCostBasis : null;
+        const recognizedUnits = knownSold + estimatedSold;
+        tx.realizedProfit = recognizedUnits > 0 ? (gross - tx.fees) * recognizedUnits / qty - tx.knownCostBasis - estimatedSold * suggestedBasis : null;
         tx.assumedZeroCostQuantity = unknownSold;
         if (!current.costedQuantity) current.averageCost = 0;
         tx.averageCostAfter = current.costedQuantity ? current.averageCost : null;
