@@ -311,9 +311,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </section>
 <section id="session" class="tab">
 <div class="section">
-  <div class="row"><div><h2>Trading session</h2><div class="small">Start when you begin trading. Torn purchase and completed-sale logs are synced automatically while this session is running.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
+  <div class="row"><div><h2>Trading session</h2><div class="small">Automatic daily sessions run from 00:00 to 00:00 UTC. Torn purchase and completed-sale logs sync automatically.</div></div><span class="pill yellow" id="sessionStatus">SESSION OFF</span></div>
   <div class="controls" style="margin:14px 0"><button class="btn primary" type="button" id="startTradingSession" onclick="window.startTradingSessionNow && window.startTradingSessionNow()">Start New Session</button><button class="btn" type="button" id="pauseTradingSession" disabled>Pause Session</button><button class="btn" type="button" id="stopTradingSession" disabled>End Session</button><button class="btn" type="button" id="syncTradingSession" disabled>Sync now</button><button class="btn" type="button" id="refreshSessionInventory">Refresh inventory &amp; sales</button></div>
-  <p class="small" id="sessionClock">No active session. Start one when you're ready to trade.</p>
+  <p class="small" id="sessionClock">Daily UTC session loading…</p>
   <div class="session-cash-strip" aria-label="Session cash overview">
     <div><span>Started with</span><b id="sessionHeaderStarting">$—</b></div>
     <div><span>Purchases</span><b id="sessionHeaderSpent">$0</b></div>
@@ -3862,7 +3862,38 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   const $ = id => document.getElementById(id);
   const fmt = n => money(Number(n) || 0);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sessions)); return true; } catch (_) { return false; } };
-  const active = () => sessions.find(x => !x.endedAt) || null;
+  const DAY = 86400000;
+  const dayStart = t => Math.floor(t / DAY) * DAY;
+  const active = () => sessions.find(x => !x.endedAt && x.dailyUtc) || null;
+  // Preserve old manual records as history; never clear the ledger or inventory.
+  function ensureDailySession() {
+    const now = Date.now(), start = dayStart(now);
+    const before = JSON.stringify(sessions);
+    let changed = false;
+    for (const s of sessions) {
+      if (!s.endedAt && (!s.dailyUtc || Number(s.startedAt) < start)) {
+        const boundary = s.dailyUtc ? Number(s.startedAt) + DAY : now;
+        s.endedAt = boundary;
+        if (s.pausedAt) {
+          const p = (s.pauses || []).find(p => p.end == null);
+          if (p) p.end = boundary;
+          s.pausedAt = null;
+        }
+        changed = true;
+      }
+    }
+    let current = sessions.find(s => s.dailyUtc && Number(s.startedAt) === start);
+    if (!current) {
+      current = {id:"utc-"+start, dailyUtc:true, startedAt:start, endedAt:null, startingCash:null};
+      sessions.push(current); changed = true;
+    }
+    if (current.endedAt) { current.endedAt = null; changed = true; }
+    if (changed && !save()) {
+      sessions = JSON.parse(before);
+      throw new Error("Daily session could not be saved; existing records were preserved.");
+    }
+    return current;
+  }
   const paused = session => !!(session && session.pausedAt);
   let currentCash = null, cashBusy = false;
   async function refreshTornCash() {
@@ -3898,7 +3929,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     // Purchases remain limited to this session's own time window.
     return all.filter(tx => {
       const at = new Date(tx.date).getTime();
-      if (!["purchase","sale"].includes(tx.type) || at < start || at > end) return false;
+      if (!["purchase","sale"].includes(tx.type) || at < start || (session.dailyUtc ? at >= end : at > end)) return false;
       if ((session.pauses || []).some(p => at >= Number(p.start) && (p.end == null || at <= Number(p.end)))) return false;
       return tx.type === "sale" || tx.type === "purchase";
     }).sort((a,b) => new Date(a.date)-new Date(b.date));
@@ -3925,7 +3956,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     return a;
   }, {buy:0,bought:0,sold:0,grossSales:0,netSales:0,fees:0,profit:0,roiProfit:0,cost:0,unknown:0});
   function render() {
-    const current = active();
+    const current = ensureDailySession();
     const recoveryNotice = $("sessionRecoveryNotice");
     if (recoveryNotice) {
       recoveryNotice.textContent = sessions.length
@@ -3936,7 +3967,10 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const isPaused = paused(current);
     $("sessionStatus").textContent = current ? (isPaused ? "⏸ SESSION PAUSED" : "🟢 SESSION ACTIVE") : "SESSION OFF";
     $("sessionStatus").className = "pill " + (current ? (isPaused ? "yellow" : "green") : "yellow");
-    $("startTradingSession").disabled = false;
+    $("startTradingSession").disabled = true;
+    $("startTradingSession").style.display = "none";
+    $("pauseTradingSession").style.display = "none";
+    $("stopTradingSession").style.display = "none";
     $("pauseTradingSession").disabled = !current;
     $("pauseTradingSession").textContent = isPaused ? "Resume Session" : "Pause Session";
     $("stopTradingSession").disabled = !current;
@@ -3982,7 +4016,11 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const best = completed[0];
     $("dashSessionBest").textContent = best ? "Best completed session by profit: " + (best.value.profit < 0 ? "-" : "") + fmt(Math.abs(best.value.profit)) + " · " + new Date(best.session.startedAt).toLocaleDateString() + " · ROI " + pct(best.value.roiProfit/best.value.cost*100) : "Best completed session: none with known sold-item costs yet.";
 
-    if (shown) {
+    if (shown && shown.dailyUtc) {
+      const seconds = Math.max(0, Math.ceil((Number(shown.startedAt) + DAY - Date.now()) / 1000));
+      const countdown = [Math.floor(seconds/3600), Math.floor(seconds%3600/60), seconds%60].map(n=>String(n).padStart(2,"0")).join(":");
+      $("sessionClock").textContent = "UTC day " + new Date(shown.startedAt).toISOString().slice(0,10) + " · Next session in " + countdown + " · Rolls over at 00:00 UTC";
+    } else if (shown) {
       const elapsedMs = Math.max(0, (current ? (isPaused ? Number(shown.pausedAt) : Date.now()) : Number(shown.endedAt)) - Number(shown.startedAt) - (shown.pausedMs || 0));
       const elapsedSeconds = Math.floor(elapsedMs / 1000);
       const elapsed = [Math.floor(elapsedSeconds / 3600), Math.floor((elapsedSeconds % 3600) / 60), elapsedSeconds % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -4036,10 +4074,10 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       const duration=Math.max(0,endTime-Number(session.startedAt)-(Number(session.pausedMs)||0));
       const mins=Math.floor(duration/60000), hours=Math.floor(mins/60);
       const state = isCurrent ? (isSessionPaused ? ' <span class="pill yellow">PAUSED · Resume or End above</span>' : ' <span class="pill green">ACTIVE</span>') : '';
-      const action = isCurrent
+      const action = session.dailyUtc ? '<span class="small">Automatic</span>' : isCurrent
         ? (isSessionPaused ? '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>' : '<button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>')
         : '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="delete" data-session-id="'+String(session.id)+'">Delete</button>';
-      return '<tr><td>'+new Date(session.startedAt).toLocaleString()+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td><td>'+action+'</td></tr>';
+      return '<tr><td>'+new Date(session.startedAt).toISOString().slice(0,10)+" UTC"+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
   }
@@ -4052,7 +4090,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const row=(label,value)=>'<div class="session-detail-row"><span>'+label+'</span><b>'+value+'</b></div>';
     let html="";
     if(kind==="purchases"){title.textContent="Purchase calculation";html='<p class="session-detail-note">Each purchase total is quantity × price per item. These are the session purchase records included in the total.</p><div class="session-detail-list">'+moneyRows(purchases)+row("Total items bought",t.bought.toLocaleString())+row("Total purchase spend",fmt(t.buy))+'</div>';}
-    if(kind==="sales"){title.textContent="Sales calculation";html='<p class="session-detail-note">Only completed sales matched to purchases made during this session are included. Posted listings are not counted as sales.</p><div class="session-detail-list">'+moneyRows(sales)+row("Gross sales",fmt(t.grossSales))+row("Recorded sale fees",fmt(t.fees))+row("Net sales after fees",fmt(t.netSales))+'</div>';}
+    if(kind==="sales"){title.textContent="Sales calculation";html='<p class="session-detail-note">All completed sales during this session are included, including sales of previously acquired stock. Posted listings are not counted as sales.</p><div class="session-detail-list">'+moneyRows(sales)+row("Gross sales",fmt(t.grossSales))+row("Recorded sale fees",fmt(t.fees))+row("Net sales after fees",fmt(t.netSales))+'</div>';}
     if(kind==="profit"){title.textContent="Realized profit calculation";html='<p class="session-detail-note">Profit uses completed matched sales, less recorded sale fees and the cost basis assigned to the sold units.</p><div class="session-detail-list">'+row("Gross sale proceeds",fmt(t.grossSales))+row("Recorded sale fees (mandatory 5% market fee)", "−"+fmt(t.fees))+row("Net sale proceeds",fmt(t.netSales))+row("Less cost of goods sold","−"+fmt(t.cost))+row("Realized profit",fmt(t.profit))+row("Units with unknown cost",Number(t.unknown||0).toLocaleString())+'</div><p class="session-detail-note">No anonymous fees were recorded in this session. Unknown-cost units are identified separately; the ROI calculation excludes their unknown cost basis.</p>';}
     if(kind==="cogs"){title.textContent="Cost of goods sold";const knownUnits=sales.reduce((sum,tx)=>sum+Math.max(0,Number(tx.quantity||0)-Math.min(Number(tx.quantity||0),Number(tx.unknownCostSold||0))),0);const cogsRows=sales.filter(tx=>tx.knownCostBasis!=null).map(tx=>{const qty=Number(tx.quantity||0),unknown=Math.min(qty,Math.max(0,Number(tx.unknownCostSold||0))),known=Math.max(0,qty-unknown),cost=Math.max(0,Number(tx.knownCostBasis)||0);return '<div class="session-detail-row"><span>'+escapeHtml(tx.item)+' · '+known.toLocaleString()+' known-cost unit(s)'+(unknown?' · '+unknown.toLocaleString()+' unknown':'')+'</span><span>'+fmt(cost)+'</span></div>';}).join("");html='<p class="session-detail-note">COGS is the weighted-average inventory cost allocated to the known-cost units sold during this session. Unknown-cost units are excluded rather than assigned an invented cost.</p><div class="session-detail-list">'+(cogsRows||'<div class="small">No known-cost sales recorded yet.</div>')+row("Known-cost units sold",knownUnits.toLocaleString())+row("Average cost per known-cost unit",knownUnits?fmt(t.cost/knownUnits):"—")+row("Total cost of goods sold",fmt(t.cost))+row("Units with unknown cost",Number(t.unknown||0).toLocaleString())+'</div>';}
     if(kind==="roi"){title.textContent="Session ROI calculation";const roi=t.cost>0?t.roiProfit/t.cost*100:null;html='<div class="session-detail-list">'+row("Known cost of sold items",fmt(t.cost))+row("Profit on known-cost units",fmt(t.roiProfit))+row("ROI formula","Profit ÷ cost × 100")+row("Session ROI",roi==null?"—":pct(roi))+'</div><p class="session-detail-note">ROI excludes units whose cost basis is unknown. It uses net proceeds after allocated sale fees.</p>';}
@@ -4228,7 +4266,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   });
   $("syncTradingSession").addEventListener("click", sync);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) sync(); });
-  if (active() && !paused(active())) { timer=setInterval(sync,30000); clockTimer=setInterval(render,1000); }
+  ensureDailySession();
+  timer=setInterval(sync,30000); clockTimer=setInterval(render,1000);
+  void sync();
   render();
 })();
 </script>
