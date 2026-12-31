@@ -775,10 +775,10 @@ async function syncCentralLogBank() {
       if (!r.next) p.yesterdayDone = true;
     } else if (p.todayDone && p.yesterdayDone && !p.historyDone) {
       // Resume older history using the existing cursor, bounded below yesterday.
-      if (state.schemaVersion !== 4) {
+      if (state.schemaVersion !== 5) {
         // Re-run the historical import from the earliest available timestamp.
         // Existing rows remain untouched; saveLogs is idempotent by Torn log ID.
-        state.schemaVersion = 4; state.backfillTo = day-86401;
+        state.schemaVersion = 5; state.backfillTo = day-86401;
         state.backfillNextQuery = null; state.backfillComplete = false;
         p.historyDone = false;
       }
