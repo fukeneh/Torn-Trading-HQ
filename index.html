@@ -619,7 +619,7 @@ function potential(d){return d.ref-d.offer}
 function showTab(id){
   document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));
   const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
-  if(id!=="fast-movers")fastMoverAuto=false;
+  // Fast Movers continues in the background across tabs.
   // Opportunity scans continue in the background.
   // City flip scans continue in the background.
   if(id==="city-flips")void startCityFlipScan();
@@ -1275,7 +1275,7 @@ function renderFastMovers(){
   body.innerHTML=rows.length?rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(x.name)+'</a></td><td>'+x.count.toLocaleString("en-CA")+'</td><td>'+(x.units===null?'—':x.units.toLocaleString("en-CA"))+'</td><td>'+money(x.lowest)+'</td><td>'+(x.next?money(x.next):'—')+'</td><td>'+(x.reference?money(x.reference):'—')+'</td><td>'+(x.netRoi===null?'—':pct(x.netRoi))+'</td><td><a class="inventory-price-link market" href="'+x.url+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="9" class="empty">No qualifying live listings found in the scanned items.</td></tr>';
 }
 async function scanFastMoverBatch(){
-  if(!document.getElementById("fast-movers")?.classList.contains("active")){fastMoverAuto=false;return;}
+
   if(fastMoverBusy)return;fastMoverBusy=true;
   const button=document.getElementById("scanFastMovers"),badge=document.getElementById("fastMoverBadge"),status=document.getElementById("fastMoverStatus");
   if(button){button.disabled=true;button.textContent=fastMoverAuto?"Pause auto scan":"Scanning…";}if(badge)badge.textContent="SCANNING";
@@ -1290,10 +1290,10 @@ async function scanFastMoverBatch(){
     for(let i=0;i<batch.length;i+=3){
       const group=batch.slice(i,i+3);
       const results=await Promise.all(group.map(async item=>{
-        try{const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(item.id));if(!response.ok)return null;return analyseFastMover(item,await response.json(),minRoi);}catch(_){return null;}
+        try{const response=await opportunityMarketFetch(item.id);if(!response.ok)return null;return analyseFastMover(item,await response.json(),minRoi);}catch(_){return null;}
       }));
       checked+=group.length;
-      for(const result of results){if(result){fastMoverResults=fastMoverResults.filter(x=>x.id!==result.id);fastMoverResults.push(result);}}
+      for(let j=0;j<results.length;j++){const result=results[j];fastMoverResults=fastMoverResults.filter(x=>Number(x.id)!==Number(group[j].id));if(result)fastMoverResults.push(result);}
       recalculateGapResults();
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+fastMoverResults.length+" qualifying items ranked.";
       renderFastMovers();
@@ -1301,8 +1301,7 @@ async function scanFastMoverBatch(){
     }
     fastMoverCursor=start+batch.length;if(fastMoverCursor>=scannerCatalogue.length)fastMoverCursor=0;
     if(fastMoverAuto && fastMoverCursor===0){
-      fastMoverAuto=false;
-      if(status)status.textContent="Full catalogue scan complete: "+scannerCatalogue.length+" items checked · "+fastMoverResults.length+" qualifying items ranked.";
+      if(status)status.textContent="Full catalogue checked · "+fastMoverResults.length+" qualifying items ranked · starting next cycle.";
     } else if(status) status.textContent="Batch complete: "+batch.length+" items checked · "+fastMoverResults.length+" ranked results."+(fastMoverAuto?" Continuing automatically…":" Start auto scan to continue through the catalogue.");
     if(badge)badge.textContent=fastMoverAuto?"AUTO SCAN":"READY";
   }catch(error){fastMoverAuto=false;if(status)status.textContent="Scan stopped: "+error.message;if(badge)badge.textContent="ERROR";}
@@ -5834,6 +5833,7 @@ document.addEventListener('click',function(event){
 window.addEventListener("load",()=>{
  if(!gapScanAuto&&!gapScanBusy){gapScanAuto=true;void scanMarketGapBatch();}
  if(!cityFlipRunning&&!cityFlipBusy)void startCityFlipScan();
+ if(!fastMoverAuto&&!fastMoverBusy){fastMoverAuto=true;void scanFastMoverBatch();}
  if(!top10ScanRunRequested&&!top10ScanBusy){
    void startTop10Scanner().then(()=>{if(!top10ScanRunRequested&&!top10ScanBusy){top10ScanRunRequested=true;void top10ScanNext();}});
  }
