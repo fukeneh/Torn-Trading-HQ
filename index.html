@@ -1282,7 +1282,6 @@ async function scanFastMoverBatch(){
       checked+=group.length;
       for(const result of results){if(result){fastMoverResults=fastMoverResults.filter(x=>x.id!==result.id);fastMoverResults.push(result);}}
       recalculateGapResults();
-      recalculateGapResults();
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" items · "+fastMoverResults.length+" qualifying items ranked.";
       renderFastMovers();
       if(i+3<batch.length)await new Promise(resolve=>setTimeout(resolve,1100));
@@ -1452,8 +1451,21 @@ async function scanMarketGapBatch() {
         const itemId=Number(group[j].id);
         gapOpportunityResults=gapOpportunityResults.filter(x=>x.itemId!==itemId);
         const result=results[j];
+        gapCheapResults=gapCheapResults.filter(x=>x.itemId!==itemId);
         gapRawResults.delete(itemId);
-        if(result){gapRawResults.set(itemId,result);found++;}
+        if(result){
+          gapRawResults.set(itemId,result);found++;
+          const cash=window.tornDashboardCash;
+          const budget=cash==null?null:Number(cash);
+          const raw=document.getElementById("gapMinRoi")?.value;
+          const roi=raw===""?25:Math.max(0,Number(raw)||0);
+          if(budget!=null && Number.isFinite(budget) && budget>0){
+            const normal=analyseMarketGap(result.item,result.payload,minJump,roi,budget);
+            const cheap=analyseMarketGap(result.item,result.payload,minJump,roi,budget,200);
+            if(normal)gapOpportunityResults.push(normal);
+            if(cheap)gapCheapResults.push(cheap);
+          }
+        }
       }
       if(status)status.textContent="Checked "+Math.min(start+checked,scannerCatalogue.length)+" of "+scannerCatalogue.length+" catalogue items · "+gapOpportunityResults.length+" opportunities found."+(gapScanAuto?" · Continuing automatically…":" · Auto scan paused.");
       renderGapOpportunities();
