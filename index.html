@@ -617,6 +617,8 @@ const pct=n=>(Number(n)||0).toFixed(1)+"%";
 function signal(d){let s=(d.ref-d.offer)/d.ref*100;return s>=5?"green":s>=1?"yellow":"red"}
 function potential(d){return d.ref-d.offer}
 function showTab(id){
+  if (!Array.from(document.querySelectorAll(".tab")).some(x=>x.id===id)) return;
+  try { sessionStorage.setItem("hqLastTab",id); } catch {}
   document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x.id===id));
   const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
   // Fast Movers continues in the background across tabs.
@@ -627,6 +629,12 @@ function showTab(id){
 
 }
 document.getElementById("sectionNavigation")?.addEventListener("change",event=>showTab(event.target.value));
+ // Restore the user's section after a browser reload or mobile tab eviction.
+ try {
+   const lastTab=sessionStorage.getItem("hqLastTab");
+   if(lastTab && document.getElementById(lastTab)?.classList.contains("tab")) showTab(lastTab);
+ } catch {}
+
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
   const value=item.value&&typeof item.value==="object"?item.value:{};
