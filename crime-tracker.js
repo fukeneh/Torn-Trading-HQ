@@ -52,7 +52,7 @@
   main.appendChild(section);
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false;
   const $=id=>document.getElementById(id), money=n=>"$"+(Number(n)||0).toLocaleString(undefined,{maximumFractionDigits:0});
-  const CRIME_LOG_TYPES=[9015,9020,9150,9155,9158];
+  const CRIME_LOG_TYPES=[9010,9015,9020,9150,9155,9158];
   const CRIME_WINDOW_SECONDS=24*60*60;
   function nestedValue(source,keys,depth=0){
     if(!source||typeof source!=="object"||depth>4)return null;
@@ -80,10 +80,12 @@
   function parseCrimeLogs(logs,catalogue){
     const grouped=new Map();
     for(const log of logs){
-      const category=Number(log.log??log.type??log.details?.id)||0;
-      if(!CRIME_LOG_TYPES.includes(category))continue;
+      const category=Number(log.log?.id??log.log??log.type?.id??log.type??log.details?.id)||0;
+      const title=String(log.title??log.details?.title??"");
+      const criticalTitle=/crime\s+critical\s+fail/i.test(title);
+      if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle)continue;
       const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
-      const outcome=[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
+      const outcome=criticalTitle||[9155,9158].includes(category)?"critical":category===9150?"failure":"success";
       const timestamp=Number(log.timestamp)||0;
       if(!timestamp)continue;
       const action=nestedText(data,["crime_action","crime_name","crime","crime_type","crimetype","name"])||"Individual Crime";
@@ -97,8 +99,8 @@
       const entry=grouped.get(key);
       entry.timestamp=Math.min(entry.timestamp,timestamp);
       entry.ids.push(String(log.id||""));
-      if(category===9155)entry.criticalReason="Jail";
-      if(category===9158)entry.criticalReason="Injury";
+      if(category===9155||/jail/i.test(title))entry.criticalReason="Jail";
+      if(category===9158||/injur|hospital/i.test(title))entry.criticalReason="Injury / hospital";
       if(category===9015){
         const amount=nestedValue(data,["money_gained","cash_reward","money_reward","money_gain"]);
         if(amount!==null)entry.cash+=Math.max(0,amount);
@@ -153,6 +155,8 @@
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
       const parsed=parseCrimeLogs(payload.logs,catalogue);
+      const criticalLogs=payload.logs.filter(l=>[9155,9158].includes(Number(l.log?.id??l.log??l.type?.id??l.type??l.details?.id))||/crime\s+critical\s+fail/i.test(String(l.title??l.details?.title??"")));
+      const criticalCount=parsed.filter(x=>x.outcome==="critical").length;
       // Price each distinct reward using the current Torn Market quote, then
       // store the total value for that reward line (quantity × unit price).
       const itemIds=[...new Set(parsed.flatMap(x=>(x.rewards||[]).map(r=>r.itemId).filter(Boolean)))];
@@ -213,7 +217,7 @@
         individual.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
-      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Current UTC day · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
+      if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(!payload.sync?.backfillComplete?" · Background history import continues":"");status.textContent="Current UTC day · "+new Date(windowStart*1000).toLocaleString()+" – "+new Date(windowEnd*1000).toLocaleString()+" · "+payload.logs.length+" Torn log records checked · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
       if(status)status.textContent="Log Bank import unavailable: "+message+" · Saved crime records remain safe.";
