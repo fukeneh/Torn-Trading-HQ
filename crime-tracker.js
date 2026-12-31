@@ -180,19 +180,24 @@
     if(status)status.textContent="Checking central Log Bank…";
     let requestTimer;
     try{
-      const metaParams=new URLSearchParams({limit:"1"});
-      const metaController=new AbortController();
-      requestTimer=setTimeout(()=>metaController.abort(),15000);
-      const metaResponse=await fetch(API+"/api/log-bank?"+metaParams.toString(),{cache:"no-store",signal:metaController.signal});
-      const meta=await metaResponse.json();
+      const statusController=new AbortController();
+      requestTimer=setTimeout(()=>statusController.abort(),15000);
+      const statusResponse=await fetch(API+"/api/log-bank/status",{cache:"no-store",signal:statusController.signal});
+      const bankStatus=await statusResponse.json();
       clearTimeout(requestTimer);requestTimer=null;
-      if(!metaResponse.ok)throw new Error(meta.details||meta.error||"Crime log status request failed");
-      if(meta.source!=="postgresql"||!Array.isArray(meta.logs))throw new Error("Central activity log bank returned an invalid response.");
-      const activation=Number(meta.sync?.forwardOnlyActivatedAt);
+      if(!statusResponse.ok)throw new Error(bankStatus.details||bankStatus.error||"Crime log status request failed");
+      if(bankStatus.source!=="postgresql")throw new Error("Central activity log bank returned an invalid status.");
+      const activation=Number(bankStatus.sync?.forwardOnlyActivatedAt);
       if(!Number.isSafeInteger(activation)||activation<=0)throw new Error("Forward-only crime tracking is activating; try again shortly.");
-      // Read already-stored records for reporting, including those predating
-      // forward-only activation. This reads the database only; it does not
-      // request older records from Torn or change the ingestion cursor.
+      const versionKey="tornTradingHQ.crimeLogBankVersion.v1";
+      let lastVersion=null;
+      try{lastVersion=localStorage.getItem(versionKey);}catch(_){}
+      if(bankStatus.version&&lastVersion===bankStatus.version){
+        if(status)status.textContent="No new central log records · saved crime history retained · synced "+new Date().toLocaleTimeString();
+        return;
+      }
+      // Fetch the full stored history only when the central bank has changed.
+      // The status check is a lightweight MAX(stored_at) query, not a log scan.
       const params=new URLSearchParams({limit:"5000"});
       const controller=new AbortController();
       requestTimer=setTimeout(()=>controller.abort(),15000);
@@ -201,7 +206,7 @@
       clearTimeout(requestTimer);requestTimer=null;
       if(!response.ok)throw new Error(payload.details||payload.error||"Crime log request failed");
       if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central activity log bank returned an invalid response.");
-      payload.sync=meta.sync;
+      payload.sync=bankStatus.sync;
       let catalogue=null;
       try{catalogue=await getCrimeCatalogue();}catch(_){/* Keep item IDs visible if catalogue lookup is unavailable. */}
       const parsed=parseCrimeLogs(payload.logs,catalogue);
@@ -209,7 +214,20 @@
       const criticalCount=parsed.filter(x=>x.outcome==="critical").length;
       // Price each distinct reward using the current Torn Market quote, then
       // store the total value for that reward line (quantity × unit price).
-      const itemIds=[...new Set(parsed.flatMap(x=>(x.rewards||[]).map(r=>r.itemId).filter(Boolean)))];
+      const existingById=new Map(individual.map(x=>[String(x.id),x]));
+      const existingLogIds=x=>new Set([...(Array.isArray(x?.sourceLogIds)?x.sourceLogIds:[]),...(String(x?.notes||"").match(/[A-Za-z0-9]{20}/g)||[])]);
+      for(const record of parsed){
+        let prior=existingById.get(String(record.id));
+        if(!prior&&record.sourceLogIds?.length)prior=individual.find(x=>String(x.id||"").startsWith("torn-log-")&&[...existingLogIds(x)].some(id=>record.sourceLogIds.includes(id)));
+        for(const reward of record.rewards||[]){
+          const saved=(prior?.rewards||[]).find(r=>Number(r.itemId)===Number(reward.itemId));
+          if(saved&&Number(saved.unitMarketPrice)>0){
+            reward.unitMarketPrice=Number(saved.unitMarketPrice);
+            reward.marketValue=Number(saved.marketValue)>0?Number(saved.marketValue):Number(saved.unitMarketPrice)*reward.quantity;
+          }
+        }
+      }
+      const itemIds=[...new Set(parsed.flatMap(x=>(x.rewards||[]).filter(r=>!(Number(r.unitMarketPrice)>0)).map(r=>r.itemId).filter(Boolean)))];
       const marketPrices=new Map();
       let priceCursor=0;
       async function priceWorker(){
@@ -271,6 +289,7 @@
         individual.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
         await persist();render();
       }
+      try{if(bankStatus.version)localStorage.setItem(versionKey,bankStatus.version);}catch(_){}
       if(status){const syncNote=payload.sync?.lastError?" · Torn sync warning: "+payload.sync.lastError:(payload.sync?.forwardOnly?" · Forward-only tracking":"");status.textContent=payload.logs.length+" saved Torn log records checked (older records retained; new collection is forward-only) · "+criticalLogs.length+" critical log entries / "+criticalCount+" grouped critical fails · "+newCount+" new individual crime(s) imported · "+upgradedCount+" existing record(s) upgraded"+syncNote+" · synced "+new Date().toLocaleTimeString();}
     }catch(error){
       const message=error.name==="AbortError"?"Central Log Bank request timed out after 15 seconds":error.message;
