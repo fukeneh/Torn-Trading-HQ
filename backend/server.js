@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats } from './storage.js';
+import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats, getLogBankVersion } from './storage.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -416,6 +416,18 @@ app.post('/api/inventory-snapshot', async (req, res, next) => {
     await saveState('inventory_snapshot:' + category, { items: safeItems, fetchedAt });
     res.json({ saved: true, category, itemCount: safeItems.length, fetchedAt });
   } catch (error) { next(error); }
+});
+
+app.get('/api/log-bank/status', async (_req, res, next) => {
+  try {
+    if (!await initStorage()) return res.status(503).json({error:'Central activity log database is unavailable.'});
+    const [version, sync] = await Promise.all([
+      getLogBankVersion(),
+      readState('central-log-bank-v1')
+    ]);
+    res.set('Cache-Control','no-store');
+    res.json({version, sync:sync || null, source:'postgresql'});
+  } catch(error) { next(error); }
 });
 
 app.get('/api/log-bank', async (req, res, next) => {
