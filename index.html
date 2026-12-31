@@ -205,6 +205,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
 <button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
+<div class="card"><div class="metric-label">Today's uncosted sales</div><div class="metric" id="dailyUncostedUnits">0</div><div class="small" id="dailyUncostedProceeds">Net proceeds: $0</div></div>
+<div class="card"><div class="metric-label">Estimated cost of uncosted sales</div><div class="metric" id="dailyEstimatedCost">—</div><div class="small" id="dailyEstimatedProfit">Estimate only · not verified purchase cost</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
 
 </div>
@@ -3169,6 +3171,24 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         assumed += accounting.foundUnits;
       }
     }
+    // Reporting-only estimates; never change actual costs or classify unknown stock as free.
+    let uncostedUnits=0, uncostedNet=0, estimatedCost=0, estimatedNet=0, missingEstimate=0;
+    for (const tx of ledger.transactions) {
+      if(tx.type!=="sale" || !sameDay(new Date(tx.date))) continue;
+      const a=saleAccounting(tx);
+      if(!(a.unknownUnits>0)) continue;
+      uncostedUnits+=a.unknownUnits; uncostedNet+=a.unknownProceeds;
+      const item=resolveLedgerCatalogueItem(tx.item,tx.itemId);
+      const live=item ? inventoryLivePrices.get(String(item.id)) : null;
+      const market=Number(live?.marketPrice), suggested=Number(item?.value?.market_price);
+      const unit=market>0 ? market : suggested>0 ? suggested : 0;
+      if(unit>0){estimatedCost+=unit*a.unknownUnits;estimatedNet+=a.unknownProceeds;}
+      else missingEstimate+=a.unknownUnits;
+    }
+    $("dailyUncostedUnits").textContent=uncostedUnits.toLocaleString()+" units";
+    $("dailyUncostedProceeds").textContent="Net proceeds: "+fmt(uncostedNet);
+    $("dailyEstimatedCost").textContent=uncostedUnits>missingEstimate ? fmt(estimatedCost) : "—";
+    $("dailyEstimatedProfit").textContent=uncostedUnits>missingEstimate ? "Estimated profit: "+fmt(estimatedNet-estimatedCost)+(missingEstimate ? " · "+missingEstimate+" unpriced" : "") : "No price estimate available";
     $("dashboardDay").textContent = tctDay(now) + " · TCT (00:00–23:59)";
     $("dailyPurchases").textContent = fmt(spend);
     $("dailyBoughtUnits").textContent = bought.toLocaleString() + " units bought";
