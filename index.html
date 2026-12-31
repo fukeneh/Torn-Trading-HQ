@@ -282,6 +282,14 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </div>
 <p class="small" id="cityFlipStatus" aria-live="polite">Ready to scan live Market listings against City Store buy-back prices.</p>
 <div class="tablewrap"><table><thead><tr><th>Item</th><th>Market buy</th><th>City sell</th><th>Profit / unit</th><th>ROI</th><th>Units</th><th>Est. profit</th><th>Market</th></tr></thead><tbody id="cityFlipRows"><tr><td colspan="8" class="empty">No verified flips yet.</td></tr></tbody></table></div>
+<div class="section" id="citySalesReport" style="margin-top:18px">
+<h2>City Store Sales</h2>
+<p class="small">Completed City Store sales imported from your Torn activity log. UTC calendar periods. Cost and ROI require a recorded cost basis.</p>
+<div class="controls"><select id="citySalesRange"><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option><option value="all">All history</option></select></div>
+<div class="grid" id="citySalesMetrics" style="margin:12px 0"></div>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Item cost</th><th>Sale revenue</th><th>Profit</th><th>ROI</th></tr></thead><tbody id="citySalesRows"></tbody></table></div>
+<p class="small">Revenue is actual sale proceeds. Profit and ROI exclude units without a recorded cost basis; estimated costs, where recorded, are included. City Store sales have no Market fee.</p>
+</div>
 <p class="small">Only items with a known City Store buy-back price and live listing quantities are included. Estimates are limited by wallet cash. Verify the shop price and listing before buying. This scanner does not purchase or sell items.</p>
 </div></section>
 <section id="market-opportunities" class="tab">
@@ -3319,6 +3327,28 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   }
   function totalSaleProfit(tx) { const a=saleAccounting(tx);return a.profit+a.foundProfit; }
   function tctDay(d) { return Number.isFinite(d.getTime()) ? d.toISOString().slice(0,10) : ""; }
+  function renderCitySalesReport(){
+    const sel=$("citySalesRange");if(!sel)return;
+    if(!sel.dataset.bound){sel.dataset.bound="1";sel.addEventListener("change",renderCitySalesReport);}
+    const now=new Date(),start=new Date(tctDay(now)+"T00:00:00Z");
+    if(sel.value==="week")start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
+    if(sel.value==="month")start.setUTCDate(1);
+    const cutoff=sel.value==="all"?0:start.getTime(), groups=new Map();
+    let units=0,revenue=0,cost=0,profit=0,knownUnits=0,unknown=0;
+    for(const tx of ledger.transactions||[]){
+      if(tx.type!=="sale"||tx.channel!=="City Store")continue;
+      const time=Date.parse(tx.date),q=Number(tx.quantity),p=Number(tx.price);
+      if(!Number.isFinite(time)||time<cutoff||time>now.getTime()||!(q>0)||!Number.isFinite(p))continue;
+      const a=saleAccounting(tx),key=String(tx.item||"Unknown");
+      const g=groups.get(key)||{units:0,revenue:0,cost:0,profit:0,known:0,unknown:0};
+      const known=a.units+a.foundUnits;
+      g.units+=q;g.revenue+=q*p;g.cost+=a.cost;g.profit+=a.profit+a.foundProfit;g.known+=known;g.unknown+=a.unknownUnits;
+      groups.set(key,g);units+=q;revenue+=q*p;cost+=a.cost;profit+=a.profit+a.foundProfit;knownUnits+=known;unknown+=a.unknownUnits;
+    }
+    const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+value+'</div></div>';
+    $("citySalesMetrics").innerHTML=metric("Units sold",units.toLocaleString())+metric("Recorded item cost",fmt(cost))+metric("Sale revenue",fmt(revenue))+metric("Profit on costed units",knownUnits?fmt(profit):"—")+metric("ROI on costed units",cost>0?pct(profit/cost*100):"—");
+    $("citySalesRows").innerHTML=groups.size?[...groups.entries()].sort((a,b)=>b[1].revenue-a[1].revenue).map(([name,g])=>'<tr><td>'+escapeHtml(name)+'</td><td>'+g.units.toLocaleString()+'</td><td>'+(g.known?fmt(g.cost):"—")+(g.unknown?' <small>('+g.unknown+' uncosted)</small>':'')+'</td><td>'+fmt(g.revenue)+'</td><td>'+(g.known?fmt(g.profit):"—")+'</td><td>'+(g.cost>0?pct(g.profit/g.cost*100):"—")+'</td></tr>').join(""):'<tr><td colspan="6" class="empty">No recorded City Store sales in this period.</td></tr>';
+  }
   function renderPeriodReport(){
     const sel=$("reportRange");if(!sel)return;
     if(!sel.dataset.bound){sel.dataset.bound="1";sel.addEventListener("change",renderPeriodReport);$("runLedgerAudit").addEventListener("click",auditLedger);}
@@ -3401,6 +3431,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   }
   function renderDashboardDaily() {
     renderCapitalOverview();
+    renderCitySalesReport();
     renderPeriodReport();
     renderDashboardDetails();
     const now = new Date();
