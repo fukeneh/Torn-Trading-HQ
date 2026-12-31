@@ -3882,6 +3882,15 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         changed = true;
       }
     }
+    // Reconstruct missing calendar days after the app was closed, without
+    // changing the shared ledger or inventing historical wallet balances.
+    const first = sessions.filter(s => s.dailyUtc).reduce((min,s) => Math.min(min, Number(s.startedAt)), start);
+    for (let d = first; d < start; d += DAY) {
+      if (!sessions.some(s => s.dailyUtc && Number(s.startedAt) === d)) {
+        sessions.push({id:"utc-"+d, dailyUtc:true, startedAt:d, endedAt:d+DAY, startingCash:null});
+        changed = true;
+      }
+    }
     let current = sessions.find(s => s.dailyUtc && Number(s.startedAt) === start);
     if (!current) {
       current = {id:"utc-"+start, dailyUtc:true, startedAt:start, endedAt:null, startingCash:null};
@@ -4065,7 +4074,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       return '<tr><td>'+new Date(tx.date).toLocaleTimeString("en-GB",{timeZone:"UTC",hour12:false})+'</td><td>'+(sale?'Sale':'Purchase')+'</td><td>'+escapeHtml(tx.item)+'</td><td>'+Number(tx.quantity).toLocaleString()+'</td><td>'+fmt(tx.price)+'</td><td>'+(sale?fmt(tx.fees||0):'—')+'</td><td class="'+(sale?'green':'red')+'">'+result+'</td></tr>';
     }).join("");
     $("sessionActivityEmpty").style.display = txs.length ? "none" : "block";
-    const history = sessions.slice().reverse();
+    const history = sessions.slice().sort((a,b) => Number(b.startedAt)-Number(a.startedAt));
     $("sessionHistoryRows").innerHTML = history.map(session => {
       const v=totals(session);
       const isCurrent = !session.endedAt;
@@ -4077,7 +4086,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       const action = session.dailyUtc ? '<span class="small">Automatic</span>' : isCurrent
         ? (isSessionPaused ? '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>' : '<button class="btn" type="button" data-session-action="end" data-session-id="'+String(session.id)+'">End</button>')
         : '<button class="btn" type="button" data-session-action="continue" data-session-id="'+String(session.id)+'">Continue</button> <button class="btn" type="button" data-session-action="delete" data-session-id="'+String(session.id)+'">Delete</button>';
-      return '<tr><td>'+new Date(session.startedAt).toISOString().slice(0,10)+" UTC"+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.profit/v.cost*100):'—')+'</td><td>'+action+'</td></tr>';
+      return '<tr><td>'+new Date(session.startedAt).toISOString().slice(0,10)+" UTC"+state+'</td><td>'+(hours?hours+'h ':'')+(mins%60)+'m'+(isCurrent?' · ongoing':'')+'</td><td>'+fmt(v.buy)+'</td><td>'+fmt(v.netSales)+'</td><td class="'+(v.profit>=0?'green':'red')+'">'+fmt(v.profit)+'</td><td>'+(v.cost>0?pct(v.roiProfit/v.cost*100):'—')+'</td><td>'+action+'</td></tr>';
     }).join("");
     $("sessionHistoryEmpty").style.display = history.length ? "none" : "block";
   }
