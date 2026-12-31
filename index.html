@@ -2684,6 +2684,12 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         }
         const knownSold = Math.min(qty, current.costedQuantity);
         const unknownSold = qty - knownSold;
+        // Unrecorded acquisitions use Torn's catalogue value as an estimate,
+        // never as a verified purchase or a genuine zero-cost find.
+        const suggestedBasis = Number(catalogueItem?.value?.market_price);
+        const estimatedSold = Number.isFinite(suggestedBasis) && suggestedBasis > 0 ? unknownSold : 0;
+        tx.estimatedCostSold = estimatedSold;
+        tx.estimatedUnitCost = estimatedSold ? suggestedBasis : null;
         const gross = qty * price;
         const marketFee = ["Abroad","City Store"].includes(tx.channel) ? 0 : gross * 0.05;
         const anonymousFee = !["Abroad","City Store"].includes(tx.channel) && tx.anonymous && gross > 1000000 ? gross * 0.10 : 0;
@@ -3019,8 +3025,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       const market = Number(prices?.marketPrice);
       const hasSuggested = Number.isFinite(suggested) && suggested > 0;
       const hasMarket = Number.isFinite(market) && market > 0;
-      const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasMarket ? market : (hasSuggested ? suggested : null));
-      const estimateSource = hasMarket ? "Torn Market estimate" : (hasSuggested ? "Torn suggested price estimate" : "");
+      const estimate = isNonResellableInventoryItem(live.item) ? 0 : (hasSuggested ? suggested : (hasMarket ? market : null));
+      const estimateSource = hasSuggested ? "Torn suggested price estimate" : (hasMarket ? "Torn Market estimate" : "");
       // Recover only explicitly assumed-zero estimates when real reference prices arrive.
       // Never reprice verified purchases or genuine zero-cost acquisitions.
       if (isNonResellableInventoryItem(live.item)) {
@@ -3270,15 +3276,17 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     // Never infer a cost basis from a legacy profit figure: older versions could
     // have included unknown-cost stock as if its acquisition cost were $0.
     const rawUnknown=tx.unknownCostSold==null ? (hasBasis ? 0 : q) : Number(tx.unknownCostSold);
-    const unknownUnits=Math.min(q,Math.max(0,Number.isFinite(rawUnknown)?rawUnknown:q));
+    const originalUnknown=Math.min(q,Math.max(0,Number.isFinite(rawUnknown)?rawUnknown:q));
+    const estimatedUnits=Math.min(originalUnknown,Math.max(0,Number(tx.estimatedCostSold)||0));
+    const unknownUnits=originalUnknown-estimatedUnits;
     const verifiedFound=Math.min(unknownUnits,Math.max(0,Number(tx.verifiedFoundQuantity??tx.foundCostQuantity??0)||0));
     const units=q-unknownUnits;
-    const cost=hasBasis ? Math.max(0,Number(tx.knownCostBasis)) : 0;
+    const cost=(hasBasis ? Math.max(0,Number(tx.knownCostBasis)) : 0) + estimatedUnits*Math.max(0,Number(tx.estimatedUnitCost)||0);
     const net=gross-fees;
     const knownNet=net*units/q;
     const foundProfit=net*verifiedFound/q;
     const unknownProceeds=net*Math.max(0,unknownUnits-verifiedFound)/q;
-    return {cost,profit:units>0&&hasBasis?knownNet-cost:0,units,foundUnits:verifiedFound,foundProfit,unknownUnits:Math.max(0,unknownUnits-verifiedFound),unknownProceeds};
+    return {cost,profit:units>0&&(hasBasis||estimatedUnits>0)?knownNet-cost:0,units,foundUnits:verifiedFound,foundProfit,unknownUnits:Math.max(0,unknownUnits-verifiedFound),unknownProceeds};
   }
   function trackedSale(tx) {
     const split=saleAccounting(tx);
@@ -3698,7 +3706,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const metric=(label,value,cls="")=>'<div class="field"><span class="small">'+label+'</span><strong class="'+cls+'">'+value+'</strong></div>';
     $ (ids[0]).innerHTML=metric("Total purchases",fmt(total.spend))+metric("Gross sales",fmt(total.gross))+metric("Realized trading profit",fmt(total.profit),total.profit>=0?"green":"red")+metric("Realized ROI",roi(total.profit,total.cost,total.unknown||total.unpriced),total.profit>=0?"green":"red")+metric("Sale fees",fmt(total.fees))+metric("Verified zero-cost item profit",fmt(total.foundProfit),"green");
     const note=$ (ids[1]);
-    if(note) note.textContent=total.unknown||total.unpriced?"Verified zero-cost item profit includes only explicitly verified zero-cost acquisitions. Unknown-cost proceeds are excluded from profit and ROI until their acquisition cost is verified. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
+    if(note) note.textContent=total.unknown||total.unpriced?"Verified zero-cost item profit includes only explicitly verified zero-cost acquisitions. Unpriced proceeds are excluded until a reference value is available. Estimated acquisition costs use Torn’s catalogue value. ROI uses realized trading profit divided by the cost of tracked units sold.":"ROI is realized profit divided by cost of goods sold. Zero-cost ROI is undefined.";
 
     const recentGroups=[...groups.entries()].filter(([,g])=>period ? (g.bought || g.sold) : g.moved24);
     const categoryOfName=name=>{
