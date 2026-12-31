@@ -5684,13 +5684,13 @@ document.addEventListener('click',function(event){
     for(const t of typeTotals){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
     $("supplyPackTypeRows").innerHTML=typeTotals.map(t=>{
       const packId=supplyPackImageId(t);
-      const image=packId?'<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+packId+'" target="_blank" rel="noopener noreferrer" title="Open pack in Torn Market" style="display:inline-flex;vertical-align:middle;margin-right:8px"><img data-supply-pack-id="'+packId+'" src="https://www.torn.com/images/items/'+packId+'/large.png" alt="'+esc(t.item)+'" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;border-radius:6px"></a>':'';
+      const image=packId?'<a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID='+packId+'" target="_blank" rel="noopener noreferrer" title="Open pack in Torn Market" style="display:inline-flex;vertical-align:middle;margin-right:8px"><img data-supply-pack-id="'+packId+'" src="https://api.lazerpent.com/item/'+packId+'.png" alt="'+esc(t.item)+'" referrerpolicy="no-referrer" style="width:42px;height:42px;object-fit:contain;border-radius:6px"></a>':'';
       return '<tr><td>'+image+esc(t.item)+'</td><td>'+t.packs+'</td><td>'+t.purchased+'</td><td>'+t.found+'</td><td>'+cash(t.spend)+'</td><td>'+cash(t.packs?t.spend/t.packs:0)+'</td><td>'+cash(t.cash)+'</td><td>'+cash(t.net)+'</td><td>'+cash(t.rewardValue)+'</td><td class="'+(t.profit>=0?"green":"red")+'">'+cash(t.profit)+'</td><td>'+(t.roi===null?"—":t.roi.toFixed(1)+"%")+'</td></tr>';
     }).join("");
     for(const img of $("supplyPackTypeRows").querySelectorAll("img[data-supply-pack-id]")){
       const id=img.dataset.supplyPackId;
       const recover=()=>{
-        if(!img.dataset.fallback){img.dataset.fallback="1";img.src="https://api.lazerpent.com/item/"+id+".png";}
+        if(!img.dataset.fallback){img.dataset.fallback="1";img.src="https://www.torn.com/images/items/"+id+"/large.png";}
         else{img.style.display="none";}
       };
       img.addEventListener("error",recover);
