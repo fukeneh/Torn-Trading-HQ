@@ -635,6 +635,28 @@ document.getElementById("sectionNavigation")?.addEventListener("change",event=>s
    if(lastTab && document.getElementById(lastTab)?.classList.contains("tab")) showTab(lastTab);
  } catch {}
 
+// Preserve the browsing position when returning from an external Torn deal.
+(function(){
+  let savedY=0;
+  const save=()=>{
+    try { sessionStorage.setItem("hqReturnScroll",String(window.scrollY)); } catch {}
+  };
+  const restore=()=>{
+    try {
+      const raw=sessionStorage.getItem("hqReturnScroll");
+      if(raw===null)return;
+      savedY=Number(raw)||0;
+      sessionStorage.removeItem("hqReturnScroll");
+      if(savedY>0)requestAnimationFrame(()=>window.scrollTo(0,savedY));
+    } catch {}
+  };
+  document.addEventListener("click",event=>{
+    const link=event.target.closest?.("a[href]");
+    if(link && link.hostname==="www.torn.com")save();
+  },true);
+  window.addEventListener("pagehide",save);
+  window.addEventListener("pageshow",restore);
+})();
 function cityShopSellPrice(item){
   if(!item||typeof item!=="object")return 0;
   const value=item.value&&typeof item.value==="object"?item.value:{};
