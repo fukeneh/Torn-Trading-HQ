@@ -4861,7 +4861,8 @@ document.addEventListener('click',function(event){
     const params=new URLSearchParams({log:OPEN_LOG_IDS.join(","),limit:"5000",from:String(from),to:String(to)});
     const payload=await fetchSupplyJsonShared(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
     if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central log bank returned an invalid response. No supply-pack data was changed.");
-    if(!payload.sync?.backfillComplete)throw new Error("Central log bank is still importing historical logs. Supply Packs will wait until the backfill is complete; existing history is untouched.");
+    const activation=Number(payload.sync?.forwardOnlyActivatedAt);
+    if(payload.sync?.forwardOnly!==true||!Number.isSafeInteger(activation)||activation<=0)throw new Error("Central log bank has not confirmed forward-only tracking yet. Existing Supply Pack history is untouched.");
     if(payload.sync?.lastError)throw new Error("Central log bank reports an ingestion issue: "+payload.sync.lastError+". Existing supply-pack history is untouched.");
     return payload.logs;
   }
