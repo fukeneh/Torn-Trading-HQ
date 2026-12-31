@@ -180,7 +180,7 @@ async function tornGet(path) {
       throw error;
     }
     return data;
-  }, /^user\\/log(?:\\?|$)/.test(path));
+  }, path.startsWith('user/log'));
 }
 
 // Shared price coordinator: all callers, including the sampler, use the same
