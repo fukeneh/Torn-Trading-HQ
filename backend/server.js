@@ -440,10 +440,11 @@ app.get('/api/log-bank', async (req, res, next) => {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) return res.status(400).json({error:'Bank limit must be between 1 and 5000.'});
     const types = req.query.log === undefined ? [] : String(req.query.log).split(',').map(Number);
     if (types.length > 20 || types.some(x => !Number.isSafeInteger(x) || x < 1)) return res.status(400).json({error:'Invalid bank log type selection.'});
-    const [logs, stats, sync] = await Promise.all([
+    const includeStats = req.query.stats !== '0';
+    const [logs, sync, stats] = await Promise.all([
       readLogs({from,to,types,limit}),
-      getLogBankStats(),
-      readState('central-log-bank-v1')
+      readState('central-log-bank-v1'),
+      includeStats ? getLogBankStats() : Promise.resolve(null)
     ]);
     res.set('Cache-Control','no-store');
     res.json({logs,stats,sync:sync || null,source:'postgresql'});
