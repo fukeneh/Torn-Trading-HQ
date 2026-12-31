@@ -596,6 +596,7 @@ function showTab(id){
   const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
   if(id!=="fast-movers")fastMoverAuto=false;
   if(id!=="market-opportunities")gapScanAuto=false;
+  if(id==="market-opportunities") void ensureGapCategories();
   if(id!=="dashboard"){
     top10ScanRunRequested=false;
     if(top10ScanTimer){clearTimeout(top10ScanTimer);top10ScanTimer=null;}
@@ -1080,6 +1081,7 @@ async function loadScannerCatalogue() {
   const rawItems = Array.isArray(rawCatalogue) ? rawCatalogue : Object.entries(rawCatalogue || {}).map(([id,item]) => ({id:item?.id ?? Number(id),...(item||{})}));
   scannerCatalogue = catalogueItems(cataloguePayload).filter(item => item && item.name && Number.isFinite(Number(item.id)));
   if (!scannerCatalogue.length) throw new Error("Torn returned an empty item catalogue.");
+  renderGapCategoryChoices();
   // Keep catalogue-derived City buy-back and base values in the same central store as live Market/Bazaar prices.
   const priceRecords = rawItems.map(item => ({
     itemId:Number(item?.id),
@@ -1302,11 +1304,20 @@ let gapSelectedCategories = null;
 function gapCategoryOf(item) {
   return String(item?.type ?? item?.category ?? item?.type_name ?? item?.category_name ?? item?.subcategory ?? "Other / Uncategorised").trim() || "Other / Uncategorised";
 }
+async function ensureGapCategories() {
+  const host=document.getElementById("gapCategoryChoices");
+  if(!host)return;
+  if(scannerCatalogue.length){renderGapCategoryChoices();return;}
+  host.textContent="Loading categories…";
+  try{await loadScannerCatalogue();renderGapCategoryChoices();}
+  catch(error){host.textContent="Could not load categories: "+error.message+" ";const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Retry";retry.addEventListener("click",()=>void ensureGapCategories());host.append(retry);}
+}
 function renderGapCategoryChoices() {
   const host=document.getElementById("gapCategoryChoices");
   const summary=document.getElementById("gapCategorySummary");
   if(!host || !summary)return;
   const categories=[...new Set(scannerCatalogue.map(gapCategoryOf))].sort((a,b)=>a.localeCompare(b));
+  if(!categories.length){host.textContent="Categories will appear when the Torn catalogue loads.";return;}
   host.replaceChildren();
   for(const category of categories){
     const label=document.createElement("label");
