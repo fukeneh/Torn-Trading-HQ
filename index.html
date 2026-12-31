@@ -166,6 +166,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <option value="dashboard" selected>Dashboard</option>
 <option value="fast-movers">Fast Movers</option>
 <option value="market-opportunities">Market Opportunities</option>
+<option value="city-flips">City Store Flips</option>
 <option value="scanner">Deal Scanner</option>
 <option value="trades">Trading Insights</option>
 <option value="player-trades">Player Trades</option>
@@ -270,6 +271,17 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="small">This ranks current listing activity, not sales velocity. Torn's endpoint does not provide a verified feed of completed sales here. Unit counts are shown only when the listing data includes a quantity. Estimates use Torn's market average when available and deduct the 5% sale fee; they are not guaranteed sale prices. Scanning does not buy, sell, or change your inventory.</div>
 </div>
 </section>
+<section id="city-flips" class="tab">
+<div class="section">
+<div class="row"><div><h2>City Store Flips</h2><p class="small">Buy cheap on the Market and sell directly to a City Store. No Market resale fee.</p></div><button class="btn" type="button" id="cityFlipScan">Start scan</button></div>
+<div class="grid" style="margin:12px 0">
+<div class="card"><div class="metric-label">Minimum profit per unit</div><input id="cityFlipMin" type="number" min="1" value="1" style="width:100%"></div>
+<div class="card"><div class="metric-label">Available wallet cash</div><div class="metric" id="cityFlipCash">—</div></div>
+</div>
+<p class="small" id="cityFlipStatus" aria-live="polite">Ready to scan live Market listings against City Store buy-back prices.</p>
+<div class="tablewrap"><table><thead><tr><th>Item</th><th>Market buy</th><th>City sell</th><th>Profit / unit</th><th>ROI</th><th>Units</th><th>Est. profit</th><th>Market</th></tr></thead><tbody id="cityFlipRows"><tr><td colspan="8" class="empty">No verified flips yet.</td></tr></tbody></table></div>
+<p class="small">Only items with a known City Store buy-back price and live listing quantities are included. Estimates are limited by wallet cash. Verify the shop price and listing before buying. This scanner does not purchase or sell items.</p>
+</div></section>
 <section id="market-opportunities" class="tab">
 <div class="section">
   <div class="row"><div><h2>Market Opportunities</h2><div class="small">Find large gaps in live Torn Market listing depth and calculate a profitable bulk-buy range.</div></div><div class="controls"><button class="btn" type="button" id="scanMarketGaps">Start auto scan</button><span class="pill yellow" id="gapScanBadge">READY</span></div></div>
@@ -607,6 +619,8 @@ function showTab(id){
   const navigation=document.getElementById("sectionNavigation");if(navigation)navigation.value=id;
   if(id!=="fast-movers")fastMoverAuto=false;
   if(id!=="market-opportunities")gapScanAuto=false;
+  if(id!=="city-flips")cityFlipRunning=false;
+  if(id==="city-flips")void startCityFlipScan();
   if(id==="market-opportunities") void ensureGapCategories();
   if(id!=="dashboard"){
     top10ScanRunRequested=false;
@@ -1529,6 +1543,70 @@ document.getElementById("scanMarketGaps")?.addEventListener("click",()=>{
   gapScanAuto=true;scanMarketGapBatch();
 });
 document.getElementById("gapMinRoi")?.addEventListener("change",recalculateGapResults);
+// City Store flips use actual buy-back prices, not Market resale values.
+let cityFlipRunning=false,cityFlipBusy=false,cityFlipCursor=0;
+const cityFlipResults=new Map();
+function renderCityFlips(){
+ const body=document.getElementById("cityFlipRows");if(!body)return;
+ const cash=window.tornDashboardCash==null?null:Number(window.tornDashboardCash);
+ const min=Math.max(1,Number(document.getElementById("cityFlipMin")?.value)||1);
+ const cashEl=document.getElementById("cityFlipCash");if(cashEl)cashEl.textContent=cash==null?"Unavailable":money(cash);
+ const rows=[];
+ for(const [id,d] of cityFlipResults){
+   const profit=d.city-d.buy;if(profit<min)continue;
+   const units=Math.min(d.quantity,cash!=null&&Number.isFinite(cash)?Math.floor(cash/d.buy):0);
+   if(units<1)continue;
+   rows.push({...d,id,profit,units,total:units*profit});
+ }
+ rows.sort((a,b)=>b.total-a.total);
+ body.innerHTML=rows.length?rows.map(d=>'<tr><td>'+scannerEscapeHtml(d.name)+'</td><td>'+money(d.buy)+'</td><td>'+money(d.city)+'</td><td class="green">'+money(d.profit)+'</td><td>'+pct(d.profit/d.buy*100)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td class="green">'+money(d.total)+'</td><td><a class="inventory-price-link market" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&amp;itemID='+encodeURIComponent(d.id)+'">Open Market</a></td></tr>').join(""):'<tr><td colspan="8" class="empty">No qualifying verified flips yet.</td></tr>';
+}
+async function checkCityFlip(item){
+ const id=Number(item.id),city=cityShopSellPrice(item);
+ let result=null;
+ try{
+   const response=await fetch(TORN_API_BASE+"/api/market/"+encodeURIComponent(id));
+   if(!response.ok)throw Error("Market unavailable");
+   const payload=await response.json();
+   const market=payload?.itemmarket??payload?.market?.itemmarket??payload;
+   const listings=(Array.isArray(market?.listings)?market.listings:[]).map(x=>({price:Number(x?.price),quantity:gapListingQuantity(x)})).filter(x=>Number.isFinite(x.price)&&x.price>0&&x.quantity>0).sort((a,b)=>a.price-b.price);
+   const min=Math.max(1,Number(document.getElementById("cityFlipMin")?.value)||1);
+   const buy=listings.find(x=>city-x.price>=min);
+   if(buy)result={name:item.name,city,buy:buy.price,quantity:listings.filter(x=>x.price===buy.price).reduce((n,x)=>n+x.quantity,0)};
+ }catch(_){}
+ cityFlipResults.delete(id);
+ if(result)cityFlipResults.set(id,result);
+}
+async function startCityFlipScan(){
+ if(cityFlipBusy||!document.getElementById("city-flips")?.classList.contains("active"))return;
+ cityFlipRunning=true;cityFlipBusy=true;
+ const button=document.getElementById("cityFlipScan"),status=document.getElementById("cityFlipStatus");
+ if(button)button.textContent="Pause scan";
+ try{
+   if(!scannerCatalogue.length)await loadScannerCatalogue();
+   const items=scannerCatalogue.filter(x=>!isNonResellableTradingItem(x)&&cityShopSellPrice(x)>0);
+   if(!items.length){if(status)status.textContent="No verified City Store buy-back prices available.";cityFlipRunning=false;return;}
+   while(cityFlipRunning&&document.getElementById("city-flips")?.classList.contains("active")){
+     const existing=[...cityFlipResults.keys()];
+     // Recheck a small rotating set of known deals before each new batch.
+     const rechecks=existing.slice(0,3).map(id=>items.find(x=>Number(x.id)===id)).filter(Boolean);
+     await Promise.all(rechecks.map(checkCityFlip));
+     const batch=items.slice(cityFlipCursor,cityFlipCursor+3);
+     if(!batch.length){cityFlipCursor=0;continue;}
+     await Promise.all(batch.map(checkCityFlip));
+     cityFlipCursor+=batch.length;
+     renderCityFlips();
+     if(status)status.textContent="Checked "+cityFlipCursor+" of "+items.length+" eligible items · "+cityFlipResults.size+" potential flips · rechecking known deals.";
+     await new Promise(resolve=>setTimeout(resolve,1100));
+   }
+ }catch(error){if(status)status.textContent="Scan stopped: "+error.message;cityFlipRunning=false;}
+ finally{cityFlipBusy=false;if(button)button.textContent="Start scan";}
+}
+document.getElementById("cityFlipScan")?.addEventListener("click",()=>{
+ if(cityFlipRunning){cityFlipRunning=false;return;}
+ void startCityFlipScan();
+});
+document.getElementById("cityFlipMin")?.addEventListener("change",renderCityFlips);
 function activeDeals() { return liveDeals; }
 function renderDeals() {
   const q = (document.getElementById("searchItem")?.value || "").toLowerCase();
