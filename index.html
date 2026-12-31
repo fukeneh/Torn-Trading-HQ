@@ -4831,7 +4831,7 @@ document.addEventListener('click',function(event){
   const cash = n => "$" + Math.round(Number(n)||0).toLocaleString("en-CA");
   async function fetchSupplyBankLogs(from,to) {
     const params=new URLSearchParams({log:OPEN_LOG_IDS.join(","),limit:"5000",from:String(from),to:String(to)});
-    const payload=await fetchSupplyJson(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
+    const payload=await fetchSupplyJsonShared(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
     if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central log bank returned an invalid response. No supply-pack data was changed.");
     if(!payload.sync?.backfillComplete)throw new Error("Central log bank is still importing historical logs. Supply Packs will wait until the backfill is complete; existing history is untouched.");
     if(payload.sync?.lastError)throw new Error("Central log bank reports an ingestion issue: "+payload.sync.lastError+". Existing supply-pack history is untouched.");
@@ -4874,6 +4874,22 @@ document.addEventListener('click',function(event){
       return payload;
     }
     throw new Error("Torn/API rate limit reached. Your reward preview is saved. Wait a little and press Fetch again.");
+  }
+  // Share identical history reads across Supply Pack processing and reporting.
+  // Successful responses are reused briefly; failed requests are never cached.
+  const supplyReadCache=new Map();
+  async function fetchSupplyJsonShared(url,label,ttlMs=15000){
+    const now=Date.now(),cached=supplyReadCache.get(url);
+    if(cached&&cached.expiresAt>now)return cached.promise;
+    const promise=fetchSupplyJson(url,label).then(payload=>{
+      supplyReadCache.set(url,{promise:Promise.resolve(payload),expiresAt:Date.now()+ttlMs});
+      return payload;
+    }).catch(error=>{
+      if(supplyReadCache.get(url)?.promise===promise)supplyReadCache.delete(url);
+      throw error;
+    });
+    supplyReadCache.set(url,{promise,expiresAt:now+ttlMs});
+    return promise;
   }
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let batches = [];
@@ -5156,7 +5172,7 @@ document.addEventListener('click',function(event){
       const previewRows=[...rewardPreview.values()].sort((a,b)=>(Number(b.quantity)||0)-(Number(a.quantity)||0)).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+Number(x.quantity||0).toLocaleString()+"</td><td>Looking up…</td><td>Pending</td></tr>").join("");output.innerHTML="<h3>Rewards found so far</h3><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+previewRows+"</tbody></table></div><p>Reward quantities are saved on this device. Market values will fill in after price lookups finish.</p>";renderBatches();
       const purchaseFrom=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
       const purchaseTo=Number.isSafeInteger(Number(opening.autoTo))?Number(opening.autoTo):Math.floor(Date.now()/1000);
-      const buyPayload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
+      const buyPayload=await fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
       if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=5000)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
       // Replay purchases and openings in time order. Keep original records
       // untouched; unknown opening stock is not silently classified as free.
@@ -5367,7 +5383,7 @@ document.addEventListener('click',function(event){
       const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
       const [opens,buy]=await Promise.all([
         fetchSupplyBankLogs(from,to),
-        fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Wallet purchase history")
+        fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Wallet purchase history")
       ]);
       if(!Array.isArray(buy.log)||buy.log.length>=5000)throw Error("Incomplete purchase history");
       const ids=new Set(originalSupplyBatches.flatMap(b=>(b.packTypes||[]).map(p=>Number(p.itemId))));
@@ -5655,7 +5671,7 @@ document.addEventListener('click',function(event){
     status.textContent="Reading Torn supply-pack purchase logs…";
     try{
       const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
-      const payload=await fetchSupplyJson(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Supply-pack purchase history");
+      const payload=await fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Supply-pack purchase history");
       if(!Array.isArray(payload.log)||payload.log.length>=5000)throw new Error("Torn purchase history response is incomplete.");
       const catalogue=await getTradeCatalogue(),types=new Map();
       const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
