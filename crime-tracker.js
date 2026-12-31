@@ -80,19 +80,18 @@
     return crimeCataloguePromise;
   }
   function parseCrimeLogs(logs,catalogue){
-    const grouped=new Map(), byOutcomeId=new Map(), byTimestamp=new Map();
+    const grouped=new Map(), byOutcomeId=new Map(), byTimestamp=new Map(), pendingHospitalLogs=[];
     for(const log of logs){
       const category=Number(log.log?.id??log.log??log.type?.id??log.type??log.details?.id)||0;
       const title=String(log.title??log.details?.title??"");
-      const criticalTitle=/crime\\s+critical\\s+fail/i.test(title);
+      const criticalTitle=/crime\s+critical\s+fail/i.test(title);
       const data=log.data&&typeof log.data==="object"?log.data:(log.details&&typeof log.details==="object"?log.details:{});
       const timestamp=Number(log.timestamp)||0;
       const outcomeId=String(data.outcome??"").trim();
-      // Hospitalisation is a separate Torn log entry. Link it to the crime by
-      // the shared outcome ID when available, otherwise by an exact timestamp.
+      // Hospitalisation is a separate Torn log entry. Defer matching until all
+      // crime records have been read because the bank is returned newest-first.
       if(/hospital|sent to the hospital/i.test(title) && !criticalTitle){
-        const linked=(outcomeId&&byOutcomeId.get(outcomeId))||byTimestamp.get(String(timestamp));
-        if(linked){linked.injuryHospital=true;linked.hospitalized=true;linked.criticalReason="Hospital";}
+        pendingHospitalLogs.push({log,outcomeId,timestamp});
         continue;
       }
       if(!CRIME_LOG_TYPES.includes(category)&&!criticalTitle)continue;
@@ -123,6 +122,13 @@
           const qty=Number(quantity);
           if(Number.isSafeInteger(qty)&&qty>0)entry.itemGains[itemId]=(entry.itemGains[itemId]||0)+qty;
         }
+      }
+    }
+    for(const pending of pendingHospitalLogs){
+      const linked=(pending.outcomeId&&byOutcomeId.get(pending.outcomeId))||byTimestamp.get(String(pending.timestamp));
+      if(linked){
+        linked.injuryHospital=true;linked.hospitalized=true;linked.criticalReason="Hospital";
+        linked.ids.push(String(pending.log.id||""));
       }
     }
     return [...grouped.values()].map(entry=>{
