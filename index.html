@@ -5071,6 +5071,7 @@ document.addEventListener('click',function(event){
           supplyRevisions.set(row.batch_id,row.revision);
           if(!local)batches.push(row.payload);
           else if(!sameBatch(local,row.payload))supplyConflicts.add(row.batch_id);
+          if(!supplyConflicts.has(row.batch_id)){const cached=batches.find(b=>b.id===row.batch_id);if(cached)supplyUploaded.set(row.batch_id,JSON.stringify(cached));}
         }
         // Persist the merged cache before enabling uploads.
         localStorage.setItem(BATCH_KEY,JSON.stringify(batches));
