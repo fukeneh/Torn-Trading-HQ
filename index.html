@@ -5071,17 +5071,42 @@ document.addEventListener('click',function(event){
         const data=await response.json();
         if(!Array.isArray(data.batches))throw Error("Invalid history response");
         for(const row of data.batches){
-          const local=batches.find(b=>b.id===row.batch_id);
+          if(!row || typeof row.batch_id!=="string" || !row.payload || typeof row.payload!=="object" || Array.isArray(row.payload) || row.payload.id!==row.batch_id){
+            throw Error("Invalid saved batch returned by history database; local recovery copy was not changed.");
+          }
+          const localIndex=batches.findIndex(b=>b&&b.id===row.batch_id);
+          const local=localIndex>=0?batches[localIndex]:null;
+          const remote=row.payload;
           supplyRevisions.set(row.batch_id,row.revision);
-          if(!local)batches.push(row.payload);
-          else if(!sameBatch(local,row.payload))supplyConflicts.add(row.batch_id);
-          if(!supplyConflicts.has(row.batch_id)){const cached=batches.find(b=>b.id===row.batch_id);if(cached)supplyUploaded.set(row.batch_id,JSON.stringify(cached));}
+          if(localIndex<0){
+            batches.push(remote);
+          }else if(!sameBatch(local,remote)){
+            // The database revision is the durable canonical copy. Preserve any
+            // divergent browser-only edit in a separate recovery archive before
+            // displaying the database version; never silently strand the report
+            // on a stale local record or discard the local version.
+            const archiveKey="tornTradingHQ.supplyPackConflictArchive.v1";
+            let archive=[];
+            try{const saved=JSON.parse(localStorage.getItem(archiveKey)||"[]");if(Array.isArray(saved))archive=saved;}catch(_){}
+            const localJson=JSON.stringify(local),remoteJson=JSON.stringify(remote);
+            if(!archive.some(x=>x&&x.batchId===row.batch_id&&x.localJson===localJson&&x.remoteRevision===row.revision)){
+              archive.push({batchId:row.batch_id,detectedAt:new Date().toISOString(),remoteRevision:row.revision,localJson,remoteJson});
+              localStorage.setItem(archiveKey,JSON.stringify(archive));
+              if(localStorage.getItem(archiveKey)===null)throw Error("Could not verify local conflict recovery archive.");
+            }
+            batches[localIndex]=remote;
+            supplyConflicts.delete(row.batch_id);
+          }
+          supplyUploaded.set(row.batch_id,JSON.stringify(remote));
         }
         // Persist the merged cache before enabling uploads.
         localStorage.setItem(BATCH_KEY,JSON.stringify(batches));
         supplySyncReady=true;
         reconciledSupplyBatches=null;
         if(typeof renderBatches==="function")renderBatches();
+        // Reconcile immediately after the durable history has loaded so the
+        // financial report never waits for the old fixed 10-second startup timer.
+        setTimeout(()=>{void reconcileSupplyReports();},0);
       }
       for(const batch of [...batches]){
         if(!batch||typeof batch.id!=="string"||supplyConflicts.has(batch.id))continue;
