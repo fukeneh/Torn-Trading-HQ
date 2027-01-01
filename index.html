@@ -5652,7 +5652,10 @@ document.addEventListener('click',function(event){
           p.net=Math.max(0,spend-(Number(p.cash)||0));total+=spend;unknown+=missing;
         }
         copy.reconciliationUnverified=unknown;
-        if(!unknown){
+        // Legacy batches without a pack-type breakdown cannot be reconciled
+        // per opening log. Preserve their saved top-level spend and reward costs;
+        // an empty breakdown must never be interpreted as zero acquisition spend.
+        if(copy.packTypes.length>0&&!unknown){
           copy.totalCost=total;copy.netCost=Math.max(0,total-(Number(copy.cashRecovered)||0));
           const value=copy.items.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
           let remaining=copy.netCost;
