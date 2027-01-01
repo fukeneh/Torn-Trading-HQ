@@ -5801,8 +5801,8 @@ document.addEventListener('click',function(event){
       for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
     }
     const typeRows=[...dailyTypes.values()].sort((a,b)=>a.item.localeCompare(b.item));
-    html("supplyCurrentPackRows",typeRows.filter(p=>!/^Unclassified \(older batch\)$/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
-    empty("supplyCurrentPacksEmpty",!typeRows.length);
+    html("supplyCurrentPackRows",typeRows.filter(p=>!/^unclassified\b/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
+    empty("supplyCurrentPacksEmpty",!typeRows.some(p=>!/^unclassified\b/i.test(p.item)));
     const dailyItems=aggregate(savedDaily);
     if(preview)for(const x of aggregate([{items:openingPreview.items||[],totalCost:0,cashRecovered:0}])){
       const key=x.itemId>0?"id:"+x.itemId:"name:"+x.name.toLowerCase(),prior=dailyItems.find(y=>(y.itemId>0?"id:"+y.itemId:"name:"+y.name.toLowerCase())===key);
@@ -5958,8 +5958,8 @@ document.addEventListener('click',function(event){
     const cumulativeTypes=packMapFor(period).map(p=>({...p,net:Math.max(0,p.spend-p.cash)})).sort((a,b)=>a.item.localeCompare(b.item));
     const allBought=cumulativeTypes.reduce((sum,p)=>sum+p.purchased,0),allFound=cumulativeTypes.reduce((sum,p)=>sum+p.found,0),allUnclassified=Math.max(0,periodPacks-allBought-allFound);
     txt("supplyAllBoughtFound",allBought.toLocaleString()+" / "+allFound.toLocaleString());
-    html("supplyPackTypeRows",cumulativeTypes.filter(p=>!/^Unclassified \(older batches\)$/i.test(p.item)).map(p=>{const profit=p.rewardValue-p.net,roi=p.net>0?profit/p.net*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+"</td><td>"+cash(p.spend)+"</td><td>"+cash(p.packs?p.spend/p.packs:0)+"</td><td>"+cash(p.cash)+"</td><td>"+cash(p.net)+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
-    empty("supplyPackTypeEmpty",!cumulativeTypes.length);
+    html("supplyPackTypeRows",cumulativeTypes.filter(p=>!/^unclassified\b/i.test(p.item)).map(p=>{const profit=p.rewardValue-p.net,roi=p.net>0?profit/p.net*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+"</td><td>"+cash(p.spend)+"</td><td>"+cash(p.packs?p.spend/p.packs:0)+"</td><td>"+cash(p.cash)+"</td><td>"+cash(p.net)+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
+    empty("supplyPackTypeEmpty",!cumulativeTypes.some(p=>!/^unclassified\b/i.test(p.item)));
     const rewardRows=periodItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+cash(x.quantity?x.value/x.quantity:0)+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
     html("supplyRewardRows",rewardRows.join(""));empty("supplyRewardEmpty",!rewardRows.length);
     const groups=new Map();for(const b of data){const key=day(b);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(b);}
