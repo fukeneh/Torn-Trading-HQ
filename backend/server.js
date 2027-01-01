@@ -241,6 +241,9 @@ async function sharedPrice(itemId, source) {
       priceRetryAfter.delete(key);
       return rememberPrice(key, await saveCurrentPrice(itemId, source, price, payload, 150_000));
     } catch (error) {
+      // A database quota failure must reach the sampler so it can back off.
+      // Do not disguise it as a successful refresh of an old observation.
+      if (isDatabaseQuotaError(error)) throw error;
       deferPrice(key, source);
       if (!previous) throw error;
       console.warn('[shared-price] Refresh failed for ' + key + ': ' + String(error?.message || error).slice(0, 120));
