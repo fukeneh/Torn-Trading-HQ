@@ -408,6 +408,14 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Estimated market value of reward items</div><div class="metric" id="supplyItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Estimated ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
+    <div id="supplyRewardChartModal" hidden role="dialog" aria-modal="true" aria-labelledby="supplyRewardChartTitle" style="position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.78);padding:18px;overflow:auto">
+      <div class="card" style="max-width:900px;margin:5vh auto;padding:20px;max-height:90vh;overflow:auto">
+        <div class="row" style="justify-content:space-between;align-items:center"><div><h2 id="supplyRewardChartTitle" style="margin:0">Supply pack rewards</h2><p class="small" id="supplyRewardChartSubtitle" style="margin:5px 0 0">Quantity and estimated market value</p></div><button class="btn" type="button" id="closeSupplyRewardChart">Close</button></div>
+        <div class="grid" id="supplyRewardChartTotals" style="margin:14px 0"></div>
+        <div id="supplyRewardChartBars" style="display:grid;gap:12px;margin-top:16px"></div>
+        <p class="small" style="margin-top:16px">Values use the saved market price for each reward. Allocated cost follows the app's net pack-cost allocation; profit and ROI are estimates, not confirmed sale proceeds.</p>
+      </div>
+    </div>
     <div class="card" id="supplyDataCompleteness" style="margin:14px 0"><h3 style="margin:0 0 8px">Daily data completeness check</h3><p class="small" id="supplyDataCompletenessStatus">Checking saved daily records…</p><ul class="small" id="supplyDataCompletenessList"></ul></div>
      <h3 style="margin-top:18px">Pack types opened on selected day (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Est. reward value</th><th>Est. profit</th><th>Est. ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
@@ -5706,6 +5714,25 @@ document.addEventListener('click',function(event){
     const period=data.filter(b=>date(b)&&date(b).getTime()>=trackingStart);
     const periodPacks=period.reduce((s,b)=>s+packs(b),0),periodSpend=period.reduce((s,b)=>s+spend(b),0),periodCash=period.reduce((s,b)=>s+recovered(b),0),periodNet=Math.max(0,periodSpend-periodCash);
     const periodItems=aggregate(period),periodValue=periodItems.reduce((s,x)=>s+x.value,0),periodUnknown=period.some(unknown),periodRoi=periodNet>0?(periodValue-periodNet)/periodNet*100:null;
+    const openRewardChart=(scope,rows,spendTotal,cashTotal)=>{
+      const modal=$("supplyRewardChartModal");if(!modal)return;
+      const sorted=[...rows].sort((a,b)=>b.value-a.value),totalQty=sorted.reduce((s,x)=>s+x.quantity,0),totalValue=sorted.reduce((s,x)=>s+x.value,0),totalCost=sorted.reduce((s,x)=>s+x.cost,0),netCost=Math.max(0,spendTotal-cashTotal),maxValue=Math.max(1,...sorted.map(x=>x.value));
+      txt("supplyRewardChartTitle",scope==="daily"?"Rewards found · "+selectedDay+" UTC":"Cumulative rewards found");
+      txt("supplyRewardChartSubtitle",totalQty.toLocaleString()+" items · estimated market value "+cash(totalValue));
+      html("supplyRewardChartTotals",[
+        ["Items found",totalQty.toLocaleString()],["Reward market value",cash(totalValue)],["Allocated cost",cash(totalCost)],["Potential profit",cash(totalValue-totalCost)],["Pack net cost",cash(netCost)]
+      ].map(([label,val])=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+val+'</div></div>').join(""));
+      html("supplyRewardChartBars",sorted.length?sorted.map(x=>{
+        const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null,width=Math.max(0,Math.min(100,x.value/maxValue*100));
+        return '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;gap:10px"><strong>'+esc(x.name)+'</strong><strong>'+cash(x.value)+'</strong></div><div style="height:10px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+width.toFixed(1)+'%;background:var(--accent,#39a9ff);border-radius:8px"></div></div><div class="small">'+x.quantity.toLocaleString()+' found · '+cash(x.quantity?x.value/x.quantity:0)+' market each · '+cash(x.cost)+' allocated cost · '+cash(profit)+' potential profit · '+(roi===null?"ROI —":roi.toFixed(1)+"% ROI")+'</div></div>';
+      }).join(""):'<p class="empty">No reward items are recorded for this period.</p>');
+      modal.hidden=false;document.body.style.overflow="hidden";
+    };
+    const dailyRewardMetric=$("supplyItemsValue");
+    if(dailyRewardMetric){dailyRewardMetric.style.cursor="pointer";dailyRewardMetric.title="Click to view the reward breakdown chart";dailyRewardMetric.onclick=()=>openRewardChart("daily",dailyItems,dailySpend,dailyCash);}
+    const cumulativeRewardMetric=$("supplyAllItemsValue");
+    if(cumulativeRewardMetric){cumulativeRewardMetric.style.cursor="pointer";cumulativeRewardMetric.title="Click to view the cumulative reward breakdown chart";cumulativeRewardMetric.onclick=()=>openRewardChart("cumulative",periodItems,periodSpend,periodCash);}
+
     txt("supplyReportPeriod","Ongoing app tracking · started 2026-12-29 00:00 UTC · cumulative results never reset. Only openings recorded by Torn Trading HQ from this date are included.");
     txt("supplyAllPacks",periodPacks.toLocaleString());txt("supplyAllSpend",periodUnknown?"Unverified":cash(periodSpend));txt("supplyAllNetCost",periodUnknown?"Unverified":cash(periodNet));
     txt("supplyAllCashRecovered",cash(periodCash));txt("supplyAllAverageUnitCost",periodUnknown?"Unverified":cash(periodPacks?periodSpend/periodPacks:0));
@@ -5722,6 +5749,10 @@ document.addEventListener('click',function(event){
     });
     html("supplyBatchRows",history.join(""));empty("supplyBatchEmpty",!history.length);
   }
+  const closeSupplyRewardChart=()=>{const modal=$("supplyRewardChartModal");if(modal)modal.hidden=true;document.body.style.overflow="";};
+  $("closeSupplyRewardChart")?.addEventListener("click",closeSupplyRewardChart);
+  $("supplyRewardChartModal")?.addEventListener("click",e=>{if(e.target===$("supplyRewardChartModal"))closeSupplyRewardChart();});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSupplyRewardChart();});
   async function refreshSupplyPurchaseInventory(){
     const status=$("supplyPurchaseStatus"),body=$("supplyPurchaseInventoryRows"),empty=$("supplyPurchaseInventoryEmpty");
     if(!status||!body)return;
