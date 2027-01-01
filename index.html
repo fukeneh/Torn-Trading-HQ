@@ -5758,7 +5758,7 @@ document.addEventListener('click',function(event){
     };
     const today=new Date().toISOString().slice(0,10),selector=$("supplyReportDay");
     if(selector){
-      const dates=[...new Set(data.map(day).filter(d=>d!=="Unknown date"&&d>="2026-12-29"&&d<today))].sort().reverse();
+      const dates=[...new Set(data.map(day).filter(d=>d!=="Unknown date"&&d<today))].sort().reverse();
       const opts=[["today","Today (UTC)"],...dates.map(d=>[d,d+" (UTC)"])];
       const sig=opts.map(x=>x[0]).join(","),selected=selector.value||"today";
       if(selector.dataset.days!==sig){selector.innerHTML=opts.map(x=>"<option value=\""+esc(x[0])+"\">"+esc(x[1])+"</option>").join("");selector.value=opts.some(x=>x[0]===selected)?selected:"today";selector.dataset.days=sig;}
