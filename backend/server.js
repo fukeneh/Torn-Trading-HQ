@@ -626,6 +626,17 @@ let sampling = false;
 let priceSamplerRetryAt = 0;
 let priceSamplerLastRun = null;
 let priceSamplerLastError = null;
+app.get('/api/price-sampler-status', async (_req,res,next) => {
+  try {
+    const rows = await readCurrentPricesBulk(trackedIds);
+    res.set('Cache-Control','no-store');
+    res.json({sampling, trackedIds, lastRun:priceSamplerLastRun, retryAt:priceSamplerRetryAt || null,
+      lastError:priceSamplerLastError, prices:rows.filter(r=>['market','bazaar'].includes(r.source)).map(r=>({
+        itemId:r.item_id, source:r.source, observedAt:r.observed_at, expiresAt:r.expires_at,
+        stale:!r.expires_at || new Date(r.expires_at).getTime() <= Date.now()
+      }))});
+  } catch(error) { next(error); }
+});
 async function samplePrices() {
   if (sampling || !trackedIds.length || !process.env.DATABASE_URL || Date.now() < priceSamplerRetryAt) return;
   sampling = true;
