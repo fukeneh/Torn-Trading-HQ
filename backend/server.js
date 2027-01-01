@@ -672,7 +672,7 @@ async function samplePrices() {
   } catch (error) {
     priceSamplerLastError = String(error?.message || error).slice(0, 160);
     if (isDatabaseQuotaError(error)) priceSamplerRetryAt = Date.now() + 5 * 60_000;
-  } finally { sampling = false; }
+  } finally { sampling = false; console.info("[price-sampler] run="+priceSamplerLastRun+" items="+trackedIds.length+" retryAt="+(priceSamplerRetryAt||0)+" error="+(priceSamplerLastError||"none")); }
 }
 if (process.env.DATABASE_URL) {
   // Restore the scanner selection after restarts; environment IDs are a fallback.
