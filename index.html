@@ -472,6 +472,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Period average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
       <div class="card"><div class="metric-label">Period estimated reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Period estimated ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
+      <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Only current UTC day sales matched to pack rewards opened today; net of recorded fees. Item matches may include other stock.</div></div>
+      <div class="card"><div class="metric-label">Actual ROI · today (UTC)</div><div class="metric" id="supplyTodayActualRoi">—</div><div class="small">Only current UTC day sales matched to today's pack rewards, plus cash found. Unsold rewards excluded; item matches may include other stock. Based on today's pack spend.</div></div>
     </div>
     <div class="section" id="supplyRewardDetailsSheet" style="margin-top:18px">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -5952,6 +5954,64 @@ document.addEventListener('click',function(event){
     const cumulativeRewardMetric=$("supplyAllItemsValue");
     if(cumulativeRewardMetric){cumulativeRewardMetric.style.cursor="pointer";cumulativeRewardMetric.title="Click to view the cumulative reward breakdown chart";cumulativeRewardMetric.onclick=()=>openRewardChart("cumulative",periodItems,periodSpend,periodCash,period);}
 
+    // Current UTC day only. Match recorded sales to available reward quantities,
+    // after opening, without treating all sales of the same item as pack proceeds.
+    // Item-level attribution is an estimate when other stock of that item exists.
+    {
+      const start=Date.parse(today+"T00:00:00Z"), end=start+86400000;
+      const rewardLots=[];
+      for(const b of savedDaily){
+        const opened=Date.parse(b.date||b.startedAt||"");
+        if(!Number.isFinite(opened))continue;
+        for(const x of b.items||[]){
+          const id=Number(x.itemId),qty=Math.max(0,Number(x.quantity)||0);
+          if(id>0&&qty>0)rewardLots.push({id,qty,opened});
+        }
+      }
+      rewardLots.sort((a,b)=>a.opened-b.opened);
+      const ledgerRows=typeof window.getTradingLedgerTransactions==="function"?window.getTradingLedgerTransactions():null;
+      let proceeds=0, matched=0;
+      if(Array.isArray(ledgerRows)){
+        const sales=ledgerRows.filter(t=>t.type==="sale"&&t.source==="Torn activity log"&&t.sourceLogId)
+          .map(t=>({t,time:Date.parse(t.date)})).filter(x=>x.time>=start&&x.time<end)
+          .sort((a,b)=>a.time-b.time);
+        for(const {t,time} of sales){
+          const qty=Number(t.quantity),price=Number(t.price),fees=Number(t.fees)||0,id=Number(t.itemId);
+          if(!(qty>0)||!Number.isFinite(price)||price<0||!(id>0))continue;
+          let remaining=qty;
+          for(const lot of rewardLots){
+            if(lot.id!==id||lot.opened>time||lot.qty<=0)continue;
+            const take=Math.min(remaining,lot.qty);
+            proceeds+=take*(price-fees/qty);matched+=take;lot.qty-=take;remaining-=take;
+            if(remaining<=0)break;
+          }
+        }
+      }
+      const current=selectedDay===today;
+      const salesNode=$("supplyTodayRewardSales"),roiNode=$("supplyTodayActualRoi");
+      if(!current){
+        // These cards always describe today, even when browsing a historical day.
+        const todayBatches=data.filter(b=>day(b)===today);
+        const lots=[];
+        for(const b of todayBatches){
+          const opened=Date.parse(b.date||b.startedAt||"");
+          for(const x of b.items||[])if(Number(x.itemId)>0&&Number(x.quantity)>0)lots.push({id:Number(x.itemId),qty:Number(x.quantity),opened});
+        }
+        lots.sort((a,b)=>a.opened-b.opened);
+        proceeds=0;matched=0;
+        if(Array.isArray(ledgerRows))for(const t of ledgerRows.filter(t=>t.type==="sale"&&t.source==="Torn activity log"&&t.sourceLogId&&Date.parse(t.date)>=start&&Date.parse(t.date)<end).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))){
+          const q=Number(t.quantity),p=Number(t.price),time=Date.parse(t.date),id=Number(t.itemId);
+          if(!(q>0)||!Number.isFinite(p)||p<0||!(id>0))continue;
+          let left=q;for(const lot of lots){if(lot.id!==id||lot.opened>time||lot.qty<=0)continue;const take=Math.min(left,lot.qty);proceeds+=take*(p-(Number(t.fees)||0)/q);matched+=take;lot.qty-=take;left-=take;if(left<=0)break;}
+        }
+      }
+      const todayBatches=data.filter(b=>day(b)===today);
+      const spendToday=todayBatches.reduce((v,b)=>v+spend(b),0),cashToday=todayBatches.reduce((v,b)=>v+recovered(b),0);
+      const unknownToday=todayBatches.some(unknown);
+      const roi=spendToday>0?(proceeds+cashToday-spendToday)/spendToday*100:null;
+      if(salesNode){salesNode.textContent=Array.isArray(ledgerRows)?cash(proceeds):"Unavailable";salesNode.title=matched+" matched reward units; import Torn sales to update.";}
+      if(roiNode){roiNode.textContent=!Array.isArray(ledgerRows)||unknownToday||roi===null?"—":roi.toFixed(1)+"%";roiNode.title="Realized return on today's total pack spend; unsold rewards excluded. Import Torn sales to update.";}
+    }
     txt("supplyReportPeriod","Ongoing app tracking · started 2026-12-29 00:00 UTC · cumulative results never reset. Only openings recorded by Torn Trading HQ from this date are included.");
     txt("supplyAllPacks",periodPacks.toLocaleString());txt("supplyAllSpend",periodUnknown?"Unverified":cash(periodSpend));txt("supplyAllNetCost",periodUnknown?"Unverified":cash(periodNet));
     txt("supplyAllCashRecovered",cash(periodCash));txt("supplyAllAverageUnitCost",periodUnknown?"Unverified":cash(periodPacks?periodSpend/periodPacks:0));
