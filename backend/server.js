@@ -1,5 +1,7 @@
 import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats, getLogBankVersion } from './storage.js';
 import express from 'express';
+import {createHash} from 'node:crypto';
+import {readSupplyHistory,writeSupplyBatch} from './storage.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -738,6 +740,28 @@ app.post('/api/crimes', async (req,res,next) => {
     await Promise.all([saveState('crime-tracker-individual-v1',cleanIndividual),saveState('crime-tracker-organized-v1',cleanOrganized)]);
     res.json({saved:true,individual:cleanIndividual.length,organized:cleanOrganized.length});
   } catch(error){ if(error instanceof Error && error.message.includes('invalid')) return res.status(400).json({error:error.message}); next(error); }
+});
+
+// Browser history is imported without deleting its local copy. Revisions are
+// retained even on conflict, so a stale browser cannot overwrite newer data.
+app.get('/api/supply-history', async (_req,res,next)=>{
+  try { res.set('Cache-Control','no-store'); res.json({batches:await readSupplyHistory()}); }
+  catch(e){next(e);}
+});
+app.post('/api/supply-history', async (req,res,next)=>{
+  try{
+    const origin=req.get('origin');
+    if(!origin || !FRONTEND_ORIGIN.split(',').map(s=>s.trim()).includes(origin))
+      return res.status(403).json({error:'Origin not allowed.'});
+    const {batch,expected=null}=req.body||{};
+    if(!batch || typeof batch.id!=='string' || !batch.id || batch.id.length>160 ||
+       !Array.isArray(batch.items) || !Array.isArray(batch.packTypes) ||
+       (expected!==null && (typeof expected!=='string'|| !/^[a-f0-9]{64}$/.test(expected))))
+      return res.status(400).json({error:'Invalid supply batch.'});
+    const revision=createHash('sha256').update(JSON.stringify(batch)).digest('hex');
+    const result=await writeSupplyBatch(batch.id,revision,batch,expected);
+    res.status(result.conflict?409:200).json(result);
+  }catch(e){next(e);}
 });
 
 app.use((error, req, res, _next) => {
