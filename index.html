@@ -5671,9 +5671,23 @@ document.addEventListener('click',function(event){
             }
           }
           if(logs.length!==Number(p.packs)||!logs.length){unknown+=Number(p.packs)||0;continue;}
-          let spend=0,missing=0,count=0,found=0;
-          for(const raw of logs){const key=String(raw);if(used.has(key)||!costs.has(key)||costs.get(key)==null){missing++;continue;}used.add(key);spend+=costs.get(key);count++;if(foundOpeningIds.has(key))found++;}
-          p.openingLogIds=logs;p.spend=spend;p.purchased=count-found;p.found=found;p.unverified=missing;
+          let spend=0,missing=0,count=0,found=0,estimated=0;
+          const suggested=Number(inventoryCatalogue.find(item=>Number(item?.id)===Number(p.itemId))?.value?.market_price)||0;
+          for(const raw of logs){
+            const key=String(raw);if(used.has(key)){missing++;continue;}
+            if(!costs.has(key)){missing++;continue;}
+            const observed=costs.get(key);
+            if(observed==null){
+              // Missing/ambiguous purchase basis is estimated from Torn's suggested catalogue price.
+              // Found packs remain genuinely free; only purchased packs receive this fallback.
+              if(foundOpeningIds.has(key)){used.add(key);count++;found++;continue;}
+              if(suggested>0){used.add(key);spend+=suggested;count++;estimated++;continue;}
+              missing++;continue;
+            }
+            used.add(key);spend+=observed;count++;if(foundOpeningIds.has(key))found++;
+          }
+          p.openingLogIds=logs;p.spend=spend;p.purchased=count-found-estimated;p.found=found;p.estimated=estimated;p.unverified=missing;
+          p.costMethod=estimated?"observed-cost-with-torn-suggested-fallback":"observed-cost-or-found";
           p.net=Math.max(0,spend-(Number(p.cash)||0));total+=spend;unknown+=missing;
         }
         copy.reconciliationUnverified=unknown;
