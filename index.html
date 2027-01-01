@@ -5714,7 +5714,7 @@ document.addEventListener('click',function(event){
     const period=data.filter(b=>date(b)&&date(b).getTime()>=trackingStart);
     const periodPacks=period.reduce((s,b)=>s+packs(b),0),periodSpend=period.reduce((s,b)=>s+spend(b),0),periodCash=period.reduce((s,b)=>s+recovered(b),0),periodNet=Math.max(0,periodSpend-periodCash);
     const periodItems=aggregate(period),periodValue=periodItems.reduce((s,x)=>s+x.value,0),periodUnknown=period.some(unknown),periodRoi=periodNet>0?(periodValue-periodNet)/periodNet*100:null;
-    const openRewardChart=(scope,rows,spendTotal,cashTotal)=>{
+    const openRewardChart=(scope,rows,spendTotal,cashTotal,sourceBatches)=>{
       const modal=$("supplyRewardChartModal");if(!modal)return;
       const sorted=[...rows].sort((a,b)=>b.value-a.value),totalQty=sorted.reduce((s,x)=>s+x.quantity,0),totalValue=sorted.reduce((s,x)=>s+x.value,0),totalCost=sorted.reduce((s,x)=>s+x.cost,0),netCost=Math.max(0,spendTotal-cashTotal),maxValue=Math.max(1,...sorted.map(x=>x.value));
       txt("supplyRewardChartTitle",scope==="daily"?"Rewards found · "+selectedDay+" UTC":"Cumulative rewards found");
@@ -5724,14 +5724,21 @@ document.addEventListener('click',function(event){
       ].map(([label,val])=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+val+'</div></div>').join(""));
       html("supplyRewardChartBars",sorted.length?sorted.map(x=>{
         const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null,width=Math.max(0,Math.min(100,x.value/maxValue*100));
-        return '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;gap:10px"><strong>'+esc(x.name)+'</strong><strong>'+cash(x.value)+'</strong></div><div style="height:10px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+width.toFixed(1)+'%;background:var(--accent,#39a9ff);border-radius:8px"></div></div><div class="small">'+x.quantity.toLocaleString()+' found · '+cash(x.quantity?x.value/x.quantity:0)+' market each · '+cash(x.cost)+' allocated cost · '+cash(profit)+' potential profit · '+(roi===null?"ROI —":roi.toFixed(1)+"% ROI")+'</div></div>';
+        const occurrences=[];
+        for(const batch of sourceBatches||[]){
+          const found=(Array.isArray(batch.items)?batch.items:[]).filter(item=>(Number(x.itemId)>0&&Number(item.itemId)===Number(x.itemId))||(Number(x.itemId)<=0&&String(item.name||"").toLowerCase()===String(x.name).toLowerCase()));
+          for(const item of found){const d=new Date(batch.date||batch.startedAt||0),dateLabel=Number.isFinite(d.getTime())?d.toISOString().slice(0,10)+" UTC":"Date unavailable",q=Math.max(0,n(item.quantity)),unit=Math.max(0,n(item.marketPrice??item.marketValue));occurrences.push({date:dateLabel,quantity:q,unit,value:q*unit,id:String(batch.id||batch.openingId||"")});}
+        }
+        const history=occurrences.length?'<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Opening history · '+occurrences.length+' record(s)</summary><div style="display:grid;gap:6px;margin-top:8px">'+occurrences.map(o=>'<div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>'+esc(o.date)+' · '+o.quantity+' found'+(o.id?' · '+esc(o.id.slice(-12)):'')+'</span><span>'+cash(o.unit)+' each · '+cash(o.value)+' total</span></div>').join("")+'</div></details>':'<div class="small" style="margin-top:8px">No individual opening records available for this reward.</div>';
+        return '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;gap:10px"><strong>'+esc(x.name)+'</strong><strong>'+cash(x.value)+'</strong></div><div style="height:10px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+width.toFixed(1)+'%;background:var(--accent,#39a9ff);border-radius:8px"></div></div><div class="small">'+x.quantity.toLocaleString()+' found · '+cash(x.quantity?x.value/x.quantity:0)+' market each · '+cash(x.cost)+' allocated cost · '+cash(profit)+' potential profit · '+(roi===null?"ROI —":roi.toFixed(1)+"% ROI")+'</div>'+history+'</div>';
       }).join(""):'<p class="empty">No reward items are recorded for this period.</p>');
       modal.hidden=false;document.body.style.overflow="hidden";
     };
+    const dailyChartBatches=preview?[...savedDaily,{date:opening.date,startedAt:opening.startedAt,items:openingPreview.items||[],id:opening.id}]:savedDaily;
     const dailyRewardMetric=$("supplyItemsValue");
-    if(dailyRewardMetric){dailyRewardMetric.style.cursor="pointer";dailyRewardMetric.title="Click to view the reward breakdown chart";dailyRewardMetric.onclick=()=>openRewardChart("daily",dailyItems,dailySpend,dailyCash);}
+    if(dailyRewardMetric){dailyRewardMetric.style.cursor="pointer";dailyRewardMetric.title="Click to view the reward breakdown chart";dailyRewardMetric.onclick=()=>openRewardChart("daily",dailyItems,dailySpend,dailyCash,dailyChartBatches);}
     const cumulativeRewardMetric=$("supplyAllItemsValue");
-    if(cumulativeRewardMetric){cumulativeRewardMetric.style.cursor="pointer";cumulativeRewardMetric.title="Click to view the cumulative reward breakdown chart";cumulativeRewardMetric.onclick=()=>openRewardChart("cumulative",periodItems,periodSpend,periodCash);}
+    if(cumulativeRewardMetric){cumulativeRewardMetric.style.cursor="pointer";cumulativeRewardMetric.title="Click to view the cumulative reward breakdown chart";cumulativeRewardMetric.onclick=()=>openRewardChart("cumulative",periodItems,periodSpend,periodCash,period);}
 
     txt("supplyReportPeriod","Ongoing app tracking · started 2026-12-29 00:00 UTC · cumulative results never reset. Only openings recorded by Torn Trading HQ from this date are included.");
     txt("supplyAllPacks",periodPacks.toLocaleString());txt("supplyAllSpend",periodUnknown?"Unverified":cash(periodSpend));txt("supplyAllNetCost",periodUnknown?"Unverified":cash(periodNet));
