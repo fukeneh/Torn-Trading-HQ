@@ -5526,13 +5526,14 @@ document.addEventListener('click',function(event){
       }
       const packRows=[];
       for(const g of groups.values()){
-        let spend=0,purchased=0,estimated=0,unverified=0;
+        let spend=0,purchased=0,found=0,estimated=0,unverified=0;
         for(const log of g.logs){
           const cost=costByOpening.get(log.id);
           if(cost?.unit==null){unverified++;continue;}
-          spend+=cost.unit;if(cost.estimated)estimated++;else purchased++;
+          if(cost.estimated){estimated++;spend+=cost.unit;}
+          else if(cost.unit===0){found++;}
+          else {purchased++;spend+=cost.unit;}
         }
-        const found=0;
         g.packs=g.logs.length;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
         packRows.push({itemId:g.itemId,item:g.item,packs:g.packs,purchased,found,estimated,unverified,spend,cash:g.cash,net:g.net,openingLogIds:g.logs.map(x=>x.id),costMethod:"observed-weighted-average-with-suggested-fallback"});
       }
