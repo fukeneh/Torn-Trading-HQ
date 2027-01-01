@@ -571,6 +571,65 @@ app.get('/api/items', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Daily UTC snapshot of YATA's public foreign-shop stock and shop prices.
+// This endpoint is read-only and stores its snapshot in a dedicated hq_state key;
+// it does not touch Supply Packs, inventory quantities, or financial ledgers.
+app.get('/api/overseas-prices', async (_req, res, next) => {
+  try {
+    if (!await initStorage()) return res.status(503).json({error:'Database unavailable for overseas price snapshots.'});
+    const stateKey = 'overseas-travel-stock-v1';
+    const utcDay = new Date().toISOString().slice(0, 10);
+    const saved = await readState(stateKey);
+    if (saved?.utcDay === utcDay && saved?.payload?.stocks && typeof saved.payload.stocks === 'object') {
+      res.set('Cache-Control', 'no-store');
+      return res.json({...saved, cached: true, stale: false});
+    }
+    try {
+      const response = await fetch('https://yata.yt/api/v1/travel/export/', {
+        headers: {accept:'application/json'},
+        signal: AbortSignal.timeout(15_000)
+      });
+      if (!response.ok) throw new Error('YATA foreign-shop feed returned HTTP ' + response.status + '.');
+      const payload = await response.json();
+      const countries = payload?.stocks;
+      const countryKeys = ['mex','cay','can','haw','uni','arg','swi','jap','chi','uae','sou'];
+      if (!countries || typeof countries !== 'object' ||
+          !countryKeys.some(key => Array.isArray(countries[key]?.stocks))) {
+        throw new Error('YATA foreign-shop feed did not contain a valid country stock list.');
+      }
+      const snapshot = {
+        utcDay,
+        fetchedAt: new Date().toISOString(),
+        sourceTimestamp: Number(payload.timestamp) || null,
+        payload: {stocks: Object.fromEntries(countryKeys.map(key => {
+          const country = countries[key] || {};
+          return [key, {
+            update: Number(country.update) || 0,
+            stocks: (Array.isArray(country.stocks) ? country.stocks : []).filter(item =>
+              Number.isSafeInteger(Number(item?.id)) && Number(item.id) > 0 &&
+              Number.isFinite(Number(item?.cost)) && Number(item.cost) > 0
+            ).map(item => ({
+              id: Number(item.id),
+              name: String(item.name || '').slice(0, 120),
+              quantity: Math.max(0, Number(item.quantity) || 0),
+              cost: Number(item.cost)
+            }))
+          }];
+        }))}
+      };
+      await saveState(stateKey, snapshot);
+      res.set('Cache-Control', 'no-store');
+      return res.json({...snapshot, cached: false, stale: false});
+    } catch (fetchError) {
+      if (saved?.payload?.stocks && typeof saved.payload.stocks === 'object') {
+        res.set('Cache-Control', 'no-store');
+        return res.json({...saved, cached: true, stale: true, refreshError:'Overseas prices could not refresh today; showing the last saved snapshot.'});
+      }
+      throw fetchError;
+    }
+  } catch (error) { next(error); }
+});
+
 // Public market observations only; no personal trading data is exposed here.
 app.get('/api/price-history/:itemId', async (req, res, next) => {
   try {
