@@ -4902,8 +4902,12 @@ document.addEventListener('click',function(event){
     for(let attempt=0;attempt<3;attempt++) {
       let response, body, payload;
       try {
-        response=await fetch(url,{cache:"no-store"});
-        body=await response.text();
+        const controller=new AbortController();
+        const requestTimer=setTimeout(()=>controller.abort(),30000);
+        try {
+          response=await fetch(url,{cache:"no-store",signal:controller.signal});
+          body=await response.text();
+        } finally { clearTimeout(requestTimer); }
         try { payload=JSON.parse(body); }
         catch (_) {
           const limited=/too many requests|rate.?limit|429/i.test(body)||response.status===429;
@@ -5541,11 +5545,15 @@ document.addEventListener('click',function(event){
     reconciliationBusy=true;
     try{
       const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
+      const importStatus=$("supplyImportStatus");
+      if(importStatus)importStatus.textContent="Checking supply-pack opening logs…";
       const [opens,buy]=await Promise.all([
         fetchSupplyBankLogs(from,to),
         fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Wallet purchase history")
       ]);
+      if(importStatus)importStatus.textContent="Opening logs loaded ("+opens.length+"). Checking purchase history…";
       if(!Array.isArray(buy.log)||buy.log.length>=5000)throw Error("Incomplete purchase history");
+      if(importStatus)importStatus.textContent="Purchase history loaded ("+buy.log.length+"). Reconciling saved batches…";
       const ids=new Set(originalSupplyBatches.flatMap(b=>(b.packTypes||[]).map(p=>Number(p.itemId))));
       const events=[],seen=new Set(),costs=new Map(),pools=new Map();
       const valid=v=>v!=null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
