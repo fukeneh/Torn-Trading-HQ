@@ -398,7 +398,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Estimated market value of reward items</div><div class="metric" id="supplyItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Estimated ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
-    <h3 style="margin-top:18px">Pack types opened today (UTC)</h3>
+    <h3 style="margin-top:18px">Pack types opened on selected day (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Est. reward value</th><th>Est. profit</th><th>Est. ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
     <h3 style="margin-top:18px">Purchased pack stock and cost basis</h3>
@@ -5717,7 +5717,7 @@ document.addEventListener('click',function(event){
     const value=b=>items(b).reduce((s,x)=>s+Math.max(0,n(x.quantity))*Math.max(0,n(x.marketPrice??x.marketValue)),0);
     const unknown=b=>rows(b).length?rows(b).some(p=>n(p.unverified)>0):n(b?.reconciliationUnverified)>0;
     const logIds=b=>new Set(rows(b).flatMap(p=>Array.isArray(p.openingLogIds)?p.openingLogIds.map(String):[]));
-    const rank=b=>logIds(b).size*100+rows(b).reduce((s,p)=>s+n(p.purchased)*10+(n(p.spend)>0?1:0)+(n(p.itemId)>0?1:0),0);
+    const rank=b=>(rows(b).some(p=>n(p.spend)>0)?10000:0)+rows(b).reduce((s,p)=>s+n(p.purchased)*100+n(p.itemId),0)+logIds(b).size*10;
     const unique=deduplicateSupplyBatches(source), fingerprints=new Map();
     for(const b of unique){
       const d=date(b),rewardSig=items(b).map(x=>[n(x.itemId),String(x.name||""),n(x.quantity)]).sort((a,z)=>String(a[0]).localeCompare(String(z[0])));
@@ -5767,9 +5767,12 @@ document.addEventListener('click',function(event){
     const selectedDay=selector&&selector.value!=="today"?selector.value:today;
     const daily=data.filter(b=>day(b)===selectedDay),preview=!!(opening&&openingPreview&&day({date:opening.date})===selectedDay);
     const savedDaily=daily.filter(b=>!preview||b.openingId!==opening.id),dailyTypes=new Map();
-    for(const b of savedDaily)for(const p of rows(b)){
-      const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key=id>0?"id:"+id:"name:"+name.toLowerCase(),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
-      for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
+    for(const b of savedDaily){
+      if(!rows(b).length){const r=dailyTypes.get("legacy")||{item:"Unclassified (older batch)",packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};r.packs+=packs(b);r.spend+=spend(b);r.cash+=recovered(b);r.rewardValue+=value(b);dailyTypes.set("legacy",r);continue;}
+      for(const p of rows(b)){
+        const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key=id>0?"id:"+id:"name:"+name.toLowerCase(),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
+        for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
+      }
     }
     if(preview)for(const p of openingPreview.packTypes||[]){
       const id=n(p.itemId),name=String(p.item||("Supply Pack #"+id)),key=id>0?"id:"+id:"name:"+name.toLowerCase(),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
