@@ -757,7 +757,7 @@ app.post('/api/supply-history', async (req,res,next)=>{
     if(!batch || typeof batch.id!=='string' || !batch.id || batch.id.length>160 ||
        !Array.isArray(batch.items) || !Array.isArray(batch.packTypes) ||
        (expected!==null && (typeof expected!=='string'|| !/^[a-f0-9]{64}$/.test(expected))))
-      return res.status(400).json({error:'Invalid supply batch.'});
+      return res.status(400).json({error:'Invalid supply batch: '+(!batch?'missing batch':typeof batch.id!=='string'||!batch.id?'missing ID':batch.id.length>160?'ID exceeds 160 characters':!Array.isArray(batch.items)?'items is not an array':!Array.isArray(batch.packTypes)?'packTypes is not an array':'invalid expected revision')});
     const revision=createHash('sha256').update(JSON.stringify(batch)).digest('hex');
     const result=await writeSupplyBatch(batch.id,revision,batch,expected);
     res.status(result.conflict?409:200).json(result);
