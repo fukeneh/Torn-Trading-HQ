@@ -5918,17 +5918,22 @@ document.addEventListener('click',function(event){
     return found;
   }
   async function tradeItemPrice(itemId){
-    const response=await fetch(API+"/api/market/"+encodeURIComponent(itemId),{cache:"no-store"});
-    if(!response.ok)throw new Error("Central Market pricing returned HTTP "+response.status);
-    const payload=await response.json();
-    const market=payload?.itemmarket??payload?.market?.itemmarket??payload;
-    const listings=Array.isArray(market?.listings)?market.listings:[];
-    const prices=listings.map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
-    if(prices.length)return {price:Math.min(...prices),source:"Torn Market"};
-    const catalogue=await getTradeCatalogue();
-    const suggested=Number(catalogue.get(String(itemId))?.value?.market_price);
-    if(Number.isFinite(suggested)&&suggested>0)return {price:suggested,source:"Torn suggested price"};
-    return {price:null,source:"No reliable price available"};
+    // The shared pricing endpoint returns the actual market price, not a
+    // raw marketplace response. Retain the observation timestamp for audit.
+    let failure=null;
+    try{
+      const response=await fetch(API+"/api/prices/"+encodeURIComponent(itemId),{cache:"no-store"});
+      if(!response.ok)throw new Error("Central Market pricing returned HTTP "+response.status);
+      const payload=await response.json(), quote=payload?.prices?.market;
+      const price=Number(quote?.price);
+      if(Number.isFinite(price)&&price>0)return {price,source:quote.stale?"Last known Torn Market ("+quote.observedAt+")":"Torn Market",observedAt:quote.observedAt,stale:!!quote.stale};
+    }catch(e){failure=e;}
+    try{
+      const catalogue=await getTradeCatalogue();
+      const suggested=Number(catalogue.get(String(itemId))?.value?.market_price);
+      if(Number.isFinite(suggested)&&suggested>0)return {price:suggested,source:"Torn suggested price"};
+    }catch(e){failure=failure||e;}
+    return {price:null,source:"No reliable price available"+(failure?": "+failure.message:"")};
   }
   async function buildTradePreview(detail,id){
     const currentUserId=Number(detail?.trader?.id);
