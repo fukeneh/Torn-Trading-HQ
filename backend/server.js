@@ -659,6 +659,10 @@ async function samplePrices() {
         }
       } catch (error) {
         priceSamplerLastError = String(error?.message || error).slice(0, 160);
+        if (isDatabaseQuotaError(error)) {
+          priceSamplerRetryAt = Date.now() + 5 * 60_000;
+          break;
+        }
         console.warn('[price-sampler] Database unavailable; will retry.');
       }
     }
