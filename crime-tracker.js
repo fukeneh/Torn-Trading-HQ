@@ -163,6 +163,7 @@
         hospitalized:entry.hospitalized,
         jailed:entry.jailed,
         cashReward:entry.cash,
+        nerveSpent:entry.nerve,
         expenses:0,
         sourceLogIds:ids,
         outcomeId:entry.outcomeId||null,
@@ -268,6 +269,7 @@
           existing=individual.find(x=>String(x.id||"").startsWith("torn-log-")&&[...logIdsFrom(x)].some(id=>incomingIds.has(id)));
         }
         if(existing){
+          if(Number(record.nerveSpent)>0 && Number(existing.nerveSpent)!==Number(record.nerveSpent)){existing.nerveSpent=record.nerveSpent;changed=true;}
           if(record.outcome==="critical" && existing.outcome!=="critical"){
             existing.outcome="critical";changed=true;upgradedCount++;
           }
@@ -307,7 +309,7 @@
     }finally{clearTimeout(requestTimer);crimeSyncBusy=false;if(button)button.disabled=false;}
   }
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+  const localDate=()=>new Date().toISOString().slice(0,16);
   $("ocDate").value=localDate();
   function setStatus(s){$("crimeSaveStatus").textContent=s;}
   async function persist(){
@@ -319,6 +321,12 @@
   async function load(){
     try{const r=await fetch(API+"/api/crimes",{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Load failed");individual=Array.isArray(d.individual)?d.individual:[];organized=Array.isArray(d.organized)?d.organized:[];render();setStatus("Loaded "+individual.length+" individual and "+organized.length+" OC record(s).");}
     catch(e){setStatus("Could not load crime history: "+e.message);}
+  }
+  function nerveSpent(x){
+    const n=Number(x.nerveSpent??x.nerveCost??x.nerve);
+    if(Number.isFinite(n)&&n>0)return n;
+    const m=String(x.notes||"").match(/\bnerve\s+(\d+(?:\.\d+)?)/i);
+    return m&&Number(m[1])>0?Number(m[1]):null;
   }
   function net(x){return Number(x.cashReward||0)+ (x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0)-Number(x.expenses||0);}
   function render(){
@@ -337,13 +345,34 @@
     $("crimeRows").innerHTML=individual.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{
       const injury=x.injuryHospital===true||x.hospitalized===true||x.criticalReason==="Injury"||x.criticalReason==="Injury / hospital"||x.criticalReason==="Hospital";
       const jail=x.jailed===true||x.criticalReason==="Jail";
-      return '<tr class="'+(x.outcome==="critical"?"critical-row":x.outcome==="failure"?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td class="'+(injury?"consequence-check":"consequence-none")+'" title="'+(x.hospitalized?"Hospitalised":injury?"Injury":"No injury / hospital log")+'">'+(injury?"✓":"—")+'</td><td class="'+(jail?"consequence-check":"consequence-none")+'" title="'+(jail?"Jailed":"No jail log")+'">'+(jail?"✓":"—")+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>';
+      return '<tr class="'+(x.outcome==="critical"?"critical-row":x.outcome==="failure"?"failure-row":"")+'"><td>'+new Date(x.date).toLocaleString(undefined,{timeZone:"UTC"})+" UTC"+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome==='critical'?'Critical fail'+(x.criticalReason?' · '+x.criticalReason:''):x.outcome)+'</td><td class="'+(injury?"consequence-check":"consequence-none")+'" title="'+(x.hospitalized?"Hospitalised":injury?"Injury":"No injury / hospital log")+'">'+(injury?"✓":"—")+'</td><td class="'+(jail?"consequence-check":"consequence-none")+'" title="'+(jail?"Jailed":"No jail log")+'">'+(jail?"✓":"—")+'</td><td>'+money(x.cashReward)+'</td><td>'+esc((x.rewards||[]).map(r=>r.quantity+" × "+r.name+" ("+(r.marketValue===null||r.marketValue===undefined?"value pending":money(r.marketValue))+")").join(", ")||"—")+'</td><td>'+money(x.expenses)+'</td><td class="'+(net(x)>=0?"green":"red")+'">'+money(net(x))+'</td><td><button class="btn" data-delete-ind="'+esc(x.id)+'">Delete</button></td></tr>';
     }).join("");
     $("crimeEmpty").style.display=individual.length?"none":"block";
-    $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
+    $("ocRows").innerHTML=organized.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).map(x=>{const total=(x.allocations||[]).reduce((s,a)=>s+a.amount,0),paid=(x.allocations||[]).filter(a=>a.status==="paid").reduce((s,a)=>s+a.amount,0),allocationText=(x.allocations||[]).map((a,i)=>esc(a.member)+" "+money(a.amount)+" · "+a.status+' <button class="btn" data-toggle-oc="'+esc(x.id)+'" data-allocation-index="'+i+'">'+(a.status==="paid"?"Mark pending":"Mark paid")+'</button>').join("<br>");return '<tr><td>'+new Date(x.date).toLocaleString(undefined,{timeZone:"UTC"})+" UTC"+'</td><td>'+esc(x.crimeType)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc((x.members||[]).join(", "))+'</td><td>'+money(x.factionCash)+'</td><td>'+money(x.losses)+'</td><td>'+money(paid)+' paid / '+money(total)+' allocated<br><small>'+allocationText+'</small></td><td><button class="btn" data-delete-oc="'+esc(x.id)+'">Delete</button></td></tr>';}).join("");
     $("ocEmpty").style.display=organized.length?"none":"block";
-    const types=new Map();for(const x of countedIndividual){const t=types.get(x.crimeType)||{attempts:0,success:0,net:0};t.attempts++;if(x.outcome==="success")t.success++;t.net+=net(x);types.set(x.crimeType,t);}
-    $("crimeStats").innerHTML='<div class="tablewrap"><table><thead><tr><th>Crime</th><th>Attempts</th><th>Success rate</th><th>Net result</th></tr></thead><tbody>'+[...types.entries()].sort((a,b)=>b[1].net-a[1].net).map(([name,t])=>'<tr><td>'+esc(name)+'</td><td>'+t.attempts+'</td><td>'+(t.success/t.attempts*100).toFixed(1)+'%</td><td class="'+(t.net>=0?"green":"red")+'">'+money(t.net)+'</td></tr>').join("")+'</tbody></table></div>';
+    const types=new Map();
+    for(const x of countedIndividual){
+      const t=types.get(x.crimeType)||{attempts:0,success:0,net:0,nerve:0,known:0,knownNet:0};
+      t.attempts++;if(x.outcome==="success")t.success++;t.net+=net(x);
+      const n=nerveSpent(x);if(n!==null){t.nerve+=n;t.known++;t.knownNet+=net(x);}
+      types.set(x.crimeType,t);
+    }
+    const rows=[...types.entries()].map(([name,t])=>({name,...t,rate:t.nerve?t.knownNet/t.nerve:null}));
+    rows.sort((a,b)=>a.rate===null?(b.rate===null?b.net-a.net:1):b.rate===null?-1:b.rate-a.rate);
+    const totalNerve=rows.reduce((s,t)=>s+t.nerve,0),knownNet=rows.reduce((s,t)=>s+t.knownNet,0);
+    const missing=rows.reduce((s,t)=>s+t.attempts-t.known,0);
+    const maxRate=Math.max(1,...rows.map(t=>Math.abs(t.rate??0)));
+    const rateMoney=n=>n===null?"—":money(n);
+    const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+value+'</div></div>';
+    $("crimeStats").innerHTML='<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px">'+
+      metric("Total nerve spent",totalNerve.toLocaleString())+
+      metric("Net profit / nerve",rateMoney(totalNerve?knownNet/totalNerve:null))+
+      metric("Best measured crime",rows.find(t=>t.rate!==null)?esc(rows.find(t=>t.rate!==null).name):"—")+
+      '</div><h3>Profit per nerve by crime</h3><p class="small">Ranked by net profit per nerve, including failed attempts. Item rewards use their recorded market values.</p>'+
+      rows.filter(t=>t.rate!==null).map(t=>'<div style="margin:10px 0"><div class="row"><strong>'+esc(t.name)+'</strong><span>'+rateMoney(t.rate)+' / nerve</span></div><div style="height:9px;background:rgba(128,128,128,.18);border-radius:5px;overflow:hidden"><div style="height:100%;width:'+Math.max(1,Math.abs(t.rate)/maxRate*100)+'%;background:'+(t.rate>=0?'#16a34a':'#dc2626')+';border-radius:5px"></div></div></div>').join('')+
+      '<h3>Crime breakdown</h3><div class="tablewrap"><table><thead><tr><th>Crime</th><th>Attempts</th><th>Success rate</th><th>Nerve / attempt</th><th>Total nerve</th><th>Net result</th><th>Profit / nerve</th></tr></thead><tbody>'+
+      rows.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.attempts+'</td><td>'+(t.success/t.attempts*100).toFixed(1)+'%</td><td>'+(t.known?(t.nerve/t.known).toFixed(2):'—')+'</td><td>'+t.nerve.toLocaleString()+'</td><td>'+money(t.net)+'</td><td class="'+(t.rate===null?'':t.rate>=0?'green':'red')+'">'+rateMoney(t.rate)+'</td></tr>').join('')+
+      '</tbody></table></div><p class="small">Nerve is taken from recorded Torn crime logs. '+(missing?missing+' attempt(s) lack a recorded nerve cost and are excluded from profit-per-nerve calculations. ':'')+'Organized Crimes are excluded. Unpriced item rewards are not included until valued.</p>';
   }
   function view(name){activeView=name;$("crimeIndividualPanel").hidden=name!=="individual";$("crimeOrganizedPanel").hidden=name!=="organized";$("crimeStatsPanel").hidden=name!=="stats";document.querySelectorAll("[data-crime-view]").forEach(b=>{b.classList.toggle("primary",b.dataset.crimeView===name);});}
   section.addEventListener("click",async e=>{
@@ -357,12 +386,12 @@
     if(!type||!date){setStatus("Enter an Organized Crime type and date.");return;}
     const allocations=$("ocAllocations").value.split(",").map(s=>s.trim()).filter(Boolean).map(s=>{const i=s.lastIndexOf(":");return {member:s.slice(0,i).trim(),amount:Number(s.slice(i+1).trim()),status:"pending"};});
     if(allocations.some(a=>!a.member||!Number.isFinite(a.amount)||a.amount<0)){setStatus("Use Member:Amount for each allocation.");return;}
-    organized.push({id:crypto.randomUUID(),crimeType:type,date:new Date(date).toISOString(),outcome:$("ocOutcome").value,members:$("ocMembers").value.split(",").map(s=>s.trim()).filter(Boolean),factionCash:Number($("ocFactionCash").value)||0,losses:Number($("ocLosses").value)||0,factionItemRewards:$("ocItems").value,allocations,notes:$("ocNotes").value,createdAt:new Date().toISOString()});
+    organized.push({id:crypto.randomUUID(),crimeType:type,date:new Date(date+"Z").toISOString(),outcome:$("ocOutcome").value,members:$("ocMembers").value.split(",").map(s=>s.trim()).filter(Boolean),factionCash:Number($("ocFactionCash").value)||0,losses:Number($("ocLosses").value)||0,factionItemRewards:$("ocItems").value,allocations,notes:$("ocNotes").value,createdAt:new Date().toISOString()});
     try{await persist();render();$("ocType").value="";$("ocMembers").value="";$("ocAllocations").value="";$("ocFactionCash").value="0";$("ocLosses").value="0";$("ocItems").value="";$("ocNotes").value="";}catch(e){organized.pop();setStatus("OC was not saved: "+e.message);}
   });
   $("crimeExport").addEventListener("click",()=>{
-    const rows=[["Type","Date","Crime","Outcome","Injury / hospital","Jail","Cash reward","Item reward market value","Expenses","Net result","Members / notes"]];
-    for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,(x.injuryHospital||x.hospitalized||["Injury","Injury / hospital","Hospital"].includes(x.criticalReason))?"Yes":"No",(x.jailed||x.criticalReason==="Jail")?"Yes":"No",x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||""]);
+    const rows=[["Type","Date","Crime","Outcome","Injury / hospital","Jail","Cash reward","Item reward market value","Expenses","Net result","Members / notes","Nerve spent","Net profit per nerve"]];
+    for(const x of individual)rows.push(["Individual",x.date,x.crimeType,x.outcome,(x.injuryHospital||x.hospitalized||["Injury","Injury / hospital","Hospital"].includes(x.criticalReason))?"Yes":"No",(x.jailed||x.criticalReason==="Jail")?"Yes":"No",x.cashReward,(x.rewards||[]).reduce((s,r)=>s+Number(r.marketValue||0),0),x.expenses,net(x),x.notes||"",nerveSpent(x)??"",nerveSpent(x)?net(x)/nerveSpent(x):""]);
     for(const x of organized)rows.push(["Organized",x.date,x.crimeType,x.outcome,x.factionCash,"",x.losses,"","Members: "+(x.members||[]).join("; ")+" | Allocations: "+(x.allocations||[]).map(a=>a.member+":"+a.amount+":"+a.status).join("; ")]);
     const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="torn-crime-tracker.csv";a.click();URL.revokeObjectURL(url);
   });
