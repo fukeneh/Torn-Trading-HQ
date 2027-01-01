@@ -456,7 +456,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="tablewrap"><table><thead><tr><th>Reward item</th><th>Quantity received</th><th>Allocated cost</th><th>Average cost / item</th><th>Market value</th><th>Total market value</th><th>Potential profit</th><th>ROI</th></tr></thead><tbody id="supplyRewardRows"></tbody></table></div><div class="empty" id="supplyRewardEmpty">No individual rewards recorded yet.</div>
   </div>
   <div class="section">
-    <h2>Daily opening history (UTC)</h2><div class="small">Automatic sessions are combined by opening day. Older unclassified batches remain separate.</div>
+    <h2>Daily opening history (UTC)</h2><div class="small">Automatic sessions are combined by opening day.</div>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Packs</th><th>Pack spend</th><th>Cash recovered</th><th>Net cost</th><th>Items received</th><th>Market value</th><th>Potential profit</th><th>ROI</th></tr></thead><tbody id="supplyBatchRows"></tbody></table></div>
     <div class="empty" id="supplyBatchEmpty">No supply pack opening batches recorded yet.</div>
   </div>
@@ -5801,7 +5801,7 @@ document.addEventListener('click',function(event){
       for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
     }
     const typeRows=[...dailyTypes.values()].sort((a,b)=>a.item.localeCompare(b.item));
-    html("supplyCurrentPackRows",typeRows.map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
+    html("supplyCurrentPackRows",typeRows.filter(p=>!/^Unclassified \(older batch\)$/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
     empty("supplyCurrentPacksEmpty",!typeRows.length);
     const dailyItems=aggregate(savedDaily);
     if(preview)for(const x of aggregate([{items:openingPreview.items||[],totalCost:0,cashRecovered:0}])){
@@ -5834,7 +5834,7 @@ document.addEventListener('click',function(event){
      }
 
     const dailyBought=typeRows.reduce((sum,p)=>sum+p.purchased,0),dailyFound=typeRows.reduce((sum,p)=>sum+p.found,0),dailyUnclassified=Math.max(0,dailyPacks-dailyBought-dailyFound);
-    txt("supplyDailyOpened",dailyPacks.toLocaleString());txt("supplyDailyBoughtFound",dailyBought.toLocaleString()+" / "+dailyFound.toLocaleString()+(dailyUnclassified?" ("+dailyUnclassified.toLocaleString()+" unclassified)":""));
+    txt("supplyDailyOpened",dailyPacks.toLocaleString());txt("supplyDailyBoughtFound",dailyBought.toLocaleString()+" / "+dailyFound.toLocaleString());
     txt("supplyPackSpend",dailyUnknown?"Unverified":cash(dailySpend));txt("supplyNetCost",dailyUnknown?"Unverified":cash(dailyNet));txt("supplyCashRecovered",cash(dailyCash));
     txt("supplyAverageUnitCost",dailyUnknown?"Unverified":cash(dailyPacks?dailySpend/dailyPacks:0));txt("supplyItemsValue",waiting?"Pricing…":cash(dailyValue));
     txt("supplyPotentialRoi",dailyUnknown?"Unverified":waiting?"Calculating…":dailyNet>0?((dailyValue-dailyNet)/dailyNet*100).toFixed(1)+"%":"N/A");
@@ -5957,8 +5957,8 @@ document.addEventListener('click',function(event){
     txt("supplyAllItemsValue",cash(periodValue));txt("supplyAllPotentialRoi",periodUnknown?"Unverified":periodRoi===null?"N/A":periodRoi.toFixed(1)+"%");
     const cumulativeTypes=packMapFor(period).map(p=>({...p,net:Math.max(0,p.spend-p.cash)})).sort((a,b)=>a.item.localeCompare(b.item));
     const allBought=cumulativeTypes.reduce((sum,p)=>sum+p.purchased,0),allFound=cumulativeTypes.reduce((sum,p)=>sum+p.found,0),allUnclassified=Math.max(0,periodPacks-allBought-allFound);
-    txt("supplyAllBoughtFound",allBought.toLocaleString()+" / "+allFound.toLocaleString()+(allUnclassified?" ("+allUnclassified.toLocaleString()+" unclassified)":""));
-    html("supplyPackTypeRows",cumulativeTypes.map(p=>{const profit=p.rewardValue-p.net,roi=p.net>0?profit/p.net*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+"</td><td>"+cash(p.spend)+"</td><td>"+cash(p.packs?p.spend/p.packs:0)+"</td><td>"+cash(p.cash)+"</td><td>"+cash(p.net)+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
+    txt("supplyAllBoughtFound",allBought.toLocaleString()+" / "+allFound.toLocaleString());
+    html("supplyPackTypeRows",cumulativeTypes.filter(p=>!/^Unclassified \(older batches\)$/i.test(p.item)).map(p=>{const profit=p.rewardValue-p.net,roi=p.net>0?profit/p.net*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+"</td><td>"+cash(p.spend)+"</td><td>"+cash(p.packs?p.spend/p.packs:0)+"</td><td>"+cash(p.cash)+"</td><td>"+cash(p.net)+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
     empty("supplyPackTypeEmpty",!cumulativeTypes.length);
     const rewardRows=periodItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+cash(x.quantity?x.value/x.quantity:0)+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
     html("supplyRewardRows",rewardRows.join(""));empty("supplyRewardEmpty",!rewardRows.length);
