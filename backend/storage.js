@@ -213,8 +213,10 @@ export async function readCurrentPricesBulk(itemIds) {
    all later edits. A head pointer changes only after a matching revision. */
 let supplyReady;
 async function initSupplyHistory(){
-  if(!await initStorage()) throw Error('Database unavailable');
+  // Supply Packs owns its persistence lifecycle. When SUPPLY_DATABASE_URL is
+  // configured it must not depend on the core trading database being online.
   const db=supplyPool || pool;
+  if(!db) throw Error('Supply Pack database unavailable: configure SUPPLY_DATABASE_URL or DATABASE_URL');
   if(!supplyReady) supplyReady=db.query(`
     CREATE TABLE IF NOT EXISTS hq_supply_revisions(
       batch_id text NOT NULL, revision text NOT NULL, payload jsonb NOT NULL,
@@ -223,6 +225,8 @@ async function initSupplyHistory(){
       batch_id text PRIMARY KEY, revision text NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now(),
       FOREIGN KEY(batch_id,revision) REFERENCES hq_supply_revisions(batch_id,revision));
+    CREATE INDEX IF NOT EXISTS hq_supply_revisions_created_at ON hq_supply_revisions(created_at);
+    CREATE INDEX IF NOT EXISTS hq_supply_heads_updated_at ON hq_supply_heads(updated_at);
   `).catch(e=>{supplyReady=undefined;throw e;});
   await supplyReady; return db;
 }
