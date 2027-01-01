@@ -401,6 +401,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><span class="small">Automatic checks run every 10 minutes; use this after opening packs to check immediately.</span></div><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
+      <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Only current UTC day sales matched to pack rewards opened today; net of recorded fees. Item matches may include other stock.</div></div>
+      <div class="card"><div class="metric-label">Actual ROI · today (UTC)</div><div class="metric" id="supplyTodayActualRoi">—</div><div class="small">Only current UTC day sales matched to today's pack rewards, plus cash found. Unsold rewards excluded; item matches may include other stock. Based on today's pack spend.</div></div>
       <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyDailyOpened">0</div></div>
       <div class="card"><div class="metric-label">Packs bought / found</div><div class="metric" id="supplyDailyBoughtFound">0 / 0</div></div>
       <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
@@ -472,8 +474,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Period average cost / pack</div><div class="metric" id="supplyAllAverageUnitCost">$0</div></div>
       <div class="card"><div class="metric-label">Period estimated reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Period estimated ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
-      <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Only current UTC day sales matched to pack rewards opened today; net of recorded fees. Item matches may include other stock.</div></div>
-      <div class="card"><div class="metric-label">Actual ROI · today (UTC)</div><div class="metric" id="supplyTodayActualRoi">—</div><div class="small">Only current UTC day sales matched to today's pack rewards, plus cash found. Unsold rewards excluded; item matches may include other stock. Based on today's pack spend.</div></div>
+
     </div>
     <div class="section" id="supplyRewardDetailsSheet" style="margin-top:18px">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
