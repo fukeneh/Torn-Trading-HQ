@@ -5088,7 +5088,7 @@ document.addEventListener('click',function(event){
         const response=await fetch(API+"/api/supply-history",{method:"POST",headers:{"Content-Type":"application/json"},body});
         const result=await response.json();
         if(response.status===409){supplyConflicts.add(batch.id);continue;}
-        if(!response.ok||!result.revision)throw Error("History upload failed");
+        if(!response.ok||!result.revision)throw Error("History upload failed (HTTP "+response.status+"): "+String(result.error||result.details||"No revision returned"));
         supplyRevisions.set(batch.id,result.revision);
         supplyUploaded.set(batch.id,JSON.stringify(batch));
       }
