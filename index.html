@@ -5486,6 +5486,10 @@ document.addEventListener('click',function(event){
       // Replay purchases and openings in time order. Keep original records
       // untouched; unknown opening stock is not silently classified as free.
       const history=await fetchSupplyBankLogs(purchaseFrom,purchaseTo);
+      // Crime item gains are free acquisitions, not missing purchase records.
+      const crimeParams=new URLSearchParams({log:"9020",limit:"5000",from:String(purchaseFrom),to:String(purchaseTo),stats:"0"});
+      const crimeBank=await fetchSupplyJsonShared(API+"/api/log-bank?"+crimeParams.toString(),"Crime acquisition logs");
+      if(crimeBank.source!=="postgresql"||!Array.isArray(crimeBank.logs)||crimeBank.logs.length>=5000||crimeBank.sync?.lastError)throw new Error("Crime acquisition history is incomplete; existing records preserved.");
       const events=[];
       const amount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
       for(const e of buyPayload.log){
@@ -5495,6 +5499,13 @@ document.addEventListener('click',function(event){
           if(!groups.has(id)||!Number.isSafeInteger(qty)||qty<1)continue;
           const unit=amount(d.cost_each)?Number(d.cost_each):(lines.length===1&&amount(d.cost_total)?Number(d.cost_total)/qty:null);
           events.push({kind:"buy",id,qty,unit,time:Number(e.timestamp),logId:String(e.id||"")});
+        }
+      }
+      for(const e of crimeBank.logs){
+        const gained=e.data?.items_gained||{};
+        for(const [key,count] of Object.entries(gained)){
+          const id=Number(key),qty=Number(count);
+          if(groups.has(id)&&Number.isSafeInteger(qty)&&qty>0)events.push({kind:"buy",id,qty,unit:0,time:Number(e.timestamp),logId:String(e.id||"")});
         }
       }
       const seenHistory=new Set();
@@ -5510,16 +5521,20 @@ document.addEventListener('click',function(event){
       const pools=new Map(),costByOpening=new Map();
       const suggested=id=>{const item=catalogue.get(String(id));const v=Number(item?.value?.market_price??item?.market_price);return Number.isFinite(v)&&v>0?v:null;};
       for(const e of events){
-        let p=pools.get(e.id)||{qty:0,cost:0,unknown:0};
+        let p=pools.get(e.id)||{qty:0,cost:0,unknown:0,free:0};
         if(e.kind==="buy"){
           p.qty+=e.qty;
-          if(e.unit===null)p.unknown+=e.qty;else p.cost+=e.qty*e.unit;
+          if(e.unit===null)p.unknown+=e.qty;else if(e.unit===0)p.free+=e.qty;else p.cost+=e.qty*e.unit;
         }else{
           if(p.qty<1){costByOpening.set(e.logId,{unit:suggested(e.id),estimated:true});}
           else {
-            const unit=p.cost/p.qty, estimated=p.unknown>0;
-            costByOpening.set(e.logId,{unit:estimated?suggested(e.id):unit,estimated});
-            const fraction=1/p.qty;p.cost*=1-fraction;p.unknown*=1-fraction;p.qty--;
+            if(p.free>0){
+              costByOpening.set(e.logId,{unit:0,estimated:false});p.free--;p.qty--;
+            }else{
+              const unit=p.cost/p.qty, estimated=p.unknown>0;
+              costByOpening.set(e.logId,{unit:estimated?suggested(e.id):unit,estimated});
+              const fraction=1/p.qty;p.cost*=1-fraction;p.unknown*=1-fraction;p.qty--;
+            }
           }
         }
         pools.set(e.id,p);
