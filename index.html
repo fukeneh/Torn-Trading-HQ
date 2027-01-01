@@ -5831,10 +5831,18 @@ document.addEventListener('click',function(event){
       const catalogue=await getTradeCatalogue(),types=new Map();
       const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
       const allocated=new Map();
-      for(const batch of batches)for(const pack of batch.packTypes||[])for(const a of pack.purchaseAllocations||[]){
-        const id=String(a.logId||"");if(!id)continue;
-        const row=allocated.get(id)||new Map(),itemId=Number(pack.itemId)||0;
-        row.set(itemId,(row.get(itemId)||0)+Math.max(0,Number(a.allocatedQty)||0));allocated.set(id,row);
+      for(const batch of batches)for(const pack of batch.packTypes||[]){
+        const itemId=Number(pack.itemId)||0;
+        // Newer opening records store consumed Torn purchase-log IDs in openingLogIds.
+        // Older records may instead carry explicit purchaseAllocations.
+        const allocations=Array.isArray(pack.purchaseAllocations)&&pack.purchaseAllocations.length
+          ?pack.purchaseAllocations
+          :(Array.isArray(pack.openingLogIds)?pack.openingLogIds.map(logId=>({logId,allocatedQty:1})):[]);
+        for(const a of allocations){
+          const id=String(a.logId||"");if(!id||!itemId)continue;
+          const row=allocated.get(id)||new Map();
+          row.set(itemId,(row.get(itemId)||0)+Math.max(0,Number(a.allocatedQty)||0));allocated.set(id,row);
+        }
       }
       for(const entry of payload.log){
         if(![1112,1225,4201].includes(Number(entry?.log??entry?.details?.id)))continue;
