@@ -2145,6 +2145,34 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
   }
   if (!window.inventoryPriceTimerInterval) window.inventoryPriceTimerInterval=setInterval(updateInventoryPriceRefreshTimers,1000);
   const CITY_SHOP_LINKS={100:"https://www.torn.com/bigalgunshop.php",101:"https://www.torn.com/shops.php?step=candy",102:"https://www.torn.com/shops.php?step=clothes",103:"https://www.torn.com/shops.php?step=bitsnbobs",104:"https://www.torn.com/shops.php?step=jewelry",105:"https://www.torn.com/shops.php?step=super",106:"https://www.torn.com/shops.php?step=cyberforce",107:"https://www.torn.com/shops.php?step=docks",108:"https://www.torn.com/shops.php?step=postoffice",109:"https://www.torn.com/shops.php?step=pawnshop",110:"https://www.torn.com/shops.php?step=pharmacy",111:"https://www.torn.com/shops.php?step=nikeh",112:"https://www.torn.com/shops.php?step=recyclingcenter",113:"https://www.torn.com/shops.php?step=printstore"};
+  let overseasPriceSnapshot=null,overseasPricePromise=null,overseasPriceLoadError="",currentOverseasItemId="";
+  const OVERSEAS_COUNTRIES={mex:"Mexico",cay:"Cayman Islands",can:"Canada",haw:"Hawaii",uni:"United Kingdom",arg:"Argentina",swi:"Switzerland",jap:"Japan",chi:"China",uae:"United Arab Emirates",sou:"South Africa"};
+  const OVERSEAS_BLACK_MARKET_ITEMS=new Set(["Ambergris Lump","Basalt Point","Bear Gall","Bearer Bond","Chalcedony Point","Chert Point","Counterfeit Manga","Ephedrine Powder","Ergotamine Ampoule","Insulin","Meteorite Fragment","Natural Pearls","Obsidian Point","Pangolin Scales","Patagonian Fossil","Quartz Point","Quartzite Point","Raw Ivory","Safrole Oil","Shark Fin","Tiger Bone Powder","Turtle Shell","Uncut Diamonds","Whale Meat"]);
+  function loadOverseasPriceSnapshot(){
+    if(overseasPriceSnapshot)return Promise.resolve(overseasPriceSnapshot);
+    if(overseasPricePromise)return overseasPricePromise;
+    overseasPricePromise=fetch("https://torn-trading-hq-api.onrender.com/api/overseas-prices",{cache:"no-store"})
+      .then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Overseas price feed unavailable.");return data;})
+      .then(data=>{if(!data?.payload?.stocks)throw new Error("Overseas price snapshot is incomplete.");overseasPriceSnapshot=data;overseasPriceLoadError="";return data;})
+      .catch(error=>{overseasPriceLoadError=String(error?.message||"Overseas price feed unavailable.");return null;})
+      .finally(()=>{overseasPricePromise=null;});
+    return overseasPricePromise;
+  }
+  function bestOverseasSellPrice(item,catalogueItem){
+    if(!overseasPriceSnapshot?.payload?.stocks||!item?.id)return null;
+    const name=String(catalogueItem?.name||item.name||"").trim();
+    const category=[catalogueItem?.type,catalogueItem?.category,catalogueItem?.value?.type,catalogueItem?.value?.category].map(x=>String(x||"").toLowerCase()).join(" ");
+    const blackMarket=category.includes("drug")||OVERSEAS_BLACK_MARKET_ITEMS.has(name);
+    let best=null;
+    for(const [code,country] of Object.entries(overseasPriceSnapshot.payload.stocks)){
+      const stock=(Array.isArray(country?.stocks)?country.stocks:[]).find(x=>Number(x?.id)===Number(item.id));
+      const shopPrice=Number(stock?.cost);
+      if(!(shopPrice>0))continue;
+      const payout=shopPrice*(blackMarket?1:.75);
+      if(!best||payout>best.payout)best={country:OVERSEAS_COUNTRIES[code]||code,shopPrice,payout,blackMarket,stockQuantity:Math.max(0,Number(stock?.quantity)||0)};
+    }
+    return best;
+  }
   function openInventoryItemDetails(item,live,catalogueItem){
     const value=catalogueItem?.value&&typeof catalogueItem.value==="object"?catalogueItem.value:{};
     const raw=value.shops??catalogueItem?.shops??[];
@@ -2160,6 +2188,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const market=Number(live?.marketPrice)>0?Number(live.marketPrice):0;
     const actual=market>0?market*.95:0;
     const city=shopRows[0]||null;
+    currentOverseasItemId=String(item.id||"");
+    const overseasLoad=!overseasPriceSnapshot&&!overseasPriceLoadError?loadOverseasPriceSnapshot():null;
     let modal=document.getElementById("inventoryItemDetailsModal");
     if(!modal){
       modal=document.createElement("div");modal.id="inventoryItemDetailsModal";
@@ -2175,9 +2205,20 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     let content=city?priceCard("City Store sell price",city.price,city.url,"Open "+city.name,"Best available City Store buy-back price"):'<div class="card" style="padding:14px"><div class="metric-label">City Store sell price</div><div class="metric">Not sold in store</div><div class="small">No City Store buy-back listing is recorded for this item.</div></div>';
     content+=priceCard("Current Market price",market,marketUrl,"Open item in Market","Latest cached live Market reference");
     content+=priceCard("Actual sale price · Market − 5%",actual,marketUrl,"Open Market to sell","Calculated as 95% of current Market price; estimate only");
+    const overseas=bestOverseasSellPrice(item,catalogueItem);
+    if(overseas){
+      const formula=overseas.blackMarket?"Black Market · 100% of current shop price":"Other foreign shop · 75% of shop price";
+      const stamp=overseasPriceSnapshot?.fetchedAt?new Date(overseasPriceSnapshot.fetchedAt).toISOString().replace("T"," ").replace(".000Z"," UTC"):"";
+      content+='<div class="card" style="grid-column:1/-1;padding:14px"><div class="metric-label">Best overseas destination</div><div class="metric">'+fmt(overseas.payout)+'</div><div class="small">'+escapeHtml(overseas.country)+' · '+formula+'</div><div class="small">Shop price: '+fmt(overseas.shopPrice)+' · checked '+escapeHtml(stamp)+(overseasPriceSnapshot?.stale?' · showing last saved snapshot':'')+'</div><a class="btn" style="display:inline-block;margin-top:10px" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=travel">Open Travel Agency</a><div class="small" style="margin-top:8px">Remember the destination yourself. Prices can change before arrival; no flight or sale is automated.</div></div>';
+    }else if(!overseasPriceSnapshot&&!overseasPriceLoadError){
+      content+='<div class="card" style="grid-column:1/-1;padding:14px"><div class="metric-label">Best overseas destination</div><div class="metric">Checking daily prices…</div><div class="small">Loading the UTC-day foreign-shop snapshot.</div></div>';
+    }else{
+      content+='<div class="card" style="grid-column:1/-1;padding:14px"><div class="metric-label">Best overseas destination</div><div class="metric">No verified foreign buy-back listing</div><div class="small">'+(overseasPriceLoadError?escapeHtml(overseasPriceLoadError):"This item is not listed in the latest foreign-shop feed.")+'</div></div>';
+    }
     if(shopRows.length>1)content+='<div class="card" style="grid-column:1/-1;padding:14px"><strong>Other City Store options</strong>'+shopRows.slice(1).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding-top:8px"><span>'+escapeHtml(x.name)+'</span><span>'+fmt(x.price)+' · <a target="_blank" rel="noopener noreferrer" href="'+x.url+'">Open store</a></span></div>').join("")+'</div>';
     document.getElementById("inventoryItemDetailsContent").innerHTML=content;
     modal.style.display="flex";
+    if(overseasLoad)overseasLoad.then(()=>{if(currentOverseasItemId===String(item.id||"")&&modal.style.display!=="none")openInventoryItemDetails(item,live,catalogueItem);});
   }
   function renderTornInventory(items) {
     const grouped = new Map();
