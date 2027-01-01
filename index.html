@@ -5051,7 +5051,55 @@ document.addEventListener('click',function(event){
   });
   $("supplySummaryButton")?.addEventListener("click",showSupplySummary);
   $("closeSupplySummary")?.addEventListener("click",()=>{const panel=$("supplySummaryPanel");if(panel)panel.hidden=true;});
-  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); return true; } catch (_) { return false; } }
+  // Keep the browser copy as a recovery cache. Import only after the database
+  // has been read successfully; never replace a conflicting server revision.
+  const supplyRevisions=new Map(), supplyConflicts=new Set();
+  let supplySyncReady=false, supplySyncBusy=false, supplySyncAgain=false;
+  const canonical=v=>v&&typeof v==="object"?(Array.isArray(v)?v.map(canonical):Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]))):v;
+  const sameBatch=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+  async function syncSupplyHistory(){
+    if(supplySyncBusy){supplySyncAgain=true;return;}
+    supplySyncBusy=true;
+    try{
+      if(!supplySyncReady){
+        const response=await fetch(API+"/api/supply-history",{cache:"no-store"});
+        if(!response.ok)throw Error("History database unavailable");
+        const data=await response.json();
+        if(!Array.isArray(data.batches))throw Error("Invalid history response");
+        for(const row of data.batches){
+          const local=batches.find(b=>b.id===row.batch_id);
+          supplyRevisions.set(row.batch_id,row.revision);
+          if(!local)batches.push(row.payload);
+          else if(!sameBatch(local,row.payload))supplyConflicts.add(row.batch_id);
+        }
+        // Persist the merged cache before enabling uploads.
+        localStorage.setItem(BATCH_KEY,JSON.stringify(batches));
+        supplySyncReady=true;
+        reconciledSupplyBatches=null;
+        if(typeof renderBatches==="function")renderBatches();
+      }
+      for(const batch of [...batches]){
+        if(!batch||typeof batch.id!=="string"||supplyConflicts.has(batch.id))continue;
+        const expected=supplyRevisions.get(batch.id)||null;
+        // Skip unchanged revisions after the initial import.
+        if(supplyUploaded.get(batch.id)===JSON.stringify(batch))continue;
+        const body=JSON.stringify({batch,expected});
+        const response=await fetch(API+"/api/supply-history",{method:"POST",headers:{"Content-Type":"application/json"},body});
+        const result=await response.json();
+        if(response.status===409){supplyConflicts.add(batch.id);continue;}
+        if(!response.ok||!result.revision)throw Error("History upload failed");
+        supplyRevisions.set(batch.id,result.revision);
+        supplyUploaded.set(batch.id,JSON.stringify(batch));
+      }
+      const status=$("supplyPackStatus");
+      if(supplyConflicts.size&&status)status.textContent="Supply history conflict: local and database copies preserved; review required.";
+    }catch(e){console.warn("Supply history sync deferred:",e.message);}
+    finally{ supplySyncBusy=false; if(supplySyncAgain){supplySyncAgain=false;setTimeout(()=>void syncSupplyHistory(),0);} }
+  }
+  const supplyUploaded=new Map();
+  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); setTimeout(()=>void syncSupplyHistory(),0); return true; } catch (_) { return false; } }
+  setTimeout(()=>void syncSupplyHistory(),0);
+  setInterval(()=>void syncSupplyHistory(),300000);
   let reconciledSupplyBatches=null, reconciliationBusy=false;
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
