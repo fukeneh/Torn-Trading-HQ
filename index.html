@@ -2217,8 +2217,16 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }
     if(shopRows.length>1)content+='<div class="card" style="grid-column:1/-1;padding:14px"><strong>Other City Store options</strong>'+shopRows.slice(1).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding-top:8px"><span>'+escapeHtml(x.name)+'</span><span>'+fmt(x.price)+' · <a target="_blank" rel="noopener noreferrer" href="'+x.url+'">Open store</a></span></div>').join("")+'</div>';
     document.getElementById("inventoryItemDetailsContent").innerHTML=content;
-    modal.style.display="flex";
-    if(overseasLoad)overseasLoad.then(()=>{if(currentOverseasItemId===String(item.id||"")&&modal.style.display!=="none")openInventoryItemDetails(item,live,catalogueItem);});
+    // Explicitly clear hidden state and force the details layer above the reward chart.
+    modal.hidden=false;
+    modal.removeAttribute("hidden");
+    if(modal.parentElement!==document.body)document.body.appendChild(modal);
+    modal.style.setProperty("display","flex","important");
+    modal.style.setProperty("z-index","10050","important");
+    modal.setAttribute("aria-hidden","false");
+    document.body.style.overflow="hidden";
+    document.getElementById("inventoryItemDetailsClose").onclick=()=>{modal.style.setProperty("display","none","important");modal.setAttribute("aria-hidden","true");document.body.style.overflow="";};
+    if(overseasLoad)overseasLoad.then(()=>{if(currentOverseasItemId===String(item.id||"")&&modal.style.display!=="none")openInventoryItemDetails(item,live,catalogueItem);}).catch(error=>console.warn("Overseas price refresh failed:",error));
   }
   function renderTornInventory(items) {
     const grouped = new Map();
@@ -5818,8 +5826,15 @@ document.addEventListener('click',function(event){
         const catalogueItem=catalogue.find(entry=>(itemId>0&&Number(entry.id)===itemId)||String(entry.name||"").trim().toLowerCase()===name.toLowerCase())||null;
         const resolvedId=itemId||Number(catalogueItem?.id)||0;
         if(!resolvedId){alert("Full item details are not available because Torn's catalogue has no item ID for "+name+".");return;}
-        closeSupplyRewardChart();
-        openInventoryItemDetails({id:resolvedId,name:name||catalogueItem?.name||"Item",quantity:0,quantityKnown:true},inventoryLivePrices.get(String(resolvedId)),catalogueItem);
+        try{
+          closeSupplyRewardChart();
+          openInventoryItemDetails({id:resolvedId,name:name||catalogueItem?.name||"Item",quantity:0,quantityKnown:true},inventoryLivePrices.get(String(resolvedId)),catalogueItem);
+          const details=document.getElementById("inventoryItemDetailsModal");
+          if(!details||details.style.display==="none")throw new Error("The item details panel did not become visible.");
+        }catch(error){
+          console.error("Could not open supply reward item details:",error);
+          alert("Could not display details for "+name+". Please try again. "+(error?.message||""));
+        }
       };
       modal.querySelectorAll(".supply-reward-item-card").forEach(card=>{
         card.onclick=event=>{if(event.target.closest("details,summary"))return;openRewardItem(card);};
