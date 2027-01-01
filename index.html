@@ -199,6 +199,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Reward market value</div><div class="metric" id="dashboardSupplyTotalRewards">Loading…</div></div>
 <div class="card"><div class="metric-label">Estimated profit</div><div class="metric" id="dashboardSupplyTotalProfit">Loading…</div></div>
 </div><p class="small">Cumulative totals use reconciled saved opening batches. Today's activity is shown separately below.</p></div>
+<div class="section" id="dashboardSupplyCompleteness"><h2>Daily Supply Pack data check</h2><p class="small" id="dashboardSupplyCompletenessStatus">Waiting for Supply Packs report…</p><ul id="dashboardSupplyCompletenessList" class="small"></ul></div>
 <div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Today (UTC) — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the current UTC day. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>
 <div class="section" id="networthAudit"><h2>Daily net worth</h2><p class="small">Independent Torn net worth observations · UTC days · first and latest recorded values. Changes include non-trading activity and market valuations.</p><div id="networthStatus" class="small">Loading net worth history…</div><div class="tablewrap"><table><thead><tr><th>UTC day</th><th>First observed</th><th>Latest observed</th><th>Change</th></tr></thead><tbody id="networthRows"></tbody></table></div></div>
 <div class="section" id="dashboardCashFlow"><h2>Where money came from and went</h2>
@@ -406,7 +407,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Estimated market value of reward items</div><div class="metric" id="supplyItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Estimated ROI</div><div class="metric" id="supplyPotentialRoi">—</div></div>
     </div>
-    <h3 style="margin-top:18px">Pack types opened on selected day (UTC)</h3>
+    <div class="card" id="supplyDataCompleteness" style="margin:14px 0"><h3 style="margin:0 0 8px">Daily data completeness check</h3><p class="small" id="supplyDataCompletenessStatus">Checking saved daily records…</p><ul class="small" id="supplyDataCompletenessList"></ul></div>
+     <h3 style="margin-top:18px">Pack types opened on selected day (UTC)</h3>
     <div class="tablewrap"><table><thead><tr><th>Supply pack</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Net cost</th><th>Est. reward value</th><th>Est. profit</th><th>Est. ROI</th></tr></thead><tbody id="supplyCurrentPackRows"></tbody></table></div>
     <div class="empty" id="supplyCurrentPacksEmpty">Pack counts will appear automatically as logs are processed.</div>
     <h3 style="margin-top:18px">Purchased pack stock and cost basis</h3>
@@ -5817,6 +5819,26 @@ document.addEventListener('click',function(event){
     const dailyCash=savedDaily.reduce((s,b)=>s+recovered(b),0)+(preview?n(openingPreview.money):0);
     const dailyNet=Math.max(0,dailySpend-dailyCash),dailyValue=dailyItems.reduce((s,x)=>s+x.value,0);
     const dailyUnknown=savedDaily.some(unknown)||(preview&&(openingPreview.packTypes||[]).some(p=>n(p.unverified)>0)),waiting=preview&&dailyItems.some(x=>x.priced===0);
+     // Shared daily completeness diagnostic: both screens report against this same UTC-day dataset.
+     const completeness=[];
+     if(!savedDaily.length&&!preview)completeness.push({label:"Opening records",state:"Missing",detail:"No saved openings for "+selectedDay+" UTC."});
+     else completeness.push({label:"Opening records",state:"Available",detail:savedDaily.length+" saved batch(es)"+(preview?" plus active session preview.":".")});
+     const hasPackTypes=savedDaily.some(b=>Array.isArray(b.packTypes)&&b.packTypes.length)||(preview&&(openingPreview.packTypes||[]).length);
+     completeness.push({label:"Pack type and quantity breakdown",state:hasPackTypes?"Available":"Missing",detail:hasPackTypes?"Pack types and opened counts are present.":"Opening records do not contain pack-type detail."});
+     const unknownCount=savedDaily.reduce((s,b)=>s+(b.packTypes||[]).reduce((v,p)=>v+n(p.unverified),0),0)+(preview?(openingPreview.packTypes||[]).reduce((s,p)=>s+n(p.unverified),0):0);
+     completeness.push({label:"Acquisition cost",state:dailyUnknown?"Unverified":"Available",detail:dailyUnknown?(unknownCount+" pack(s) have unverified acquisition cost."):"Recorded acquisition spend is available."});
+     const hasRewards=dailyItems.length>0;
+     completeness.push({label:"Reward records",state:hasRewards?"Available":savedDaily.length?"Missing":"Pending",detail:hasRewards?dailyItems.reduce((s,x)=>s+x.quantity,0)+" reward item(s) recorded.":savedDaily.length?"Opening batches exist but contain no reward items.":"No reward records for this UTC day."});
+     const unpriced=dailyItems.filter(x=>!x.priced||!Number(x.value)).length;
+     completeness.push({label:"Reward market pricing",state:unpriced?(hasRewards?"Pending":"Missing"):"Available",detail:unpriced?unpriced+" reward type(s) have no confirmed market valuation yet.":"Recorded reward prices are available."});
+     const issues=completeness.filter(x=>x.state!=="Available");
+     const statusText=issues.length?issues.length+" data check(s) need attention for "+selectedDay+" UTC.":"All checked daily data is present for "+selectedDay+" UTC.";
+     for(const [statusId,listId] of [["supplyDataCompletenessStatus","supplyDataCompletenessList"],["dashboardSupplyCompletenessStatus","dashboardSupplyCompletenessList"]]){
+       const statusNode=$(statusId),listNode=$(listId);
+       if(statusNode)statusNode.textContent=statusText;
+       if(listNode)listNode.innerHTML=completeness.map(x=>"<li><strong>"+esc(x.state)+" — "+esc(x.label)+":</strong> "+esc(x.detail)+"</li>").join("");
+     }
+
     txt("supplyPackSpend",dailyUnknown?"Unverified":cash(dailySpend));txt("supplyNetCost",dailyUnknown?"Unverified":cash(dailyNet));txt("supplyCashRecovered",cash(dailyCash));
     txt("supplyAverageUnitCost",dailyUnknown?"Unverified":cash(dailyPacks?dailySpend/dailyPacks:0));txt("supplyItemsValue",waiting?"Pricing…":cash(dailyValue));
     txt("supplyPotentialRoi",dailyUnknown?"Unverified":waiting?"Calculating…":dailyNet>0?((dailyValue-dailyNet)/dailyNet*100).toFixed(1)+"%":"N/A");
