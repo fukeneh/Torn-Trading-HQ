@@ -5553,10 +5553,14 @@ document.addEventListener('click',function(event){
       ]);
       if(importStatus)importStatus.textContent="Opening logs loaded ("+opens.length+"). Checking purchase history…";
       if(!Array.isArray(buy.log)||buy.log.length>=5000)throw Error("Incomplete purchase history");
-      if(importStatus)importStatus.textContent="Purchase history loaded ("+buy.log.length+"). Reconciling saved batches…";
+      const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,0));
+      if(importStatus)importStatus.textContent="Purchase history loaded ("+buy.log.length+"). Preparing saved batches…";
+      await yieldUI();
       const ids=new Set(originalSupplyBatches.flatMap(b=>(b.packTypes||[]).map(p=>Number(p.itemId))));
       const events=[],seen=new Set(),costs=new Map(),pools=new Map();
       const valid=v=>v!=null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
+      if(importStatus)importStatus.textContent="Matching purchase logs to saved pack types…";
+      await yieldUI();
       for(const e of buy.log){
         const d=e.data||{},lines=Array.isArray(d.items)?d.items:(d.item!=null?[{id:d.item,qty:d.quantity??1}]:[]);
         for(const l of lines){
@@ -5567,12 +5571,16 @@ document.addEventListener('click',function(event){
           events.push({id,q,unit,t:Number(e.timestamp),key,buy:true});
         }
       }
+      if(importStatus)importStatus.textContent="Matching "+opens.length+" opening logs…";
+      await yieldUI();
       const openIds=new Set(),foundOpeningIds=new Set();
       for(const e of opens){
         const id=Number(e.data?.item),key=String(e.id||"");
         if(!ids.has(id)||!key||openIds.has(key))continue;
         openIds.add(key);events.push({id,q:1,t:Number(e.timestamp),key,buy:false});
       }
+      if(importStatus)importStatus.textContent="Building acquisition-cost history ("+events.length+" events)…";
+      await yieldUI();
       events.sort((a,b)=>a.t-b.t||(a.buy!==b.buy?(a.buy?-1:1):a.key.localeCompare(b.key)));
       for(const e of events){
         const p=pools.get(e.id)||{q:0,c:0,unknown:false};
@@ -5585,6 +5593,8 @@ document.addEventListener('click',function(event){
         }
         pools.set(e.id,p);
       }
+      if(importStatus)importStatus.textContent="Allocating pack costs to "+originalSupplyBatches.length+" saved batches…";
+      await yieldUI();
       const used=new Set();
       // Reconcile automatic batches first. When a manual session is an exact
       // duplicate of an automatic batch, it must not consume the same log IDs
@@ -5648,6 +5658,8 @@ document.addEventListener('click',function(event){
       }
       const reportBatches=result.filter(b=>!duplicateManualIds.has(b.id||b.openingId));
       reconciledSupplyBatches=reportBatches;
+      if(importStatus)importStatus.textContent="Reconciliation complete. Updating Supply Pack report…";
+      await yieldUI();
       if(duplicateManualIds.size){
         const el=$("supplyImportStatus");
         if(el)el.textContent="Supply history reconciled. Excluded "+duplicateManualIds.size+" confirmed duplicate manual opening record(s) from reports; original saved records and inventory remain untouched.";
