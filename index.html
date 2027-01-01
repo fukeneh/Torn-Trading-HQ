@@ -5807,9 +5807,24 @@ document.addEventListener('click',function(event){
           for(const item of found){const d=new Date(batch.date||batch.startedAt||0),dateLabel=Number.isFinite(d.getTime())?d.toISOString().slice(0,10)+" UTC":"Date unavailable",q=Math.max(0,n(item.quantity)),unit=Math.max(0,n(item.marketPrice??item.marketValue));occurrences.push({date:dateLabel,quantity:q,unit,value:q*unit,id:String(batch.id||batch.openingId||"")});}
         }
         const history=occurrences.length?'<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Opening history · '+occurrences.length+' record(s)</summary><div style="display:grid;gap:6px;margin-top:8px">'+occurrences.map(o=>'<div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>'+esc(o.date)+' · '+o.quantity+' found'+(o.id?' · '+esc(o.id.slice(-12)):'')+'</span><span>'+cash(o.unit)+' each · '+cash(o.value)+' total</span></div>').join("")+'</div></details>':'<div class="small" style="margin-top:8px">No individual opening records available for this reward.</div>';
-        return '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;gap:10px"><strong>'+esc(x.name)+'</strong><strong>'+cash(x.value)+'</strong></div><div style="height:10px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+width.toFixed(1)+'%;background:var(--accent,#39a9ff);border-radius:8px"></div></div><div class="small">'+x.quantity.toLocaleString()+' found · '+cash(x.quantity?x.value/x.quantity:0)+' market each · '+cash(x.cost)+' allocated cost · '+cash(profit)+' potential profit · '+(roi===null?"ROI —":roi.toFixed(1)+"% ROI")+'</div>'+history+'</div>';
+        return '<div class="card supply-reward-item-card" role="button" tabindex="0" data-reward-item-id="'+(Number(x.itemId)>0?String(Number(x.itemId)):"")+'" data-reward-item-name="'+esc(x.name)+'" style="padding:12px;cursor:pointer" title="Open full item details"><div class="row" style="justify-content:space-between;gap:10px"><strong>'+esc(x.name)+'</strong><strong>'+cash(x.value)+'</strong></div><div style="height:10px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+width.toFixed(1)+'%;background:var(--accent,#39a9ff);border-radius:8px"></div></div><div class="small">'+x.quantity.toLocaleString()+' found · '+cash(x.quantity?x.value/x.quantity:0)+' market each · '+cash(x.cost)+' allocated cost · '+cash(profit)+' potential profit · '+(roi===null?"ROI —":roi.toFixed(1)+"% ROI")+'</div><div class="small" style="margin-top:6px;text-decoration:underline">Click to view full item details · Market, sale price and best overseas destination</div>'+history+'</div>';
       }).join(""):'<p class="empty">No reward items are recorded for this period.</p>');
       modal.hidden=false;document.body.style.overflow="hidden";
+      const openRewardItem=element=>{
+        const itemId=Number(element?.dataset?.rewardItemId)||0;
+        const name=String(element?.dataset?.rewardItemName||"").trim();
+        if(!itemId&&!name)return;
+        const catalogue=Array.isArray(inventoryCatalogue)?inventoryCatalogue:[];
+        const catalogueItem=catalogue.find(entry=>(itemId>0&&Number(entry.id)===itemId)||String(entry.name||"").trim().toLowerCase()===name.toLowerCase())||null;
+        const resolvedId=itemId||Number(catalogueItem?.id)||0;
+        if(!resolvedId){alert("Full item details are not available because Torn's catalogue has no item ID for "+name+".");return;}
+        closeSupplyRewardChart();
+        openInventoryItemDetails({id:resolvedId,name:name||catalogueItem?.name||"Item",quantity:0,quantityKnown:true},inventoryLivePrices.get(String(resolvedId)),catalogueItem);
+      };
+      modal.querySelectorAll(".supply-reward-item-card").forEach(card=>{
+        card.onclick=event=>{if(event.target.closest("details,summary"))return;openRewardItem(card);};
+        card.onkeydown=event=>{if((event.key==="Enter"||event.key===" ")&&!event.target.closest("details,summary")){event.preventDefault();openRewardItem(card);}};
+      });
     };
     const dailyChartBatches=preview?[...savedDaily,{date:opening.date,startedAt:opening.startedAt,items:openingPreview.items||[],id:opening.id}]:savedDaily;
     const dailyRewardMetric=$("supplyItemsValue");
