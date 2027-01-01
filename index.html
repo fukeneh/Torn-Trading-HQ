@@ -5121,9 +5121,6 @@ document.addEventListener('click',function(event){
         supplySyncReady=true;
         reconciledSupplyBatches=null;
         if(typeof renderBatches==="function")renderBatches();
-        // Reconcile immediately after the durable history has loaded so the
-        // financial report never waits for the old fixed 10-second startup timer.
-        setTimeout(()=>{void reconcileSupplyReports();},0);
       }
       for(const batch of [...batches]){
         if(!batch||typeof batch.id!=="string"||supplyConflicts.has(batch.id))continue;
@@ -5144,13 +5141,15 @@ document.addEventListener('click',function(event){
     finally{ supplySyncBusy=false; if(supplySyncAgain){supplySyncAgain=false;setTimeout(()=>void syncSupplyHistory(),0);} }
   }
   const supplyUploaded=new Map();
-  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void reconcileSupplyReports(),0); setTimeout(()=>void syncSupplyHistory(),0); return true; } catch (_) { return false; } }
+  function saveBatches() { try { localStorage.setItem(BATCH_KEY,JSON.stringify(batches)); reconciledSupplyBatches=null; setTimeout(()=>void syncSupplyHistory(),0); return true; } catch (_) { return false; } }
   setTimeout(()=>void syncSupplyHistory(),0);
   setInterval(()=>void syncSupplyHistory(),300000);
-  let reconciledSupplyBatches=null, reconciliationBusy=false;
+  let reconciledSupplyBatches=null;
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
   function deduplicateSupplyBatches(saved){
+    const trackingStart=Date.parse("2026-12-29T00:00:00Z");
+    saved=saved.filter(b=>{const d=new Date(b.date||b.startedAt||0);return Number.isFinite(d.getTime())&&d.getTime()>=trackingStart;});
     const automatic=saved.filter(b=>String(b.openingId||"").startsWith("auto-supply-"));
     const duplicateManual=new Set();
     const logIds=b=>new Set((b.packTypes||[]).flatMap(p=>(Array.isArray(p.openingLogIds)?p.openingLogIds:[]).map(String).filter(Boolean)));
@@ -5590,163 +5589,6 @@ document.addEventListener('click',function(event){
   });
   setTimeout(()=>{void autoSupply();},3000);
   setInterval(()=>{void autoSupply();},10*60*1000);
-  const originalSupplyBatches=batches;
-  // Non-destructive report reconciliation. Original batches and ledger are never rewritten.
-  async function reconcileSupplyReports(){
-    if(reconciliationBusy)return;
-    reconciliationBusy=true;
-    try{
-      const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
-      const importStatus=$("supplyImportStatus");
-      if(importStatus)importStatus.textContent="Checking supply-pack opening logs…";
-      const [opens,buy]=await Promise.all([
-        fetchSupplyBankLogs(from,to),
-        fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+from+"&to="+to,"Wallet purchase history")
-      ]);
-      if(importStatus)importStatus.textContent="Opening logs loaded ("+opens.length+"). Checking purchase history…";
-      if(!Array.isArray(buy.log)||buy.log.length>=5000)throw Error("Incomplete purchase history");
-      const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,0));
-      if(importStatus)importStatus.textContent="Purchase history loaded ("+buy.log.length+"). Preparing saved batches…";
-      await yieldUI();
-      const ids=new Set(originalSupplyBatches.flatMap(b=>(b.packTypes||[]).map(p=>Number(p.itemId))));
-      const events=[],seen=new Set(),costs=new Map(),pools=new Map();
-      const valid=v=>v!=null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
-      if(importStatus)importStatus.textContent="Matching purchase logs to saved pack types…";
-      await yieldUI();
-      for(const e of buy.log){
-        const d=e.data||{},lines=Array.isArray(d.items)?d.items:(d.item!=null?[{id:d.item,qty:d.quantity??1}]:[]);
-        for(const l of lines){
-          const id=Number(l.id??l.item_id),q=Number(l.qty??l.quantity??1);
-          if(!ids.has(id)||!Number.isSafeInteger(q)||q<1)continue;
-          const key=String(e.id)+":"+id;if(seen.has(key))continue;seen.add(key);
-          const unit=valid(d.cost_each)?Number(d.cost_each):(lines.length===1&&valid(d.cost_total)?Number(d.cost_total)/q:null);
-          events.push({id,q,unit,t:Number(e.timestamp),key,buy:true});
-        }
-      }
-      if(importStatus)importStatus.textContent="Matching "+opens.length+" opening logs…";
-      await yieldUI();
-      const openIds=new Set(),foundOpeningIds=new Set();
-      for(const e of opens){
-        const id=Number(e.data?.item),key=String(e.id||"");
-        if(!ids.has(id)||!key||openIds.has(key))continue;
-        openIds.add(key);events.push({id,q:1,t:Number(e.timestamp),key,buy:false});
-      }
-      if(importStatus)importStatus.textContent="Building acquisition-cost history ("+events.length+" events)…";
-      await yieldUI();
-      events.sort((a,b)=>a.t-b.t||(a.buy!==b.buy?(a.buy?-1:1):a.key.localeCompare(b.key)));
-      for(const e of events){
-        const p=pools.get(e.id)||{q:0,c:0,unknown:false};
-        if(e.buy){p.q+=e.q;if(e.unit===null)p.unknown=true;else p.c+=e.q*e.unit;}
-        else{
-          // An opening with no earlier matched purchase is a found pack, not an
-          // unknown-cost purchase. Found packs have a verified $0 acquisition cost.
-          if(p.q<1){costs.set(e.key,0);foundOpeningIds.add(e.key);}
-          else{const unit=p.c/p.q;costs.set(e.key,p.unknown?null:unit);p.c-=unit;p.q--;if(!p.q){p.c=0;p.unknown=false;}}
-        }
-        pools.set(e.id,p);
-      }
-      if(importStatus)importStatus.textContent="Allocating pack costs to "+originalSupplyBatches.length+" saved batches…";
-      await yieldUI();
-      const used=new Set();
-      // Reconcile automatic batches first. When a manual session is an exact
-      // duplicate of an automatic batch, it must not consume the same log IDs
-      // first and make the authoritative automatic batch appear unverified.
-      const reconciliationOrder=[...originalSupplyBatches].sort((a,b)=>
-        Number(String(b.openingId||"").startsWith("auto-supply-"))-
-        Number(String(a.openingId||"").startsWith("auto-supply-"))
-      );
-      const reconciledById=new Map();
-      for(const b of reconciliationOrder){
-        const copy={...b,packTypes:(b.packTypes||[]).map(p=>({...p})),items:(b.items||[]).map(x=>({...x}))};
-        let total=0,unknown=0;
-        for(const p of copy.packTypes){
-          let logs=p.openingLogIds||[];
-          // Older automatic batches can be linked to their exact closed UTC window.
-          // Only accept a match when the per-type count agrees exactly.
-          if(!logs.length){
-            const windowId=String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/);
-            if(windowId){
-              const candidates=opens.filter(e=>Number(e.data?.item)===Number(p.itemId)&&Number(e.timestamp)>=Number(windowId[1])&&Number(e.timestamp)<=Number(windowId[2]));
-              if(candidates.length===Number(p.packs))logs=candidates.map(e=>String(e.id));
-            }
-          }
-          if(logs.length!==Number(p.packs)||!logs.length){unknown+=Number(p.packs)||0;continue;}
-          let spend=0,missing=0,count=0,found=0,estimated=0;
-          const suggested=Number(inventoryCatalogue.find(item=>Number(item?.id)===Number(p.itemId))?.value?.market_price)||0;
-          for(const raw of logs){
-            const key=String(raw);if(used.has(key)){missing++;continue;}
-            if(!costs.has(key)){missing++;continue;}
-            const observed=costs.get(key);
-            if(observed==null){
-              // Missing/ambiguous purchase basis is estimated from Torn's suggested catalogue price.
-              // Found packs remain genuinely free; only purchased packs receive this fallback.
-              if(foundOpeningIds.has(key)){used.add(key);count++;found++;continue;}
-              if(suggested>0){used.add(key);spend+=suggested;count++;estimated++;continue;}
-              missing++;continue;
-            }
-            used.add(key);spend+=observed;count++;if(foundOpeningIds.has(key))found++;
-          }
-          p.openingLogIds=logs;p.spend=spend;p.purchased=count-found-estimated;p.found=found;p.estimated=estimated;p.unverified=missing;
-          p.costMethod=estimated?"observed-cost-with-torn-suggested-fallback":"observed-cost-or-found";
-          p.net=Math.max(0,spend-(Number(p.cash)||0));total+=spend;unknown+=missing;
-        }
-        copy.reconciliationUnverified=unknown;
-        // Legacy batches without a pack-type breakdown cannot be reconciled
-        // per opening log. Preserve their saved top-level spend and reward costs;
-        // an empty breakdown must never be interpreted as zero acquisition spend.
-        if(copy.packTypes.length>0&&!unknown){
-          copy.totalCost=total;copy.netCost=Math.max(0,total-(Number(copy.cashRecovered)||0));
-          const value=copy.items.reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);
-          let remaining=copy.netCost;
-          copy.items=copy.items.map((x,i)=>{
-            const v=(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0);
-            const cost=i===copy.items.length-1?remaining:(value>0?copy.netCost*v/value:0);
-            remaining-=cost;return {...x,allocatedCost:cost,unitCost:cost/(Number(x.quantity)||1)};
-          });
-        }
-        reconciledById.set(b.id||b.openingId,copy);
-      }
-      const result=originalSupplyBatches.map(b=>reconciledById.get(b.id||b.openingId)||b);
-      // Exclude only proven duplicate manual sessions from report calculations.
-      // A manual batch is a duplicate only when its complete set of opening-log IDs
-      // exactly matches an automatic batch with the same pack count. Saved source
-      // records, rewards, and ledger transactions are never modified or deleted.
-      const batchLogIds=b=>new Set((b.packTypes||[]).flatMap(p=>(Array.isArray(p.openingLogIds)?p.openingLogIds:[]).map(String).filter(Boolean)));
-      const batchPackCount=b=>(b.packTypes||[]).reduce((n,p)=>n+(Number(p.packs)||0),0)||(Number(b.packs)||0);
-      const duplicateManualIds=new Set();
-      for(const manual of result){
-        if(!/^opening-/.test(String(manual.openingId||"")))continue;
-        const manualLogs=batchLogIds(manual),manualCount=batchPackCount(manual);
-        if(!manualCount||manualLogs.size!==manualCount)continue;
-        for(const automatic of result){
-          if(!/^auto-supply-/.test(String(automatic.openingId||""))||batchPackCount(automatic)!==manualCount)continue;
-          const automaticLogs=batchLogIds(automatic);
-          if(automaticLogs.size!==manualCount||automaticLogs.size!==manualLogs.size)continue;
-          if([...manualLogs].every(id=>automaticLogs.has(id))){duplicateManualIds.add(manual.id||manual.openingId);break;}
-        }
-      }
-      const reportBatches=result.filter(b=>!duplicateManualIds.has(b.id||b.openingId));
-      reconciledSupplyBatches=reportBatches;
-      if(importStatus)importStatus.textContent="Reconciliation complete. Updating Supply Pack report…";
-      await yieldUI();
-      if(duplicateManualIds.size){
-        const el=$("supplyImportStatus");
-        if(el)el.textContent="Supply history reconciled. Excluded "+duplicateManualIds.size+" confirmed duplicate manual opening record(s) from reports; original saved records and inventory remain untouched.";
-      }
-      renderBatches();
-    }catch(e){const el=$("supplyImportStatus");if(el)el.textContent="Historical reconciliation unavailable: "+e.message+". Original history preserved.";}
-    finally{reconciliationBusy=false;}
-  }
-  let supplyPackCatalogue=null, supplyPackCatalogueRequested=false;
-  function supplyPackImageId(t){
-    const id=Number(t.itemId);
-    if(Number.isSafeInteger(id)&&id>0)return id;
-    const normalize=v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ");
-    const name=normalize(t.item);
-    if(!name||!supplyPackCatalogue)return 0;
-    for(const item of supplyPackCatalogue.values())if(normalize(item.name)===name)return Number(item.id)||0;
-    return 0;
-  }
   function renderBatches() {
     const source=Array.isArray(reconciledSupplyBatches)?reconciledSupplyBatches:originalSupplyBatches;
     const n=v=>Number.isFinite(Number(v))?Number(v):0, rows=b=>Array.isArray(b?.packTypes)?b.packTypes:[], items=b=>Array.isArray(b?.items)?b.items:[];
@@ -5859,11 +5701,11 @@ document.addEventListener('click',function(event){
     const currentRewards=dailyItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+(x.priced?cash(x.value/x.priced):"Pricing…")+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
     html("supplyCurrentRewardRows",currentRewards.join(""));empty("supplyCurrentRewardsEmpty",!currentRewards.length);
 
-    let since=null;try{const raw=localStorage.getItem("tornTradingHQ.supplyReportSince.v1");if(raw&&Number.isFinite(Date.parse(raw)))since=Date.parse(raw);}catch(_){}
-    const period=data.filter(b=>!since||(date(b)&&date(b).getTime()>=since));
+    const trackingStart=Date.parse("2026-12-29T00:00:00Z");
+    const period=data.filter(b=>date(b)&&date(b).getTime()>=trackingStart);
     const periodPacks=period.reduce((s,b)=>s+packs(b),0),periodSpend=period.reduce((s,b)=>s+spend(b),0),periodCash=period.reduce((s,b)=>s+recovered(b),0),periodNet=Math.max(0,periodSpend-periodCash);
     const periodItems=aggregate(period),periodValue=periodItems.reduce((s,x)=>s+x.value,0),periodUnknown=period.some(unknown),periodRoi=periodNet>0?(periodValue-periodNet)/periodNet*100:null;
-    txt("supplyReportPeriod",since?"Reporting period starts "+new Date(since).toISOString().replace("T"," ").replace(".000Z"," UTC")+" · records from that timestamp forward.":"Reporting period: all saved history · UTC calendar days.");
+    txt("supplyReportPeriod","Ongoing app tracking · started 2026-12-29 00:00 UTC · cumulative results never reset. Only openings recorded by Torn Trading HQ from this date are included.");
     txt("supplyAllPacks",periodPacks.toLocaleString());txt("supplyAllSpend",periodUnknown?"Unverified":cash(periodSpend));txt("supplyAllNetCost",periodUnknown?"Unverified":cash(periodNet));
     txt("supplyAllCashRecovered",cash(periodCash));txt("supplyAllAverageUnitCost",periodUnknown?"Unverified":cash(periodPacks?periodSpend/periodPacks:0));
     txt("supplyAllItemsValue",cash(periodValue));txt("supplyAllPotentialRoi",periodUnknown?"Unverified":periodRoi===null?"N/A":periodRoi.toFixed(1)+"%");
@@ -5951,10 +5793,8 @@ document.addEventListener('click',function(event){
       status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Stock quantities come from the Inventory snapshot, not purchase-log subtraction. Cost is shown only when the inventory ledger has a verified basis. Purchase allocations remain historical.";
     }catch(error){status.textContent="Could not load supply-pack purchases: "+error.message+" Existing opening history and inventory were not changed.";}
   }
-  $("resetSupplyReport").addEventListener("click",()=>{
-    if(!confirm("Start a new supply pack reporting period? Saved batches, opening history and inventory will be preserved."))return;
-    try{localStorage.setItem("tornTradingHQ.supplyReportSince.v1",new Date().toISOString());renderBatches();$("supplyPackStatus").textContent="Supply reporting period reset. History preserved.";}catch(_){$("supplyPackStatus").textContent="Could not save the reporting period.";}
-  });
+  const resetSupplyReportButton=$("resetSupplyReport");
+  if(resetSupplyReportButton){resetSupplyReportButton.disabled=true;resetSupplyReportButton.title="Cumulative tracking starts with app implementation and is not resettable.";resetSupplyReportButton.style.display="none";}
   $("refreshSupplyBatches").addEventListener("click",()=>{
     try { const saved=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(saved)) batches=saved; } catch (_) {}
     renderBatches();
@@ -6104,7 +5944,7 @@ document.addEventListener('click',function(event){
   });
   renderBatches();
   // Let the saved inventory snapshot load before secondary report imports.
-  setTimeout(() => { void reconcileSupplyReports(); void refreshSupplyPurchaseInventory(); }, 10000);
+  setTimeout(() => { void refreshSupplyPurchaseInventory(); }, 10000);
   showOpening();
 })();
 </script>
