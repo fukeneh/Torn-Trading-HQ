@@ -5733,7 +5733,7 @@ document.addEventListener('click',function(event){
       for(const b of batches){
         const totalValue=value(b),netCost=net(b);
         for(const x of items(b)){
-          const id=n(x.itemId),name=String(x.name||("Item "+(id||"unknown"))),key="name:"+name.trim().toLowerCase().replace(/\\s+/g," "),qty=Math.max(0,n(x.quantity)),unit=Math.max(0,n(x.marketPrice??x.marketValue));
+          const id=n(x.itemId),name=String(x.name||("Item "+(id||"unknown"))),key=id>0?"id:"+id:"name:"+name.toLowerCase(),qty=Math.max(0,n(x.quantity)),unit=Math.max(0,n(x.marketPrice??x.marketValue));
           const cost=x.allocatedCost!=null&&Number.isFinite(Number(x.allocatedCost))?Math.max(0,n(x.allocatedCost)):x.unitCost!=null&&Number.isFinite(Number(x.unitCost))?Math.max(0,n(x.unitCost))*qty:(totalValue>0?netCost*qty*unit/totalValue:0);
           const r=out.get(key)||{itemId:id,name,quantity:0,cost:0,value:0,priced:0};
           r.quantity+=qty;r.cost+=cost;r.value+=qty*unit;if(unit>0)r.priced+=qty;if(!r.itemId&&id>0)r.itemId=id;out.set(key,r);
@@ -5749,7 +5749,7 @@ document.addEventListener('click',function(event){
           r.packs+=packs(b);r.spend+=spend(b);r.cash+=recovered(b);r.rewardValue+=value(b);out.set("legacy",r);continue;
         }
         for(const p of rows(b)){
-          const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\\s+/g," ");
+          const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\s+/g," ");
           const r=out.get(key)||{item:name,itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
           r.packs+=n(p.packs);r.purchased+=n(p.purchased);r.found+=n(p.found);r.unverified+=n(p.unverified);r.spend+=n(p.spend);r.cash+=n(p.cash);r.rewardValue+=n(p.rewardValue);out.set(key,r);
         }
@@ -5770,12 +5770,12 @@ document.addEventListener('click',function(event){
     for(const b of savedDaily){
       if(!rows(b).length){const r=dailyTypes.get("legacy")||{item:"Unclassified (older batch)",packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};r.packs+=packs(b);r.spend+=spend(b);r.cash+=recovered(b);r.rewardValue+=value(b);dailyTypes.set("legacy",r);continue;}
       for(const p of rows(b)){
-        const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\\s+/g," "),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
+        const id=n(p.itemId),name=String(p.item||p.name||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\s+/g," "),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
         for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
       }
     }
     if(preview)for(const p of openingPreview.packTypes||[]){
-      const id=n(p.itemId),name=String(p.item||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\\s+/g," "),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
+      const id=n(p.itemId),name=String(p.item||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\s+/g," "),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
       for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
     }
     const typeRows=[...dailyTypes.values()].sort((a,b)=>a.item.localeCompare(b.item));
