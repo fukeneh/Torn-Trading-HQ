@@ -5842,12 +5842,23 @@ document.addEventListener('click',function(event){
         if(!resolvedId){alert("Full item details are not available because Torn's catalogue has no item ID for "+name+".");return;}
         try{
           closeSupplyRewardChart();
-          openInventoryItemDetails({id:resolvedId,name:name||catalogueItem?.name||"Item",quantity:0,quantityKnown:true},inventoryLivePrices.get(String(resolvedId)),catalogueItem);
-          const details=document.getElementById("inventoryItemDetailsModal");
-          if(!details||details.style.display==="none")throw new Error("The item details panel did not become visible.");
+          const sheetScope=$("supplyRewardDetailsScope");
+          if(sheetScope){
+            sheetScope.value=scope==="daily"?"daily":"cumulative";
+            sheetScope.dispatchEvent(new Event("change",{bubbles:true}));
+          }
+          const sheet=document.getElementById("supplyRewardDetailsSheet");
+          if(!sheet)throw new Error("The Reward Details Sheet is not available.");
+          sheet.scrollIntoView({behavior:"smooth",block:"start"});
+          const rows=[...document.querySelectorAll("#supplyRewardDetailsRows .supply-reward-detail-row")];
+          const target=rows.find(row=>String(row.dataset.rewardDetailItemId||"")===String(resolvedId))||rows.find(row=>String(row.dataset.rewardDetailItemName||"")===String(name||catalogueItem?.name||"").trim().toLowerCase());
+          if(!target)throw new Error("This reward is not present in the selected Reward Details Sheet view.");
+          target.open=true;
+          window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"center"}),180);
+          target.querySelector("summary")?.focus({preventScroll:true});
         }catch(error){
-          console.error("Could not open supply reward item details:",error);
-          alert("Could not display details for "+name+". Please try again. "+(error?.message||""));
+          console.error("Could not navigate to Supply Pack reward details:",error);
+          alert("Could not open the matching reward in the Reward Details Sheet for "+name+". "+(error?.message||""));
         }
       };
       modal.querySelectorAll(".supply-reward-item-card").forEach(card=>{
@@ -5879,7 +5890,7 @@ document.addEventListener('click',function(event){
         const image=id?'<img src="https://www.torn.com/images/items/'+id+'/large.png" alt="" loading="lazy" style="width:48px;height:48px;object-fit:contain;background:#0c1625;border-radius:8px" onerror="this.style.display=\'none\'">':"";
         const cityHtml=city?cash(city.price)+" each · "+cash(city.price*x.quantity)+" total · "+esc(city.name):"Not sold in store";
         const overseasHtml=overseas?cash(overseas.payout)+" each · "+cash(overseas.payout*x.quantity)+" total · "+esc(overseas.country):"No verified overseas listing";
-        return '<details class="card" style="padding:12px" '+(index===0?"":"")+'><summary style="cursor:pointer;display:flex;align-items:center;gap:10px;list-style-position:inside"><span>'+image+'</span><strong>'+esc(x.name)+'</strong><span class="small" style="margin-left:auto">'+x.quantity.toLocaleString()+' found · '+cash(x.value)+'</span></summary><div class="grid" style="margin-top:12px">'+
+        return '<details class="card supply-reward-detail-row" data-reward-detail-item-id="'+(id>0?String(id):"")+'" data-reward-detail-item-name="'+esc(x.name.toLowerCase())+'" style="padding:12px"><summary style="cursor:pointer;display:flex;align-items:center;gap:10px;list-style-position:inside"><span>'+image+'</span><strong>'+esc(x.name)+'</strong><span class="small" style="margin-left:auto">'+x.quantity.toLocaleString()+' found · '+cash(x.value)+'</span></summary><div class="grid" style="margin-top:12px">'+
           '<div class="card"><div class="metric-label">Quantity found</div><div class="metric">'+x.quantity.toLocaleString()+'</div></div>'+
           '<div class="card"><div class="metric-label">Current Market / item</div><div class="metric">'+(market>0?cash(market):"Unavailable")+'</div><div class="small">'+marketSource+'</div></div>'+
           '<div class="card"><div class="metric-label">Market value total</div><div class="metric">'+cash(market*x.quantity)+'</div></div>'+
