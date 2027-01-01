@@ -5746,7 +5746,8 @@ document.addEventListener('click',function(event){
       const key=d?JSON.stringify([d.getTime(),packs(b),recovered(b),rewardSig]):"legacy:"+String(b.id||b.openingId||fingerprints.size);
       const prior=fingerprints.get(key);if(!prior||rank(b)>rank(prior))fingerprints.set(key,b);
     }
-    const data=[...fingerprints.values()];
+    // Exclude unclassified legacy batches from supply results and totals, while retaining the original records in storage.
+    const data=[...fingerprints.values()].filter(b=>rows(b).length>0);
     const txt=(id,v)=>{const e=$(id);if(e)e.textContent=String(v);};
     const html=(id,v)=>{const e=$(id);if(e)e.innerHTML=v;};
     const empty=(id,show)=>{const e=$(id);if(e)e.style.display=show?"block":"none";};
