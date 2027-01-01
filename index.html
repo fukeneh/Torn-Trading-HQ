@@ -401,6 +401,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><span class="small">Automatic checks run every 10 minutes; use this after opening packs to check immediately.</span></div><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
+      <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyDailyOpened">0</div></div>
+      <div class="card"><div class="metric-label">Packs bought / found</div><div class="metric" id="supplyDailyBoughtFound">0 / 0</div></div>
       <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
       <div class="card"><div class="metric-label">Net cost</div><div class="metric" id="supplyNetCost">$0</div></div>
       <div class="card"><div class="metric-label">Cash found</div><div class="metric" id="supplyCashRecovered">$0</div></div>
@@ -463,6 +465,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small">Totals for the current reporting period. Resetting starts a new period without deleting saved batches or changing inventory.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyAllPacks">0</div></div>
+      <div class="card"><div class="metric-label">Packs bought / found</div><div class="metric" id="supplyAllBoughtFound">0 / 0</div></div>
       <div class="card"><div class="metric-label">Period spent</div><div class="metric" id="supplyAllSpend">$0</div></div>
       <div class="card"><div class="metric-label">Period net cost</div><div class="metric" id="supplyAllNetCost">$0</div></div>
       <div class="card"><div class="metric-label">Period cash found</div><div class="metric" id="supplyAllCashRecovered">$0</div></div>
@@ -5814,6 +5817,8 @@ document.addEventListener('click',function(event){
        if(listNode)listNode.innerHTML=completeness.map(x=>"<li><strong>"+esc(x.state)+" — "+esc(x.label)+":</strong> "+esc(x.detail)+"</li>").join("");
      }
 
+    const dailyBought=typeRows.reduce((sum,p)=>sum+p.purchased,0),dailyFound=typeRows.reduce((sum,p)=>sum+p.found,0),dailyUnclassified=Math.max(0,dailyPacks-dailyBought-dailyFound);
+    txt("supplyDailyOpened",dailyPacks.toLocaleString());txt("supplyDailyBoughtFound",dailyBought.toLocaleString()+" / "+dailyFound.toLocaleString()+(dailyUnclassified?" ("+dailyUnclassified.toLocaleString()+" unclassified)":""));
     txt("supplyPackSpend",dailyUnknown?"Unverified":cash(dailySpend));txt("supplyNetCost",dailyUnknown?"Unverified":cash(dailyNet));txt("supplyCashRecovered",cash(dailyCash));
     txt("supplyAverageUnitCost",dailyUnknown?"Unverified":cash(dailyPacks?dailySpend/dailyPacks:0));txt("supplyItemsValue",waiting?"Pricing…":cash(dailyValue));
     txt("supplyPotentialRoi",dailyUnknown?"Unverified":waiting?"Calculating…":dailyNet>0?((dailyValue-dailyNet)/dailyNet*100).toFixed(1)+"%":"N/A");
@@ -5935,6 +5940,8 @@ document.addEventListener('click',function(event){
     txt("supplyAllCashRecovered",cash(periodCash));txt("supplyAllAverageUnitCost",periodUnknown?"Unverified":cash(periodPacks?periodSpend/periodPacks:0));
     txt("supplyAllItemsValue",cash(periodValue));txt("supplyAllPotentialRoi",periodUnknown?"Unverified":periodRoi===null?"N/A":periodRoi.toFixed(1)+"%");
     const cumulativeTypes=packMapFor(period).map(p=>({...p,net:Math.max(0,p.spend-p.cash)})).sort((a,b)=>a.item.localeCompare(b.item));
+    const allBought=cumulativeTypes.reduce((sum,p)=>sum+p.purchased,0),allFound=cumulativeTypes.reduce((sum,p)=>sum+p.found,0),allUnclassified=Math.max(0,periodPacks-allBought-allFound);
+    txt("supplyAllBoughtFound",allBought.toLocaleString()+" / "+allFound.toLocaleString()+(allUnclassified?" ("+allUnclassified.toLocaleString()+" unclassified)":""));
     html("supplyPackTypeRows",cumulativeTypes.map(p=>{const profit=p.rewardValue-p.net,roi=p.net>0?profit/p.net*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+"</td><td>"+cash(p.spend)+"</td><td>"+cash(p.packs?p.spend/p.packs:0)+"</td><td>"+cash(p.cash)+"</td><td>"+cash(p.net)+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
     empty("supplyPackTypeEmpty",!cumulativeTypes.length);
     const rewardRows=periodItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+cash(x.quantity?x.value/x.quantity:0)+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
