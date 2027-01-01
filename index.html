@@ -470,6 +470,20 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
       <div class="card"><div class="metric-label">Period estimated reward value</div><div class="metric" id="supplyAllItemsValue">$0</div></div>
       <div class="card"><div class="metric-label">Period estimated ROI</div><div class="metric" id="supplyAllPotentialRoi">0.0%</div></div>
     </div>
+    <div class="section" id="supplyRewardDetailsSheet" style="margin-top:18px">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div><h2 style="margin:0">Reward Details Sheet</h2><p class="small" style="margin:5px 0 0">Every reward with its price references, allocated cost, profit, ROI and opening history.</p></div>
+        <label class="small" for="supplyRewardDetailsScope">Reporting view
+          <select id="supplyRewardDetailsScope" style="margin-left:6px;padding:8px;border-radius:8px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
+            <option value="cumulative">Cumulative</option><option value="daily">Selected day (UTC)</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid" id="supplyRewardDetailsTotals" style="margin:12px 0"></div>
+      <div id="supplyRewardDetailsRows" style="display:grid;gap:10px"></div>
+      <div class="empty" id="supplyRewardDetailsEmpty" style="display:none">No reward items are recorded for this view yet.</div>
+      <p class="small" id="supplyRewardDetailsStatus" aria-live="polite">Values are estimates based on saved opening records and the latest available price references. No items are bought or sold automatically.</p>
+    </div>
   </div>
 </section>
 <section id="calculator" class="tab">
@@ -5842,6 +5856,53 @@ document.addEventListener('click',function(event){
       });
     };
     const dailyChartBatches=preview?[...savedDaily,{date:opening.date,startedAt:opening.startedAt,items:openingPreview.items||[],id:opening.id}]:savedDaily;
+    const renderRewardDetailsSheet=(scope,itemsForView,batchesForView)=>{
+      const host=$("supplyRewardDetailsRows"),totals=$("supplyRewardDetailsTotals"),emptyState=$("supplyRewardDetailsEmpty"),status=$("supplyRewardDetailsStatus");
+      if(!host||!totals)return;
+      const sorted=[...itemsForView].sort((a,b)=>b.value-a.value);
+      const totalQty=sorted.reduce((sum,x)=>sum+x.quantity,0),totalCost=sorted.reduce((sum,x)=>sum+x.cost,0),totalMarket=sorted.reduce((sum,x)=>sum+x.value,0);
+      const totalSale=sorted.reduce((sum,x)=>{const live=x.itemId?inventoryLivePrices.get(String(x.itemId)):null;const market=Number(live?.marketPrice)>0?Number(live.marketPrice):(x.priced?x.value/x.priced:0);return sum+x.quantity*market*.95;},0);
+      totals.innerHTML=[["Rewards",sorted.length.toLocaleString()],["Items found",totalQty.toLocaleString()],["Allocated cost",cash(totalCost)],["Saved market value",cash(totalMarket)],["Estimated sale proceeds · −5%",cash(totalSale)],["Estimated sale profit",cash(totalSale-totalCost)]].map(([label,val])=>'<div class="card"><div class="metric-label">'+esc(label)+'</div><div class="metric">'+esc(val)+'</div></div>').join("");
+      host.innerHTML=sorted.map((x,index)=>{
+        const id=Number(x.itemId)||0,live=id?inventoryLivePrices.get(String(id)):null,catalogue=inventoryCatalogue.find(entry=>Number(entry.id)===id)||null;
+        const savedUnit=x.priced?x.value/x.priced:0,market=Number(live?.marketPrice)>0?Number(live.marketPrice):savedUnit,marketSource=Number(live?.marketPrice)>0?"Latest cached Market price":"Last recorded opening price";
+        const actual=market>0?market*.95:0,cityShops=(Array.isArray(catalogue?.value?.shops)?catalogue.value.shops:Object.values(catalogue?.value?.shops||catalogue?.shops||{})).filter(shop=>shop&&typeof shop==="object").map(shop=>({name:String(shop.name??shop.shop_name??shop.shopName??"City Store"),price:Number(shop.sell_price??shop.sellPrice??shop.player_sell_price??shop.playerSellPrice??shop.price?.sell_price??shop.price?.sellPrice??shop.price),sid:Number(shop.id??shop.shop_id??shop.shopId)})).filter(shop=>shop.price>0).sort((a,b)=>b.price-a.price);
+        const city=cityShops[0]||null,overseas=id?bestOverseasSellPrice({id,name:x.name},catalogue):null,profit=actual*x.quantity-x.cost,roi=x.cost>0?profit/x.cost*100:null;
+        const history=[];
+        for(const batch of batchesForView||[])for(const reward of Array.isArray(batch.items)?batch.items:[]){
+          const same=id>0?Number(reward.itemId)===id:String(reward.name||"").toLowerCase()===String(x.name).toLowerCase();
+          if(!same)continue;
+          const dt=new Date(batch.date||batch.startedAt||0),dateLabel=Number.isFinite(dt.getTime())?dt.toISOString().slice(0,10)+" UTC":"Date unavailable",qty=Math.max(0,n(reward.quantity)),unit=Math.max(0,n(reward.marketPrice??reward.marketValue));
+          history.push({date:dateLabel,qty,unit,value:qty*unit,batch:String(batch.id||batch.openingId||"")});
+        }
+        const historyHtml=history.length?'<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Opening history · '+history.length+' record(s)</summary><div style="display:grid;gap:6px;margin-top:8px">'+history.map(h=>'<div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>'+esc(h.date)+' · '+h.qty+' found'+(h.batch?' · '+esc(h.batch.slice(-12)):'')+'</span><span>'+cash(h.unit)+' each · '+cash(h.value)+'</span></div>').join("")+'</div></details>':'<p class="small">No individual opening records are available for this reward.</p>';
+        const image=id?'<img src="https://www.torn.com/images/items/'+id+'/large.png" alt="" loading="lazy" style="width:48px;height:48px;object-fit:contain;background:#0c1625;border-radius:8px" onerror="this.style.display=\'none\'">':"";
+        const cityHtml=city?cash(city.price)+" each · "+cash(city.price*x.quantity)+" total · "+esc(city.name):"Not sold in store";
+        const overseasHtml=overseas?cash(overseas.payout)+" each · "+cash(overseas.payout*x.quantity)+" total · "+esc(overseas.country):"No verified overseas listing";
+        return '<details class="card" style="padding:12px" '+(index===0?"":"")+'><summary style="cursor:pointer;display:flex;align-items:center;gap:10px;list-style-position:inside"><span>'+image+'</span><strong>'+esc(x.name)+'</strong><span class="small" style="margin-left:auto">'+x.quantity.toLocaleString()+' found · '+cash(x.value)+'</span></summary><div class="grid" style="margin-top:12px">'+
+          '<div class="card"><div class="metric-label">Quantity found</div><div class="metric">'+x.quantity.toLocaleString()+'</div></div>'+
+          '<div class="card"><div class="metric-label">Current Market / item</div><div class="metric">'+(market>0?cash(market):"Unavailable")+'</div><div class="small">'+marketSource+'</div></div>'+
+          '<div class="card"><div class="metric-label">Market value total</div><div class="metric">'+cash(market*x.quantity)+'</div></div>'+
+          '<div class="card"><div class="metric-label">Actual sale price / item · −5%</div><div class="metric">'+(actual>0?cash(actual):"Unavailable")+'</div></div>'+
+          '<div class="card"><div class="metric-label">City Store buy-back</div><div class="metric">'+cityHtml+'</div></div>'+
+          '<div class="card"><div class="metric-label">Best overseas payout</div><div class="metric">'+overseasHtml+'</div>'+(overseas?'<div class="small">Shop price '+cash(overseas.shopPrice)+' · '+(overseas.blackMarket?"Black Market · 100%":"Other foreign shop · 75%")+'</div><a class="btn" style="display:inline-block;margin-top:8px" target="_blank" rel="noopener noreferrer" href="https://www.torn.com/page.php?sid=travel">Open Travel Agency</a>':'')+'</div>'+
+          '<div class="card"><div class="metric-label">Allocated cost</div><div class="metric">'+cash(x.cost)+'</div><div class="small">'+cash(x.quantity?x.cost/x.quantity:0)+' average per item</div></div>'+
+          '<div class="card"><div class="metric-label">Potential profit at −5% sale price</div><div class="metric '+(profit>=0?"green":"red")+'">'+cash(profit)+'</div></div>'+
+          '<div class="card"><div class="metric-label">Potential ROI at −5%</div><div class="metric">'+(roi===null?"—":roi.toFixed(1)+"%")+'</div></div></div>'+historyHtml+'</details>';
+      }).join("");
+      emptyState.style.display=sorted.length?"none":"block";
+      status.textContent=(scope==="daily"?"Selected UTC day: "+selectedDay+". ":"Cumulative tracking since 2026-12-29 00:00 UTC. ")+(overseasPriceSnapshot?.fetchedAt?"Overseas snapshot checked "+new Date(overseasPriceSnapshot.fetchedAt).toISOString().replace("T"," ").replace(".000Z"," UTC")+(overseasPriceSnapshot.stale?" · stale snapshot":"")+".":"Overseas prices appear when the daily snapshot is available.")+" Market prices use the latest cached value when available; otherwise the saved opening price is shown.";
+    };
+    const rewardScope=$("supplyRewardDetailsScope");
+    if(rewardScope){
+      rewardScope.value=rewardScope.value||"cumulative";
+      const drawRewardSheet=()=>rewardScope.value==="daily"?renderRewardDetailsSheet("daily",dailyItems,dailyChartBatches):renderRewardDetailsSheet("cumulative",periodItems,period);
+      rewardScope.onchange=drawRewardSheet;
+      drawRewardSheet();
+    }
+    if(!overseasPriceSnapshot&&!overseasPricePromise&&!overseasPriceLoadError){
+      loadOverseasPriceSnapshot().then(()=>{if(rewardScope)rewardScope.dispatchEvent(new Event("change"));}).catch(error=>{console.warn("Overseas reward sheet price lookup failed:",error);});
+    }
     const dailyRewardMetric=$("supplyItemsValue");
     if(dailyRewardMetric){dailyRewardMetric.style.cursor="pointer";dailyRewardMetric.title="Click to view the reward breakdown chart";dailyRewardMetric.onclick=()=>openRewardChart("daily",dailyItems,dailySpend,dailyCash,dailyChartBatches);}
     const cumulativeRewardMetric=$("supplyAllItemsValue");
