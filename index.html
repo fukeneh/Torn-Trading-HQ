@@ -2150,6 +2150,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     return Number.isFinite(value) && value >= 0 ? value : null;
   }
   const inventoryLivePrices = new Map();
+  // Shared read access for the supply-pack report, across script scopes.
+  window.supplyInventoryPrices = inventoryLivePrices;
+  window.supplyInventoryCatalogue = () => inventoryCatalogue;
   function updateInventoryPriceRefreshTimers() {
     const el = $("inventoryPriceRefreshTimers"); if (!el) return;
     const now=Date.now(), due={market:[],bazaar:[]};
@@ -5836,7 +5839,7 @@ document.addEventListener('click',function(event){
         const itemId=Number(element?.dataset?.rewardItemId)||0;
         const name=String(element?.dataset?.rewardItemName||"").trim();
         if(!itemId&&!name)return;
-        const catalogue=Array.isArray(inventoryCatalogue)?inventoryCatalogue:[];
+        const catalogue=Array.isArray(window.supplyInventoryCatalogue())?window.supplyInventoryCatalogue():[];
         const catalogueItem=catalogue.find(entry=>(itemId>0&&Number(entry.id)===itemId)||String(entry.name||"").trim().toLowerCase()===name.toLowerCase())||null;
         const resolvedId=itemId||Number(catalogueItem?.id)||0;
         if(!resolvedId){alert("Full item details are not available because Torn's catalogue has no item ID for "+name+".");return;}
@@ -5872,10 +5875,10 @@ document.addEventListener('click',function(event){
       if(!host||!totals)return;
       const sorted=[...itemsForView].sort((a,b)=>b.value-a.value);
       const totalQty=sorted.reduce((sum,x)=>sum+x.quantity,0),totalCost=sorted.reduce((sum,x)=>sum+x.cost,0),totalMarket=sorted.reduce((sum,x)=>sum+x.value,0);
-      const totalSale=sorted.reduce((sum,x)=>{const live=x.itemId?inventoryLivePrices.get(String(x.itemId)):null;const market=Number(live?.marketPrice)>0?Number(live.marketPrice):(x.priced?x.value/x.priced:0);return sum+x.quantity*market*.95;},0);
+      const totalSale=sorted.reduce((sum,x)=>{const live=x.itemId?window.supplyInventoryPrices.get(String(x.itemId)):null;const market=Number(live?.marketPrice)>0?Number(live.marketPrice):(x.priced?x.value/x.priced:0);return sum+x.quantity*market*.95;},0);
       totals.innerHTML=[["Rewards",sorted.length.toLocaleString()],["Items found",totalQty.toLocaleString()],["Allocated cost",cash(totalCost)],["Saved market value",cash(totalMarket)],["Estimated sale proceeds · −5%",cash(totalSale)],["Estimated sale profit",cash(totalSale-totalCost)]].map(([label,val])=>'<div class="card"><div class="metric-label">'+esc(label)+'</div><div class="metric">'+esc(val)+'</div></div>').join("");
       host.innerHTML=sorted.map((x,index)=>{
-        const id=Number(x.itemId)||0,live=id?inventoryLivePrices.get(String(id)):null,catalogue=inventoryCatalogue.find(entry=>Number(entry.id)===id)||null;
+        const id=Number(x.itemId)||0,live=id?window.supplyInventoryPrices.get(String(id)):null,catalogue=window.supplyInventoryCatalogue().find(entry=>Number(entry.id)===id)||null;
         const savedUnit=x.priced?x.value/x.priced:0,market=Number(live?.marketPrice)>0?Number(live.marketPrice):savedUnit,marketSource=Number(live?.marketPrice)>0?"Latest cached Market price":"Last recorded opening price";
         const actual=market>0?market*.95:0,cityShops=(Array.isArray(catalogue?.value?.shops)?catalogue.value.shops:Object.values(catalogue?.value?.shops||catalogue?.shops||{})).filter(shop=>shop&&typeof shop==="object").map(shop=>({name:String(shop.name??shop.shop_name??shop.shopName??"City Store"),price:Number(shop.sell_price??shop.sellPrice??shop.player_sell_price??shop.playerSellPrice??shop.price?.sell_price??shop.price?.sellPrice??shop.price),sid:Number(shop.id??shop.shop_id??shop.shopId)})).filter(shop=>shop.price>0).sort((a,b)=>b.price-a.price);
         const city=cityShops[0]||null,overseas=id?bestOverseasSellPrice({id,name:x.name},catalogue):null,profit=actual*x.quantity-x.cost,roi=x.cost>0?profit/x.cost*100:null;
