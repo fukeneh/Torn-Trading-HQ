@@ -2190,6 +2190,14 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }
     return best;
   }
+  // Bridge the inventory module's live overseas pricing state to supply reports.
+  window.supplyOverseas = {
+    bestOverseasSellPrice,
+    loadOverseasPriceSnapshot,
+    get overseasPriceSnapshot(){return overseasPriceSnapshot;},
+    get overseasPricePromise(){return overseasPricePromise;},
+    get overseasPriceLoadError(){return overseasPriceLoadError;}
+  };
   function openInventoryItemDetails(item,live,catalogueItem){
     const value=catalogueItem?.value&&typeof catalogueItem.value==="object"?catalogueItem.value:{};
     const raw=value.shops??catalogueItem?.shops??[];
@@ -5881,7 +5889,7 @@ document.addEventListener('click',function(event){
         const id=Number(x.itemId)||0,live=id?window.supplyInventoryPrices.get(String(id)):null,catalogue=window.supplyInventoryCatalogue().find(entry=>Number(entry.id)===id)||null;
         const savedUnit=x.priced?x.value/x.priced:0,market=Number(live?.marketPrice)>0?Number(live.marketPrice):savedUnit,marketSource=Number(live?.marketPrice)>0?"Latest cached Market price":"Last recorded opening price";
         const actual=market>0?market*.95:0,cityShops=(Array.isArray(catalogue?.value?.shops)?catalogue.value.shops:Object.values(catalogue?.value?.shops||catalogue?.shops||{})).filter(shop=>shop&&typeof shop==="object").map(shop=>({name:String(shop.name??shop.shop_name??shop.shopName??"City Store"),price:Number(shop.sell_price??shop.sellPrice??shop.player_sell_price??shop.playerSellPrice??shop.price?.sell_price??shop.price?.sellPrice??shop.price),sid:Number(shop.id??shop.shop_id??shop.shopId)})).filter(shop=>shop.price>0).sort((a,b)=>b.price-a.price);
-        const city=cityShops[0]||null,overseas=id?bestOverseasSellPrice({id,name:x.name},catalogue):null,profit=actual*x.quantity-x.cost,roi=x.cost>0?profit/x.cost*100:null;
+        const city=cityShops[0]||null,overseas=id?window.supplyOverseas.bestOverseasSellPrice({id,name:x.name},catalogue):null,profit=actual*x.quantity-x.cost,roi=x.cost>0?profit/x.cost*100:null;
         const history=[];
         for(const batch of batchesForView||[])for(const reward of Array.isArray(batch.items)?batch.items:[]){
           const same=id>0?Number(reward.itemId)===id:String(reward.name||"").toLowerCase()===String(x.name).toLowerCase();
@@ -5905,7 +5913,7 @@ document.addEventListener('click',function(event){
           '<div class="card"><div class="metric-label">Potential ROI at −5%</div><div class="metric">'+(roi===null?"—":roi.toFixed(1)+"%")+'</div></div></div>'+historyHtml+'</details>';
       }).join("");
       emptyState.style.display=sorted.length?"none":"block";
-      status.textContent=(scope==="daily"?"Selected UTC day: "+selectedDay+". ":"Cumulative tracking since 2026-12-29 00:00 UTC. ")+(overseasPriceSnapshot?.fetchedAt?"Overseas snapshot checked "+new Date(overseasPriceSnapshot.fetchedAt).toISOString().replace("T"," ").replace(".000Z"," UTC")+(overseasPriceSnapshot.stale?" · stale snapshot":"")+".":"Overseas prices appear when the daily snapshot is available.")+" Market prices use the latest cached value when available; otherwise the saved opening price is shown.";
+      status.textContent=(scope==="daily"?"Selected UTC day: "+selectedDay+". ":"Cumulative tracking since 2026-12-29 00:00 UTC. ")+(window.supplyOverseas.overseasPriceSnapshot?.fetchedAt?"Overseas snapshot checked "+new Date(window.supplyOverseas.overseasPriceSnapshot.fetchedAt).toISOString().replace("T"," ").replace(".000Z"," UTC")+(window.supplyOverseas.overseasPriceSnapshot.stale?" · stale snapshot":"")+".":"Overseas prices appear when the daily snapshot is available.")+" Market prices use the latest cached value when available; otherwise the saved opening price is shown.";
     };
     const rewardScope=$("supplyRewardDetailsScope");
     if(rewardScope){
@@ -5914,8 +5922,8 @@ document.addEventListener('click',function(event){
       rewardScope.onchange=drawRewardSheet;
       drawRewardSheet();
     }
-    if(!overseasPriceSnapshot&&!overseasPricePromise&&!overseasPriceLoadError){
-      loadOverseasPriceSnapshot().then(()=>{if(rewardScope)rewardScope.dispatchEvent(new Event("change"));}).catch(error=>{console.warn("Overseas reward sheet price lookup failed:",error);});
+    if(!window.supplyOverseas.overseasPriceSnapshot&&!window.supplyOverseas.overseasPricePromise&&!window.supplyOverseas.overseasPriceLoadError){
+      window.supplyOverseas.loadOverseasPriceSnapshot().then(()=>{if(rewardScope)rewardScope.dispatchEvent(new Event("change"));}).catch(error=>{console.warn("Overseas reward sheet price lookup failed:",error);});
     }
     const dailyRewardMetric=$("supplyItemsValue");
     if(dailyRewardMetric){dailyRewardMetric.style.cursor="pointer";dailyRewardMetric.title="Click to view the reward breakdown chart";dailyRewardMetric.onclick=()=>openRewardChart("daily",dailyItems,dailySpend,dailyCash,dailyChartBatches);}
