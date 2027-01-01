@@ -243,7 +243,7 @@ async function sharedPrice(itemId, source) {
     } catch (error) {
       deferPrice(key, source);
       if (!previous) throw error;
-      console.warn('[shared-price] Refresh failed for ' + key);
+      console.warn('[shared-price] Refresh failed for ' + key + ': ' + String(error?.message || error).slice(0, 120));
       return previous; // retain the last good observation, marked stale by the reader
     }
   })().finally(() => priceRefreshes.delete(key));
@@ -623,20 +623,35 @@ app.post('/api/scanner-watchlist', async (req, res, next) => {
 let trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
   .map(x => Number(x.trim())).filter(x => Number.isSafeInteger(x) && x > 0))].slice(0, 8);
 let sampling = false;
+let priceSamplerRetryAt = 0;
+let priceSamplerLastRun = null;
+let priceSamplerLastError = null;
 async function samplePrices() {
-  if (sampling || !trackedIds.length || !process.env.DATABASE_URL || Date.now() < databaseQuotaBackoffUntil) return;
+  if (sampling || !trackedIds.length || !process.env.DATABASE_URL || Date.now() < priceSamplerRetryAt) return;
   sampling = true;
+  priceSamplerLastError = null;
   try {
     await initStorage();
     for (const id of trackedIds) {
       try {
         const results = await Promise.allSettled([sharedPrice(id,'market'), sharedPrice(id,'bazaar')]);
-        if (results.some(result => result.status === 'rejected' && isDatabaseQuotaError(result.reason))) {
-          databaseQuotaBackoffUntil = Date.now() + 5 * 60_000;
-          break;
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) {
+          priceSamplerLastError = String(failed.reason?.message || failed.reason).slice(0, 160);
+          if (isDatabaseQuotaError(failed.reason)) {
+            priceSamplerRetryAt = Date.now() + 5 * 60_000;
+            break;
+          }
         }
-      } catch { console.warn('[price-sampler] Database unavailable; will retry.'); }
+      } catch (error) {
+        priceSamplerLastError = String(error?.message || error).slice(0, 160);
+        console.warn('[price-sampler] Database unavailable; will retry.');
+      }
     }
+    priceSamplerLastRun = new Date().toISOString();
+  } catch (error) {
+    priceSamplerLastError = String(error?.message || error).slice(0, 160);
+    if (isDatabaseQuotaError(error)) priceSamplerRetryAt = Date.now() + 5 * 60_000;
   } finally { sampling = false; }
 }
 if (process.env.DATABASE_URL) {
