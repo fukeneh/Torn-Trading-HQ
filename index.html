@@ -5366,13 +5366,28 @@ document.addEventListener('click',function(event){
       const rewards=new Map();for(const g of groups.values())for(const x of g.items.values()){const v=rewards.get(x.itemId)||{...x};v.quantity+=rewards.has(x.itemId)?x.quantity:0;rewards.set(x.itemId,v);}
       const items=[...rewards.values()];if(!items.length)throw new Error("Opening logs found but no item rewards were identified.");
       for(const item of items)item.marketPrice=0;
+      // Publish verified acquisition costs and recovered cash before waiting on
+      // external reward-price lookups. Never represent unverified costs as zero.
+      openingPreview={...openingPreview,totalCost:previewSpend,money:previewCash,items:items.map(x=>({...x}))};
+      try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Could not save financial preview: "+e.message);}
+      renderBatches();
       for(let attempt=0;attempt<2;attempt++){
         const missing=items.filter(x=>!(x.marketPrice>0));
         if(!missing.length)break;
         if(attempt){status.textContent="Retrying missing reward prices in 30 seconds. Successful prices are retained…";await new Promise(r=>setTimeout(r,30000));}
         for(let i=0;i<missing.length;i++){
           const item=missing[i];status.textContent="Checking reward prices "+(i+1)+" of "+missing.length+"…";
-          try{const p=await tradeItemPrice(item.itemId);item.marketPrice=Number(p.price)||0;item.priceSource=p.source;}catch(e){item.priceError=e.message;}
+          try{const p=await tradeItemPrice(item.itemId);item.marketPrice=Number(p.price)||0;item.priceSource=p.source;
+            if(item.marketPrice>0){
+              openingPreview.items=items.map(x=>({...x}));
+              for(const row of packRows){
+                const group=groups.get(row.itemId);
+                row.rewardValue=[...group.items.values()].reduce((n,x)=>n+x.quantity*(items.find(z=>z.itemId===x.itemId)?.marketPrice||0),0);
+              }
+              openingPreview.packTypes=packRows.map(x=>({...x,pricingPending:items.some(z=>!(z.marketPrice>0))}));
+              try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(_){}
+              renderBatches();
+            }}catch(e){item.priceError=e.message;}
           if(i<missing.length-1)await new Promise(r=>setTimeout(r,1500));
         }
       }
@@ -5665,7 +5680,7 @@ document.addEventListener('click',function(event){
     },[]);
     const currentPacks=dailyParts.reduce((n,b)=>n+(Number(b.packs)||0),0)+(previewActive?(Number(openingPreview.opened)||0):0);
     const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","unverified","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
-    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&p.rewardValue===undefined;return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
+    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&(p.rewardValue===undefined||p.pricingPending);return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
     const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
     const currentUnknown=dailyParts.some(b=>Number(b.reconciliationUnverified)>0)||(previewActive&&(openingPreview.packTypes||[]).some(p=>Number(p.unverified)>0));
