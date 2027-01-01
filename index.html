@@ -190,8 +190,28 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 </style>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
+<div class="row"><h2>Today's trading summary (UTC)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
+<div class="grid">
+<button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
+<div class="card"><div class="metric-label">Today's uncosted sales</div><div class="metric" id="dailyUncostedUnits">0</div><div class="small" id="dailyUncostedProceeds">Net proceeds: $0</div></div>
+<div class="card"><div class="metric-label">Estimated cost of uncosted sales</div><div class="metric" id="dailyEstimatedCost">—</div><div class="small" id="dailyEstimatedProfit">Estimate only · not verified purchase cost</div></div>
+<div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
+
+</div>
+<div class="section" id="dailyAccountingGuide">
+  <h3>Where today's trading numbers come from</h3>
+  <div class="small"><strong>Cost of items sold</strong> is the weighted-average purchase cost allocated to the known-cost units sold today. It is not the full value of all sales.</div>
+  <div class="small" style="margin-top:8px"><strong>Realized trading profit</strong> is the gross proceeds from those known-cost units, minus their allocated sale fees and their cost of goods sold. The mandatory 5% market fee is included; the optional anonymous fee is included when applicable and enabled.</div>
+  <div class="small" style="margin-top:8px"><strong>Found-item profit</strong> is tracked separately: found/$0-cost units contribute their allocated proceeds after fees, but are excluded from realized trading profit and trading ROI.</div>
+  <div class="small" style="margin-top:8px">Tap <strong>Cost of items sold</strong> or <strong>Realized trading profit</strong> above to see the individual sales, quantities, allocated fees, cost basis and profit that make up those totals.</div>
+</div>
+<div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Estimated supply-pack reward value (non-cash): —</div>
-<button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading… · View breakdown</button></div></div>
+<button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (today UTC): loading… · View breakdown</button></div></div>
 <div class="section" id="dashboardSupplyCumulative" style="margin:0 0 16px"><h2>Supply Pack financial totals · all saved history</h2><div class="grid">
 <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="dashboardSupplyTotalPacks">Loading…</div></div>
 <div class="card"><div class="metric-label">Acquisition spend</div><div class="metric" id="dashboardSupplyTotalSpend">Loading…</div></div>
@@ -217,26 +237,6 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Estimated potential inventory profit</div><div class="metric" id="capPotential">—</div><div class="small">Only stock with fully verified cost basis; resale value is estimated</div></div>
 <div class="card"><div class="metric-label">Estimated portfolio value</div><div class="metric" id="capPortfolio">—</div><div class="small">Wallet + priced inventory, after standard fee</div></div></div><p class="small" id="capCoverage"></p></div>
 <p class="small" id="activityDiagnostics" aria-live="polite">Torn log sync: waiting</p>
-<div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
-<div class="grid">
-<button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
-<div class="card"><div class="metric-label">Today's uncosted sales</div><div class="metric" id="dailyUncostedUnits">0</div><div class="small" id="dailyUncostedProceeds">Net proceeds: $0</div></div>
-<div class="card"><div class="metric-label">Estimated cost of uncosted sales</div><div class="metric" id="dailyEstimatedCost">—</div><div class="small" id="dailyEstimatedProfit">Estimate only · not verified purchase cost</div></div>
-<div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
-
-</div>
-<div class="section" id="dailyAccountingGuide">
-  <h3>Where today's trading numbers come from</h3>
-  <div class="small"><strong>Cost of items sold</strong> is the weighted-average purchase cost allocated to the known-cost units sold today. It is not the full value of all sales.</div>
-  <div class="small" style="margin-top:8px"><strong>Realized trading profit</strong> is the gross proceeds from those known-cost units, minus their allocated sale fees and their cost of goods sold. The mandatory 5% market fee is included; the optional anonymous fee is included when applicable and enabled.</div>
-  <div class="small" style="margin-top:8px"><strong>Found-item profit</strong> is tracked separately: found/$0-cost units contribute their allocated proceeds after fees, but are excluded from realized trading profit and trading ROI.</div>
-  <div class="small" style="margin-top:8px">Tap <strong>Cost of items sold</strong> or <strong>Realized trading profit</strong> above to see the individual sales, quantities, allocated fees, cost basis and profit that make up those totals.</div>
-</div>
-<div class="section" id="dashboardDetails" hidden><div class="row"><h2 id="dashboardDetailsTitle"></h2><button type="button" class="btn" id="dashboardDetailsClose">Close</button></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Item</th><th>Quantity</th><th>Price per item</th><th>Total</th><th>Fees</th><th>Profit</th></tr></thead><tbody id="dashboardDetailRows"></tbody></table></div><div class="small" id="dashboardDetailEmpty"></div></div>
 <div class="section" id="spendingBreakdown">
   <div class="row"><div><h2>Spending breakdown</h2><div class="small" id="spendingPeriodLabel">Tracking purchases and fees since this app was first used on this device.</div></div><button class="btn" type="button" id="resetSpendingPeriod">Reset tracking period</button></div>
   <div class="grid" style="margin-top:12px">
