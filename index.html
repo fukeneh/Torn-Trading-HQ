@@ -54,10 +54,11 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .performance-market-link{color:inherit;text-decoration:underline;text-underline-offset:3px}.performance-market-link:hover{filter:brightness(1.2)}
 .deal-item-name.green,.pill.green{color:var(--green)}.deal-item-name.yellow,.pill.yellow{color:var(--yellow)}.deal-item-name.red,.pill.red{color:var(--red)}
 .deal-item-link{text-decoration:none}.deal-item-link:hover,.deal-item-link:focus-visible{text-decoration:underline}
+.hq-clock{display:grid;gap:5px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.hq-clock-utc,.hq-clock-local{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.hq-clock-label{font-size:10px;font-weight:850;letter-spacing:.08em;color:var(--green);min-width:48px}.hq-clock strong{font-size:13px;font-weight:750;color:var(--text)}.hq-clock-local strong{color:#c9d9ed}.hq-clock-local label{font-size:11px;color:var(--muted);margin-left:4px}.hq-clock select{font-size:11px;padding:5px 26px 5px 8px;max-width:min(100%,290px)}@media(max-width:520px){.hq-clock-utc,.hq-clock-local{align-items:flex-start}.hq-clock strong{font-size:12px}.hq-clock-local label{margin-left:0}}
 </style>
 </head>
 <body>
-<header><div><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
+<header><div class="hq-brand-block"><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div><div class="hq-clock" aria-label="Current UTC and selected local time"><div class="hq-clock-utc"><span class="hq-clock-label">UTC</span><strong id="hqUtcClock">Loading UTC time…</strong></div><div class="hq-clock-local"><span class="hq-clock-label">LOCAL</span><strong id="hqLocalClock">Loading local time…</strong><label for="hqTimeZoneSelect">Time zone</label><select id="hqTimeZoneSelect" aria-label="Choose local display time zone"></select></div></div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
 <script>
 (function(){
  const API="https://torn-trading-hq-api.onrender.com";
@@ -6094,6 +6095,40 @@ window.addEventListener("load",()=>{
     launch.click();
     launch.remove();
   },true);
+})();
+</script>
+<script>
+/* The app's authoritative clock is always UTC. The secondary clock is display-only. */
+(() => {
+  const utcNode=document.getElementById("hqUtcClock");
+  const localNode=document.getElementById("hqLocalClock");
+  const zoneSelect=document.getElementById("hqTimeZoneSelect");
+  if(!utcNode||!localNode||!zoneSelect)return;
+  const STORAGE_KEY="tornTradingHQ.displayTimeZone.v1";
+  const fallbackZones=["UTC","America/St_Johns","America/Halifax","America/Toronto","America/Winnipeg","America/Edmonton","America/Vancouver","America/Whitehorse","America/Anchorage","America/Los_Angeles","America/Denver","America/Chicago","America/New_York","America/Sao_Paulo","Europe/London","Europe/Paris","Europe/Berlin","Europe/Helsinki","Africa/Johannesburg","Asia/Dubai","Asia/Kolkata","Asia/Singapore","Asia/Tokyo","Australia/Perth","Australia/Sydney","Pacific/Auckland"];
+  let zones=[];
+  try{zones=typeof Intl.supportedValuesOf==="function"?Intl.supportedValuesOf("timeZone"):fallbackZones;}catch(_){zones=fallbackZones;}
+  zones=[...new Set(["UTC",...zones])].sort((a,b)=>a==="UTC"?-1:b==="UTC"?1:a.localeCompare(b));
+  let detected="UTC";
+  try{detected=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";}catch(_){}
+  let saved="";
+  try{saved=localStorage.getItem(STORAGE_KEY)||"";}catch(_){}
+  let selected=zones.includes(saved)?saved:(zones.includes(detected)?detected:"UTC");
+  zoneSelect.innerHTML=zones.map(zone=>'<option value="'+zone.replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'">'+zone.replace(/_/g," ")+'</option>').join("");
+  zoneSelect.value=selected;
+  const format=(date,zone)=>new Intl.DateTimeFormat(undefined,{timeZone:zone,dateStyle:"full",timeStyle:"medium"}).format(date);
+  function render(){
+    const now=new Date();
+    utcNode.textContent=format(now,"UTC")+" UTC";
+    localNode.textContent=format(now,selected)+" ("+selected+")";
+  }
+  zoneSelect.addEventListener("change",()=>{
+    selected=zones.includes(zoneSelect.value)?zoneSelect.value:"UTC";
+    try{localStorage.setItem(STORAGE_KEY,selected);}catch(_){}
+    render();
+  });
+  render();
+  setInterval(render,1000);
 })();
 </script>
 </body></html>
