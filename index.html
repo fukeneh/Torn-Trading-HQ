@@ -191,6 +191,14 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Estimated supply-pack reward value (non-cash): —</div>
 <button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading… · View breakdown</button></div></div>
+<div class="section" id="dashboardSupplyCumulative" style="margin:0 0 16px"><h2>Supply Pack financial totals · all saved history</h2><div class="grid">
+<div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="dashboardSupplyTotalPacks">Loading…</div></div>
+<div class="card"><div class="metric-label">Acquisition spend</div><div class="metric" id="dashboardSupplyTotalSpend">Loading…</div></div>
+<div class="card"><div class="metric-label">Cash recovered</div><div class="metric" id="dashboardSupplyTotalCash">Loading…</div></div>
+<div class="card"><div class="metric-label">Net cost</div><div class="metric" id="dashboardSupplyTotalNet">Loading…</div></div>
+<div class="card"><div class="metric-label">Reward market value</div><div class="metric" id="dashboardSupplyTotalRewards">Loading…</div></div>
+<div class="card"><div class="metric-label">Estimated profit</div><div class="metric" id="dashboardSupplyTotalProfit">Loading…</div></div>
+</div><p class="small">Cumulative totals use reconciled saved opening batches. Today's activity is shown separately below.</p></div>
 <div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Today (UTC) — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the current UTC day. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>
 <div class="section" id="networthAudit"><h2>Daily net worth</h2><p class="small">Independent Torn net worth observations · UTC days · first and latest recorded values. Changes include non-trading activity and market valuations.</p><div id="networthStatus" class="small">Loading net worth history…</div><div class="tablewrap"><table><thead><tr><th>UTC day</th><th>First observed</th><th>Latest observed</th><th>Change</th></tr></thead><tbody id="networthRows"></tbody></table></div></div>
 <div class="section" id="dashboardCashFlow"><h2>Where money came from and went</h2>
@@ -3552,6 +3560,11 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     
     const packSummary=typeof window.getSupplyPackDailySummary==="function"?window.getSupplyPackDailySummary("rolling"):{packs:0,purchased:0,found:0,purchaseCost:0,cashFound:0,itemValue:packRecovery.rewardValue};
     if(rewardValueLabel)rewardValueLabel.textContent="Estimated supply-pack reward value (non-cash): "+fmt(packSummary.itemValue);
+    const cumulative=window.getSupplyPackCumulativeSummary?.();
+    if(cumulative){
+      const values={dashboardSupplyTotalPacks:cumulative.packs.toLocaleString(),dashboardSupplyTotalSpend:fmt(cumulative.spend),dashboardSupplyTotalCash:fmt(cumulative.cash),dashboardSupplyTotalNet:fmt(cumulative.net),dashboardSupplyTotalRewards:fmt(cumulative.rewardValue),dashboardSupplyTotalProfit:fmt(cumulative.profit)};
+      for(const [id,value] of Object.entries(values)){const node=$(id);if(node)node.textContent=value;}
+    }
     const packSummaryLabel=$("dashboardPackDailySummary");
     if(packSummaryLabel)packSummaryLabel.textContent="Supply packs today: "+packSummary.packs.toLocaleString()+" opened ("+packSummary.purchased.toLocaleString()+" purchased · "+packSummary.found.toLocaleString()+" found) · Acquisition cost: "+fmt(packSummary.purchaseCost)+" · Cash found: "+fmt(packSummary.cashFound)+" · Net cash cost: "+fmt(Math.max(0,packSummary.purchaseCost-packSummary.cashFound))+" · Est. reward items: "+fmt(packSummary.itemValue);
     if(packSummaryLabel){
@@ -5171,9 +5184,20 @@ document.addEventListener('click',function(event){
     }
     return [...totals.values()];
   };
+  window.getSupplyPackCumulativeSummary = function() {
+    const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
+    const out={packs:0,spend:0,cash:0,net:0,rewardValue:0,profit:0};
+    for(const b of deduplicateSupplyBatches(saved)){
+      const types=Array.isArray(b.packTypes)?b.packTypes:[];
+      out.packs+=types.length?types.reduce((n,p)=>n+(Number(p.packs)||0),0):(Number(b.packs)||0);
+      out.spend+=types.length?types.reduce((n,p)=>n+(Number(p.spend)||0),0):(Number(b.totalCost)||0);
+      out.cash+=types.length?types.reduce((n,p)=>n+(Number(p.cash)||0),0):(Number(b.cashRecovered)||0);
+      out.rewardValue+=(b.items||[]).reduce((n,x)=>n+Math.max(0,Number(x.quantity)||0)*Math.max(0,Number(x.marketPrice??x.marketValue)||0),0);
+    }
+    out.net=Math.max(0,out.spend-out.cash);out.profit=out.rewardValue-out.net;return out;
+  };
   window.getSupplyPackDailySummary = function(dayKey) {
-    let saved=batches;
-    try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
+    const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
     const unique=new Map();
     for(const b of deduplicateSupplyBatches(saved)){
       const date=new Date(b.date||b.startedAt||0);
@@ -5202,8 +5226,7 @@ document.addEventListener('click',function(event){
     return {...totals,batches:rows};
   };
   window.getSupplyPackDailyCashRecovery = function(dayKey) {
-    let saved = reconciledSupplyBatches || batches;
-    try { const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]"); if(Array.isArray(parsed)) saved=parsed; } catch (_) {}
+    const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
     return deduplicateSupplyBatches(saved).reduce((tot,b) => {
       const date=new Date(b.date || b.startedAt || 0);
       if(!Number.isFinite(date.getTime()) || !supplyInReportWindow(date,dayKey)) return tot;
