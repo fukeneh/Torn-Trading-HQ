@@ -5328,36 +5328,42 @@ document.addEventListener('click',function(event){
         events.push({kind:"open",id,qty:1,time:Number(e.timestamp),logId});
       }
       events.sort((a,b)=>a.time-b.time||(a.kind===b.kind?a.logId.localeCompare(b.logId):(a.kind==="buy"?-1:1)));
+      // Reconstruct observed purchases in chronological order. Unknown historical
+      // stock uses Torn's catalogue value, rather than blocking the entire batch.
       const pools=new Map(),costByOpening=new Map();
+      const suggested=id=>{const item=catalogue.get(String(id));const v=Number(item?.value?.market_price??item?.market_price);return Number.isFinite(v)&&v>0?v:null;};
       for(const e of events){
         let p=pools.get(e.id)||{qty:0,cost:0,unknown:0};
         if(e.kind==="buy"){
           p.qty+=e.qty;
           if(e.unit===null)p.unknown+=e.qty;else p.cost+=e.qty*e.unit;
         }else{
-          // If the observed stock is incomplete, do not invent a zero cost.
-          if(p.qty<1||p.unknown>0){costByOpening.set(e.logId,null);if(p.qty>0){const fraction=1/p.qty;p.cost*=1-fraction;p.unknown=Math.max(0,p.unknown*(1-fraction));p.qty--;}}
-          else {const unit=p.cost/p.qty;costByOpening.set(e.logId,unit);p.cost-=unit;p.qty--;if(!p.qty)p.cost=0;}
+          if(p.qty<1){costByOpening.set(e.logId,{unit:suggested(e.id),estimated:true});}
+          else {
+            const unit=p.cost/p.qty, estimated=p.unknown>0;
+            costByOpening.set(e.logId,{unit:estimated?suggested(e.id):unit,estimated});
+            const fraction=1/p.qty;p.cost*=1-fraction;p.unknown*=1-fraction;p.qty--;
+          }
         }
         pools.set(e.id,p);
       }
       const packRows=[];
       for(const g of groups.values()){
-        let spend=0,purchased=0,unverified=0;
+        let spend=0,purchased=0,estimated=0,unverified=0;
         for(const log of g.logs){
-          const unit=costByOpening.get(log.id);
-          if(unit==null||!Number.isFinite(unit)){unverified++;continue;}
-          spend+=unit;purchased++;
+          const cost=costByOpening.get(log.id);
+          if(cost?.unit==null){unverified++;continue;}
+          spend+=cost.unit;if(cost.estimated)estimated++;else purchased++;
         }
         const found=0;
         g.packs=g.logs.length;g.purchased=purchased;g.found=found;g.spend=spend;g.net=Math.max(0,spend-g.cash);
-        packRows.push({itemId:g.itemId,item:g.item,packs:g.packs,purchased,found,unverified,spend,cash:g.cash,net:g.net,openingLogIds:g.logs.map(x=>x.id),costMethod:"observed-weighted-average"});
+        packRows.push({itemId:g.itemId,item:g.item,packs:g.packs,purchased,found,estimated,unverified,spend,cash:g.cash,net:g.net,openingLogIds:g.logs.map(x=>x.id),costMethod:"observed-weighted-average-with-suggested-fallback"});
       }
       if(packRows.some(p=>p.unverified>0)){
         openingPreview={...openingPreview,packTypes:packRows.map(p=>({...p})),opened:packRows.reduce((n,p)=>n+p.packs,0)};
         try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(_){}
         renderBatches();
-        throw new Error("Wallet cost basis is incomplete for "+packRows.filter(p=>p.unverified).map(p=>p.item+" ("+p.unverified+" unverified)").join(", ")+". Existing records preserved; no zero-cost rewards were posted.");
+        throw new Error("Torn suggested value is unavailable for "+packRows.filter(p=>p.unverified).map(p=>p.item).join(", ")+". Existing records preserved; retry when the catalogue is available.");
       }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
