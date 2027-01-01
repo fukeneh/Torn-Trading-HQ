@@ -186,6 +186,17 @@ async function tornGet(path) {
 // Shared price coordinator: all callers, including the sampler, use the same
 // per-item/source in-flight request and persisted freshness window.
 const priceRefreshes = new Map();
+const priceMemo = new Map();
+const priceRetryAfter = new Map();
+function rememberPrice(key, row) {
+  if (priceMemo.size >= 5000 && !priceMemo.has(key)) priceMemo.delete(priceMemo.keys().next().value);
+  priceMemo.set(key, row);
+  return row;
+}
+function deferPrice(key, source) {
+  if (priceRetryAfter.size >= 5000 && !priceRetryAfter.has(key)) priceRetryAfter.delete(priceRetryAfter.keys().next().value);
+  priceRetryAfter.set(key, Date.now() + (source === 'bazaar' ? 150_000 : 30_000));
+}
 function lowestListingPrice(listings) {
   const prices = (Array.isArray(listings) ? listings : []).map(x => Number(x?.price)).filter(x => Number.isFinite(x) && x > 0);
   return prices.length ? Math.min(...prices) : null;
@@ -193,9 +204,13 @@ function lowestListingPrice(listings) {
 async function sharedPrice(itemId, source) {
   const key = source + ':' + itemId;
   if (priceRefreshes.has(key)) return priceRefreshes.get(key);
+  const memo = priceMemo.get(key);
+  if (memo && ((memo.expires_at && new Date(memo.expires_at).getTime() > Date.now()) || (priceRetryAfter.get(key) || 0) > Date.now())) return memo;
   const job = (async () => {
     const previous = (await readCurrentPrices(itemId)).find(row => row.source === source);
-    if (previous && previous.expires_at && new Date(previous.expires_at).getTime() > Date.now()) return previous;
+    if (previous) rememberPrice(key, previous);
+    if (previous && ((previous.expires_at && new Date(previous.expires_at).getTime() > Date.now()) || (priceRetryAfter.get(key) || 0) > Date.now())) return previous;
+    if (!previous && (priceRetryAfter.get(key) || 0) > Date.now()) throw new Error('Price lookup temporarily deferred.');
     try {
       let payload;
       if (source === 'market') {
@@ -203,11 +218,13 @@ async function sharedPrice(itemId, source) {
         const market = payload.itemmarket ?? payload.market?.itemmarket ?? payload;
         const price = lowestListingPrice(market.listings);
         if (!(price > 0)) {
+          deferPrice(key, source);
           if (previous) return previous;
           throw new Error('No active Market listings.');
         }
         payload = {...payload, fetchedAt:new Date().toISOString()};
-        return await saveCurrentPrice(itemId, source, price, payload, 30_000);
+        priceRetryAfter.delete(key);
+        return rememberPrice(key, await saveCurrentPrice(itemId, source, price, payload, 30_000));
       }
       const response = await fetch('https://weav3r.dev/api/marketplace/' + itemId + '?limit=10', {
         headers:{accept:'application/json'}, signal:AbortSignal.timeout(15_000)
@@ -216,12 +233,15 @@ async function sharedPrice(itemId, source) {
       if (!response.ok || !Array.isArray(data?.listings)) throw new Error('Bazaar provider unavailable.');
       const price = lowestListingPrice(data.listings);
       if (!(price > 0)) {
+        deferPrice(key, source);
         if (previous) return previous;
         throw new Error('No active Bazaar listings.');
       }
       payload = {...data, fetchedAt:new Date().toISOString()};
-      return await saveCurrentPrice(itemId, source, price, payload, 150_000);
+      priceRetryAfter.delete(key);
+      return rememberPrice(key, await saveCurrentPrice(itemId, source, price, payload, 150_000));
     } catch (error) {
+      deferPrice(key, source);
       if (!previous) throw error;
       console.warn('[shared-price] Refresh failed for ' + key);
       return previous; // retain the last good observation, marked stale by the reader
