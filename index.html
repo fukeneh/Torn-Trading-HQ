@@ -2144,6 +2144,41 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     el.innerHTML='<span class="market-timer">Market · '+fmtDue(due.market)+'</span><span class="bazaar-timer">Bazaar · '+fmtDue(due.bazaar)+'</span>';
   }
   if (!window.inventoryPriceTimerInterval) window.inventoryPriceTimerInterval=setInterval(updateInventoryPriceRefreshTimers,1000);
+  const CITY_SHOP_LINKS={100:"https://www.torn.com/bigalgunshop.php",101:"https://www.torn.com/shops.php?step=candy",102:"https://www.torn.com/shops.php?step=clothes",103:"https://www.torn.com/shops.php?step=bitsnbobs",104:"https://www.torn.com/shops.php?step=jewelry",105:"https://www.torn.com/shops.php?step=super",106:"https://www.torn.com/shops.php?step=cyberforce",107:"https://www.torn.com/shops.php?step=docks",108:"https://www.torn.com/shops.php?step=postoffice",109:"https://www.torn.com/shops.php?step=pawnshop",110:"https://www.torn.com/shops.php?step=pharmacy",111:"https://www.torn.com/shops.php?step=nikeh",112:"https://www.torn.com/shops.php?step=recyclingcenter",113:"https://www.torn.com/shops.php?step=printstore"};
+  function openInventoryItemDetails(item,live,catalogueItem){
+    const value=catalogueItem?.value&&typeof catalogueItem.value==="object"?catalogueItem.value:{};
+    const raw=value.shops??catalogueItem?.shops??[];
+    const shops=(Array.isArray(raw)?raw:Object.values(raw||{})).filter(x=>x&&typeof x==="object");
+    const shopRows=shops.map(shop=>{
+      const price=Number(shop.sell_price??shop.sellPrice??shop.player_sell_price??shop.playerSellPrice??shop.price?.sell_price??shop.price?.sellPrice??shop.price);
+      if(!(price>0))return null;
+      const sid=Number(shop.id??shop.shop_id??shop.shopId);
+      const name=String(shop.name??shop.shop_name??shop.shopName??("City Store"+(Number.isFinite(sid)?" #"+sid:"")));
+      const url=CITY_SHOP_LINKS[sid]||"https://www.torn.com/city.php";
+      return {price,sid,name,url};
+    }).filter(Boolean).sort((a,b)=>b.price-a.price);
+    const market=Number(live?.marketPrice)>0?Number(live.marketPrice):0;
+    const actual=market>0?market*.95:0;
+    const city=shopRows[0]||null;
+    let modal=document.getElementById("inventoryItemDetailsModal");
+    if(!modal){
+      modal=document.createElement("div");modal.id="inventoryItemDetailsModal";
+      modal.style.cssText="position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.78);display:none;align-items:center;justify-content:center;padding:16px";
+      modal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="inventoryItemDetailsTitle" style="width:min(680px,100%);max-height:88vh;overflow:auto;background:var(--panel,#142033);color:var(--text,#fff);border:1px solid var(--line);border-radius:14px;padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 id="inventoryItemDetailsTitle" style="margin:0"></h2><button type="button" id="inventoryItemDetailsClose" class="btn">Close</button></div><p class="small">Calculated selling references only. Nothing is bought or sold automatically.</p><div id="inventoryItemDetailsContent" class="grid" style="margin-top:14px"></div></div>';
+      document.body.appendChild(modal);
+      modal.addEventListener("click",e=>{if(e.target===modal||e.target.id==="inventoryItemDetailsClose")modal.style.display="none";});
+      document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal.style.display!=="none")modal.style.display="none";});
+    }
+    document.getElementById("inventoryItemDetailsTitle").textContent=item.name;
+    const marketUrl="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID="+encodeURIComponent(item.id);
+    const priceCard=(label,price,link,labelLink,sub="")=>'<div class="card" style="padding:14px"><div class="metric-label">'+label+'</div><div class="metric">'+(price>0?fmt(price):"Unavailable")+'</div>'+(sub?'<div class="small">'+sub+'</div>':'')+(link?'<a class="btn" style="display:inline-block;margin-top:10px" target="_blank" rel="noopener noreferrer" href="'+link+'">'+labelLink+'</a>':'')+'</div>';
+    let content=priceCard("City Store sell price",city?.price||0,city?.url,city?"Open "+city.name:"",city?"Best available city-store buy-back price":"No verified City Store sell price in item data");
+    content+=priceCard("Current Market price",market,marketUrl,"Open item in Market","Latest cached live Market reference");
+    content+=priceCard("Actual sale price · Market − 5%",actual,marketUrl,"Open Market to sell","Calculated as 95% of current Market price; estimate only");
+    if(shopRows.length>1)content+='<div class="card" style="grid-column:1/-1;padding:14px"><strong>Other City Store options</strong>'+shopRows.slice(1).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding-top:8px"><span>'+escapeHtml(x.name)+'</span><span>'+fmt(x.price)+' · <a target="_blank" rel="noopener noreferrer" href="'+x.url+'">Open store</a></span></div>').join("")+'</div>';
+    document.getElementById("inventoryItemDetailsContent").innerHTML=content;
+    modal.style.display="flex";
+  }
   function renderTornInventory(items) {
     const grouped = new Map();
     for (const item of items) {
@@ -2183,8 +2218,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         const bazaarCell = live?.bazaarUrl
           ? '<a class="inventory-price-link bazaar" href="' + live.bazaarUrl + '" target="_blank" rel="noopener noreferrer">' + fmt(live.bazaarPrice) + ' · ' + escapeHtml(live.bazaarSeller || "Seller") + '</a><br><small class="' + (bazaarFreshnessRank(live.bazaarObservedAt) === 2 ? "red" : "small") + '">' + bazaarAgeLabel(live.bazaarObservedAt) + '</small>'
           : (live?.checked ? (live.bazaarError || "No Bazaar listings") : "Checking…");
-        return '<tr><td>' + image + '<b>' + escapeHtml(item.name) + '</b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
+        return '<tr><td>' + image + '<b><a href="#" class="inventory-item-details-link" data-item-id="' + escapeHtml(item.id) + '" style="color:inherit;text-decoration:underline;text-decoration-style:dotted" title="Open calculated item details">' + escapeHtml(item.name) + '</a></b></td><td>' + quantityText + '</td><td>' + (hasBaseValue ? fmt(baseValue) : "Unavailable") + '</td><td>' + marketCell + '</td><td>' + bazaarCell + '</td><td>' + (totalValue === null ? "—" : fmt(totalValue)) + '</td></tr>';
       }).join("") + '</tbody></table></div></details>').join("");
+      $("tornInventoryRows").querySelectorAll(".inventory-item-details-link").forEach(link=>{link.onclick=e=>{e.preventDefault();const item=rows.find(x=>String(x.id)===String(link.dataset.itemId));if(item)openInventoryItemDetails(item,inventoryLivePrices.get(String(item.id)),catalogueById.get(Number(item.id)));};});
       $("tornInventoryEmpty").style.display = rows.length ? "none" : "block";
       $("tornInventoryRows").style.display = rows.length ? "" : "none";
       // Keep Capital Overview in sync as live prices arrive progressively.
