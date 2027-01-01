@@ -208,3 +208,40 @@ export async function readCurrentPricesBulk(itemIds) {
   );
   return result.rows;
 }
+
+/* Supply history: immutable revisions retain the original browser records and
+   all later edits. A head pointer changes only after a matching revision. */
+let supplyReady;
+async function initSupplyHistory(){
+  if(!await initStorage()) throw Error('Database unavailable');
+  const db=supplyPool || pool;
+  if(!supplyReady) supplyReady=db.query(`
+    CREATE TABLE IF NOT EXISTS hq_supply_revisions(
+      batch_id text NOT NULL, revision text NOT NULL, payload jsonb NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(batch_id,revision));
+    CREATE TABLE IF NOT EXISTS hq_supply_heads(
+      batch_id text PRIMARY KEY, revision text NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY(batch_id,revision) REFERENCES hq_supply_revisions(batch_id,revision));
+  `).catch(e=>{supplyReady=undefined;throw e;});
+  await supplyReady; return db;
+}
+export async function readSupplyHistory(){
+  const db=await initSupplyHistory();
+  const r=await db.query('SELECT h.batch_id,h.revision,r.payload FROM hq_supply_heads h JOIN hq_supply_revisions r USING(batch_id,revision) ORDER BY h.batch_id');
+  return r.rows;
+}
+export async function writeSupplyBatch(id,revision,payload,expected){
+  const db=await initSupplyHistory(), c=await db.connect();
+  try{
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
+    const current=(await c.query('SELECT revision FROM hq_supply_heads WHERE batch_id=$1',[id])).rows[0]?.revision||null;
+    await c.query('INSERT INTO hq_supply_revisions(batch_id,revision,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',[id,revision,JSON.stringify(payload)]);
+    if(current!==revision && current!==expected){
+      await c.query('COMMIT'); return {conflict:true,revision:current};
+    }
+    await c.query('INSERT INTO hq_supply_heads(batch_id,revision) VALUES($1,$2) ON CONFLICT(batch_id) DO UPDATE SET revision=EXCLUDED.revision,updated_at=now()',[id,revision]);
+    await c.query('COMMIT'); return {conflict:false,revision};
+  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
