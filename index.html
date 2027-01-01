@@ -5162,7 +5162,7 @@ document.addEventListener('click',function(event){
         const key=String(p.item||("Supply Pack #"+(p.itemId||"")));
         const row=totals.get(key)||{item:key,packs:0,netCost:0,rewardValue:0};
         row.packs+=Number(p.packs)||0;
-        row.netCost+=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0));
+        row.netCost+=Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0));
         row.rewardValue+=Number(p.rewardValue)||0;
         totals.set(key,row);
       }
@@ -5731,7 +5731,7 @@ document.addEventListener('click',function(event){
     },[]);
     const currentPacks=dailyParts.reduce((n,b)=>n+(Number(b.packs)||0),0)+(previewActive?(Number(openingPreview.opened)||0):0);
     const currentPackTypes=[...dailyParts.flatMap(b=>b.packTypes||[]),...(previewActive?(openingPreview.packTypes||[]):[])].reduce((acc,p)=>{const id=Number(p.itemId)||0;const key=id?String(id):String(p.item||"").toLowerCase();let row=acc.find(x=>x.key===key);if(!row){row={key,item:p.item||("Supply Pack #"+id),itemId:id,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,net:0,rewardValue:0};acc.push(row);}for(const k of ["packs","purchased","found","unverified","spend","cash","net","rewardValue"])row[k]+=Number(p[k])||0;return acc;},[]);
-    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Number(p.net)||Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&(p.rewardValue===undefined||p.pricingPending);return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
+    const currentPackBody=$("supplyCurrentPackRows");if(currentPackBody){currentPackBody.innerHTML=currentPackTypes.map(p=>{const net=Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0)),reward=Number(p.rewardValue)||0,profit=reward-net,roi=net>0?(profit/net*100):null;const pending=previewActive&&(p.rewardValue===undefined||p.pricingPending);return "<tr><td>"+escapeHtml(p.item||("Supply Pack #"+p.itemId))+"</td><td>"+(Number(p.packs)||0).toLocaleString()+"</td><td>"+(Number(p.purchased)||0).toLocaleString()+"</td><td>"+((Number(p.found)||0)+(Number(p.unverified)||0)).toLocaleString()+(Number(p.unverified)>0?" (unverified)":"")+"</td><td>"+cash(net)+"</td><td>"+(pending?"Pricing…":cash(reward))+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(pending?"—":cash(profit))+"</td><td>"+(pending?"Pricing…":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join("");$("supplyCurrentPacksEmpty").style.display=currentPackTypes.length?"none":"block";}
     const currentSpend=dailyParts.reduce((n,b)=>n+(Number(b.totalCost)||0),0)+(previewActive?(Number(openingPreview.totalCost)||0):0);
     const currentCash=dailyParts.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0)+(previewActive?(Number(openingPreview.money)||0):0);
     const currentUnknown=dailyParts.some(b=>Number(b.reconciliationUnverified)>0)||(previewActive&&(openingPreview.packTypes||[]).some(p=>Number(p.unverified)>0));
@@ -5762,7 +5762,7 @@ document.addEventListener('click',function(event){
     const allPacks=periodBatches.reduce((n,b)=>n+(Number(b.packs)||0),0);
     const allSpend=periodBatches.reduce((n,b)=>n+(Number(b.totalCost)||0),0);
     const allCash=periodBatches.reduce((n,b)=>n+(Number(b.cashRecovered)||0),0);
-    const allNet=periodBatches.reduce((n,b)=>n+(Number(b.netCost)||Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0))),0);
+    const allNet=Math.max(0,allSpend-allCash);
     const allItemValue=periodBatches.reduce((n,b)=>n+(b.items||[]).reduce((v,x)=>v+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0),0);
     // Prefer the per-pack-type ledger: it is the authoritative breakdown. Older batch-level
     // warning counters can remain stale after a successful reconciliation and must not
@@ -5791,7 +5791,7 @@ document.addEventListener('click',function(event){
     }
     const savedRows=[...historyGroups.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(g=>{
       const sum=fn=>g.parts.reduce((n,b)=>n+(Number(fn(b))||0),0);
-      const packs=sum(b=>b.packs),spend=sum(b=>b.totalCost),recovered=sum(b=>b.cashRecovered),net=sum(b=>b.netCost);
+      const packs=sum(b=>b.packs),spend=sum(b=>b.totalCost),recovered=sum(b=>b.cashRecovered),net=Math.max(0,spend-recovered);
       const batchItems=new Map();
       for(const b of g.parts)for(const x of (b.items||[])){
         const id=Number(x.itemId);if(!Number.isSafeInteger(id)||id<=0)continue;
@@ -5826,7 +5826,7 @@ document.addEventListener('click',function(event){
       if(!t){t={item:c.name,itemId:c.id,normalizedName:name,packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};typeTotals.push(t);}
       if(!t.itemId&&c.id>0)t.itemId=c.id;
       if(!t.item&&c.name)t.item=c.name;
-      t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Number(p.net)||0;
+      t.packs+=Number(p.packs)||0;t.purchased+=Number(p.purchased)||0;t.found+=Number(p.found)||0;t.spend+=Number(p.spend)||0;t.cash+=Number(p.cash)||0;t.net+=Math.max(0,(Number(p.spend)||0)-(Number(p.cash)||0));
     }
     for(const batch of batches)for(const p of (batch.packTypes||[])){
       const t=findPackTotal(p);if(t)t.rewardValue+=Number(p.rewardValue)||0;
@@ -5834,7 +5834,7 @@ document.addEventListener('click',function(event){
     const legacyBatches=batches.filter(b=>!(b.packTypes||[]).length);
     if(legacyBatches.length){
       const t={item:"Unclassified (older batches)",itemId:0,normalizedName:"",packs:0,purchased:0,found:0,spend:0,cash:0,net:0,rewardValue:0};
-      for(const b of legacyBatches){t.packs+=Number(b.packs)||0;t.spend+=Number(b.totalCost)||0;t.cash+=Number(b.cashRecovered)||0;t.net+=Number(b.netCost)||0;t.rewardValue+=(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);}
+      for(const b of legacyBatches){t.packs+=Number(b.packs)||0;t.spend+=Number(b.totalCost)||0;t.cash+=Number(b.cashRecovered)||0;t.net+=Math.max(0,(Number(b.totalCost)||0)-(Number(b.cashRecovered)||0));t.rewardValue+=(b.items||[]).reduce((n,x)=>n+(Number(x.quantity)||0)*(Number(x.marketPrice??x.marketValue)||0),0);}
       typeTotals.push(t);
     }
     for(const t of typeTotals){t.profit=t.rewardValue-t.net;t.roi=t.net>0?t.profit/t.net*100:null;}
