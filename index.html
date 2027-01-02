@@ -5470,7 +5470,7 @@ document.addEventListener('click',function(event){
   window.getSupplyPackCumulativeSummary = function() {
     const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
     const out={packs:0,spend:0,cash:0,net:0,rewardValue:0,profit:0};
-    for(const b of deduplicateSupplyBatches(saved)){
+    for(const b of currentTornSupplyBatches(saved)){
       const types=Array.isArray(b.packTypes)?b.packTypes:[];
       out.packs+=types.length?types.reduce((n,p)=>n+(Number(p.packs)||0),0):(Number(b.packs)||0);
       out.spend+=types.length?types.reduce((n,p)=>n+(Number(p.spend)||0),0):(Number(b.totalCost)||0);
@@ -5510,7 +5510,7 @@ document.addEventListener('click',function(event){
   };
   window.getSupplyPackDailyCashRecovery = function(dayKey) {
     const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
-    return deduplicateSupplyBatches(saved).reduce((tot,b) => {
+    return currentTornSupplyBatches(saved).reduce((tot,b) => {
       const date=new Date(b.date || b.startedAt || 0);
       if(!Number.isFinite(date.getTime()) || !supplyInReportWindow(date,dayKey)) return tot;
       const rewards=(b.items||[]).reduce((n,x)=>n+Math.max(0,Number(x.quantity)||0)*Math.max(0,Number(x.marketPrice)||Number(x.marketValue)||0),0);
