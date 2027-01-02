@@ -990,6 +990,7 @@ setTimeout(async () => {
       ' server='+Math.floor(Date.now()/1000)+' keys='+Object.keys(p||{}).join(','));
     const q = await tornGet('user/log?limit=100&log=2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001');
     const matches = logEntriesFrom(q);
+    console.info('[log-diagnostic] sample-types='+JSON.stringify(rows.slice(0,12).map(x=>({type:x.log?.id??x.log??x.details?.id, time:x.timestamp, dataKeys:Object.keys(x.data||{})}))));
     console.info('[log-diagnostic] latest-openings='+matches.length+' newest='+Math.max(0,...matches.map(x=>Number(x.timestamp)||0)));
   } catch(e) { console.warn('[log-diagnostic] '+String(e.message||e).slice(0,150)); }
 }, 15000).unref();
