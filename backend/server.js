@@ -683,6 +683,37 @@ app.post('/api/scanner-watchlist', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Refresh prices for recorded supply rewards independently of the scanner watchlist.
+// Only one reward per cycle, to avoid flooding the Torn API or database.
+let rewardSampling = false;
+let rewardPriceCursor = 0;
+let rewardPriceRetryAt = 0;
+async function sampleSupplyRewardPrices() {
+  if (rewardSampling || !TORN_API_KEY || !process.env.DATABASE_URL || Date.now() < rewardPriceRetryAt) return;
+  rewardSampling = true;
+  try {
+    const batches = await readSupplyHistory();
+    const ids = [...new Set(batches.flatMap(b => Array.isArray(b.payload?.items) ? b.payload.items : [])
+      .map(x => Number(x.itemId)).filter(id => Number.isSafeInteger(id) && id > 0))].sort((a,b)=>a-b);
+    if (!ids.length) return;
+    const id = ids[rewardPriceCursor % ids.length];
+    rewardPriceCursor = (rewardPriceCursor + 1) % ids.length;
+    const results = await Promise.allSettled([sharedPrice(id,'market'),sharedPrice(id,'bazaar')]);
+    const failure = results.find(x=>x.status==='rejected');
+    if (failure) {
+      if (isDatabaseQuotaError(failure.reason)) rewardPriceRetryAt = Date.now()+300000;
+      console.warn('[supply-price] item='+id+' '+String(failure.reason?.message||failure.reason).slice(0,120));
+    }
+  } catch (error) {
+    if (isDatabaseQuotaError(error)) rewardPriceRetryAt = Date.now()+300000;
+    console.warn('[supply-price] '+String(error?.message||error).slice(0,120));
+  } finally { rewardSampling = false; }
+}
+if (process.env.DATABASE_URL) {
+  setTimeout(()=>{void sampleSupplyRewardPrices();}, 20000).unref();
+  setInterval(()=>{void sampleSupplyRewardPrices();}, 30000).unref();
+}
+
 // Server-side sampling continues while the service is running, even with the browser closed.
 let trackedIds = [...new Set((process.env.TRACKED_ITEM_IDS || '').split(',')
   .map(x => Number(x.trim())).filter(x => Number.isSafeInteger(x) && x > 0))].slice(0, 8);
