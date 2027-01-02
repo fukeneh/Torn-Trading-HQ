@@ -64,6 +64,21 @@ export async function saveLogs(entries) {
     WHERE hq_logs.log_type IS NULL AND EXCLUDED.log_type IS NOT NULL
     RETURNING log_id
   `, [JSON.stringify(safe)]);
+  // Keep an independent durable copy of the activity bank in the supply
+  // database. Core remains authoritative; a mirror failure must not lose it.
+  if (supplyPool && safe.length) {
+    try {
+      await supplyPool.query(`
+        INSERT INTO hq_logs(log_id,log_type,occurred_at,payload)
+        SELECT x.log_id,x.log_type,x.occurred_at,x.payload
+        FROM jsonb_to_recordset($1::jsonb) AS x(
+          log_id text, log_type integer, occurred_at timestamptz, payload jsonb)
+        ON CONFLICT(log_id) DO NOTHING
+      `, [JSON.stringify(safe)]);
+    } catch (error) {
+      console.warn('[log-bank-mirror] Supply copy failed: ' + String(error.message || error).slice(0,120));
+    }
+  }
   return result.rowCount || 0;
 }
 export async function readLogs({from = null, to = null, types = [], limit = 1000} = {}) {
