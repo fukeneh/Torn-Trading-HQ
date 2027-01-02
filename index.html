@@ -398,7 +398,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="supply-packs" class="tab">
   <div class="section">
     <div class="row"><h2>Supply Pack Report</h2><select id="supplyReportDay" aria-label="Supply report day"><option value="today">Today (UTC)</option><option value="2026-12-29">December 29, 2026 (UTC)</option></select><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button><button class="btn" type="button" id="supplySummaryButton">View saved data summary</button></div><div class="card" id="supplySummaryPanel" hidden><div class="row"><strong>Saved Supply Pack Data Summary</strong><button class="btn" type="button" id="closeSupplySummary">Close</button></div><p class="small" id="supplySummaryStatus" aria-live="polite">Read-only inspection of locally saved Supply Pack records.</p><pre id="supplySummaryReport" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre></div>
-    <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><span class="small">Automatic checks run every 10 minutes; use this after opening packs to check immediately.</span></div><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
+    <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><span class="small">Automatic checks run every minute; use this after opening packs to check immediately.</span></div><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Only current UTC day sales matched to pack rewards opened today; net of recorded fees. Item matches may include other stock.</div></div>
@@ -5743,7 +5743,7 @@ document.addEventListener('click',function(event){
     try{await autoSupply(true);}finally{button.disabled=false;button.textContent=label;}
   });
   setTimeout(()=>{void autoSupply();},3000);
-  setInterval(()=>{void autoSupply();},10*60*1000);
+  setInterval(()=>{void autoSupply();},60*1000);
   function renderBatches() {
     const source=Array.isArray(reconciledSupplyBatches)?reconciledSupplyBatches:batches;
     const n=v=>Number.isFinite(Number(v))?Number(v):0, rows=b=>Array.isArray(b?.packTypes)?b.packTypes:[], items=b=>Array.isArray(b?.items)?b.items:[];
