@@ -1060,6 +1060,18 @@ async function backfillSupplyHistory() {
       if (!Number.isFinite(oldest) || oldest <= from) throw Error('Supply backfill needs a pagination cursor');
       const q = new URLSearchParams(query); q.set('to',String(oldest-1)); next=q.toString();
     }
+    // Torn can return the same already-stored page for a nanostamp cursor.
+    // Advance the bounded historical scan instead of replaying it forever.
+    if (next && inserted === 0 && entries.length >= 100) {
+      const currentNano = query.get('nanostamp');
+      const nextNano = new URLSearchParams(next).get('nanostamp');
+      const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
+      if (currentNano && nextNano && Number(currentNano.slice(0,10)) === Number(nextNano.slice(0,10)) && Number.isFinite(oldest) && oldest > from) {
+        const q = new URLSearchParams(query);
+        q.delete('nanostamp'); q.set('to',String(oldest-1)); next=q.toString();
+        console.info('[supply-backfill] repeated cursor; advancing to '+new Date((oldest-1)*1000).toISOString());
+      }
+    }
     if (next && next === query.toString()) throw Error('Supply backfill cursor did not advance');
     await saveState(key,next ? {from,to,query:next,done:false} : {from:to+1,through:to,done:true});
     console.info('[supply-backfill] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next));
