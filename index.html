@@ -5078,9 +5078,10 @@ document.addEventListener('click',function(event){
   const BATCH_KEY = "tornTradingHQ.supplyPackBatches.v1";
   const $ = id => document.getElementById(id);
   const cash = n => "$" + Math.round(Number(n)||0).toLocaleString("en-CA");
+  let lastBankDiagnostic=null;
   function reportSupplyFailure(error,mode,stage){
     const clean=v=>String(v??"").replace(/(bearer\s+)[^\s]+/gi,"$1[redacted]").replace(/([?&](?:key|token|api_key|apikey)=)[^&\s]+/gi,"$1[redacted]").replace(/\b[a-f0-9]{16,}\b/gi,"[redacted]").slice(0,700);
-    const report={utc:new Date().toISOString(),mode,stage,error:clean(error?.message||error),online:navigator.onLine,app:"Torn Trading HQ",page:"Supply Packs",lastSuccessfulRefresh:$("supplyLastRefresh")?.textContent||null};
+    const report={utc:new Date().toISOString(),mode,stage,error:clean(error?.message||error),online:navigator.onLine,app:"Torn Trading HQ",page:"Supply Packs",lastSuccessfulRefresh:$("supplyLastRefresh")?.textContent||null,bank:lastBankDiagnostic};
     const panel=$("supplyRefreshFailure"),field=$("supplyRefreshReport");
     if(panel&&field){field.value=JSON.stringify(report,null,2);panel.hidden=false;$("copySupplyRefreshStatus").textContent="";}
   }
