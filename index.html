@@ -5559,8 +5559,10 @@ document.addEventListener('click',function(event){
       const previewRows=[...rewardPreview.values()].sort((a,b)=>(Number(b.quantity)||0)-(Number(a.quantity)||0)).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+Number(x.quantity||0).toLocaleString()+"</td><td>Looking up…</td><td>Pending</td></tr>").join("");output.innerHTML="<h3>Rewards found so far</h3><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+previewRows+"</tbody></table></div><p>Reward quantities are saved on this device. Market values will fill in after price lookups finish.</p>";renderBatches();
       const purchaseFrom=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
       const purchaseTo=Number.isSafeInteger(Number(opening.autoTo))?Number(opening.autoTo):Math.floor(Date.now()/1000);
-      const buyPayload=await fetchSupplyJsonShared(API+"/api/logs?log=1112,1225,4201&limit=5000&from="+purchaseFrom+"&to="+purchaseTo,"Pack purchase logs for historical tracking");
-      if(!Array.isArray(buyPayload.log)||buyPayload.log.length>=5000)throw new Error("Purchase history is incomplete or full; automatic processing paused to protect cost basis.");
+      const purchaseParams=new URLSearchParams({log:"1112,1225,4201",limit:"5000",from:String(purchaseFrom),to:String(purchaseTo),stats:"0"});
+      const purchaseBank=await fetchSupplyJsonShared(API+"/api/log-bank?"+purchaseParams.toString(),"Central bank pack purchase history");
+      if(purchaseBank.source!=="postgresql"||!Array.isArray(purchaseBank.logs)||purchaseBank.logs.length>=5000||purchaseBank.sync?.lastError)throw new Error("Central bank purchase history is incomplete or unavailable; existing records preserved.");
+      const buyPayload={log:purchaseBank.logs};
       // Replay purchases and openings in time order. Keep original records
       // untouched; unknown opening stock is not silently classified as free.
       const history=await fetchSupplyBankLogs(purchaseFrom,purchaseTo);
@@ -5597,7 +5599,7 @@ document.addEventListener('click',function(event){
       // Reconstruct observed purchases in chronological order. Unknown historical
       // stock uses Torn's catalogue value, rather than blocking the entire batch.
       const pools=new Map(),costByOpening=new Map();
-      const suggested=id=>{const item=catalogue.get(String(id));const v=Number(item?.value?.market_price??item?.market_price);return Number.isFinite(v)&&v>0?v:null;};
+      const suggested=id=>{const item=catalogue.get(String(id));const v=Number(item?.value?.market_price??item?.market_price??item?.value?.marketPrice);return Number.isFinite(v)&&v>0?v:null;};
       for(const e of events){
         let p=pools.get(e.id)||{qty:0,cost:0,unknown:0,free:0};
         if(e.kind==="buy"){
