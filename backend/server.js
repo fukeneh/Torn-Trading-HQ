@@ -954,7 +954,7 @@ async function recoverRecentSupplyLogs() {
   try {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
-    const state = await readState('supply-recovery-v1') || {};
+    const state = await readState('supply-recovery-v2') || {};
     const from = Math.max(0, Number(state.cursor) || now-7200);
     const to = Number(state.to) || now;
     const query = state.query ? new URLSearchParams(state.query) : new URLSearchParams({
@@ -975,8 +975,8 @@ async function recoverRecentSupplyLogs() {
       next.set('to',String(oldest-1));
       next = next.toString();
     }
-    await saveState('supply-recovery-v1', {cursor:next?from:to,to:next?to:null,query:next||null,lastSuccess:new Date().toISOString(),fetched:entries.length,inserted});
-    console.info('[supply-recovery] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next));
+    await saveState('supply-recovery-v2', {cursor:next?from:to,to:next?to:null,query:next||null,lastSuccess:new Date().toISOString(),fetched:entries.length,inserted});
+    console.info('[supply-recovery] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next)+' from='+new Date(from*1000).toISOString()+' to='+new Date(to*1000).toISOString());
   } catch(error) {
     console.warn('[supply-recovery] '+String(error.message||error).slice(0,180));
   } finally { supplyRecoveryBusy = false; }
