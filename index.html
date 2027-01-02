@@ -5124,7 +5124,7 @@ document.addEventListener('click',function(event){
     const payload=await fetchSupplyJsonShared(API+"/api/log-bank?"+params.toString(),"Central supply-pack log bank");
     if(payload.source!=="postgresql"||!Array.isArray(payload.logs))throw new Error("Central log bank returned an invalid response. No supply-pack data was changed.");
     const activation=Number(payload.sync?.forwardOnlyActivatedAt);
-    if(payload.sync?.forwardOnly!==true||!Number.isSafeInteger(activation)||activation<=0)throw new Error("Central log bank has not confirmed forward-only tracking yet. Existing Supply Pack history is untouched.");
+    if(!payload.sync||!payload.sync.lastSuccess)throw new Error("Central log bank has not completed a successful sync. Existing Supply Pack history is untouched.");
     if(payload.sync?.lastError)throw new Error("Central log bank reports an ingestion issue: "+payload.sync.lastError+". Existing supply-pack history is untouched.");
     if(refreshMode){const panel=$("supplyRefreshFailure");if(panel)panel.hidden=true;const stamp=new Date().toISOString();const el=$("supplyLastRefresh");if(el)el.textContent="Last successful refresh: "+stamp.replace("T"," ").replace(/\.\d{3}Z$/," UTC")+" ("+refreshMode+")";}
     return payload.logs;
