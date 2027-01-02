@@ -6883,7 +6883,7 @@ window.addEventListener("load",()=>{
   const names=new Map();
   const normalize=s=>String(s||"").trim().toLowerCase();
   let scheduled=false;
-  const excluded='a,button,input,textarea,select,option,script,style,svg,canvas,[contenteditable],.hq-market-name';
+  const excluded='a,button,input,textarea,select,option,script,style,svg,canvas,[contenteditable],.hq-market-name,#dashboardCashFlow';
   function scan(root){
     if(!names.size||!root||!root.isConnected)return;
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
