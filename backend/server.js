@@ -954,11 +954,14 @@ async function recoverRecentSupplyLogs() {
   try {
     if (!await initStorage()) return;
     const now = Math.floor(Date.now()/1000);
-    const state = await readState('supply-recovery-v2') || {};
+    const groups = ['2330,2350,2360,2370,2390,2400,2405,2406,2407,2480','2500,2510,2520,2525,2605,2615,4001,9020,1112,1225','4201'];
+    for (let group = 0; group < groups.length; group++) {
+    const stateKey = 'supply-recovery-v3-' + group;
+    const state = await readState(stateKey) || {};
     const from = Math.max(0, Number(state.cursor) || now-7200);
     const to = Number(state.to) || now;
     const query = state.query ? new URLSearchParams(state.query) : new URLSearchParams({
-      log:'2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001,9020,1112,1225,4201',
+      log:groups[group],
       limit:'100',from:String(Math.max(0,from-1)),to:String(to)
     });
     const payload = await tornGet('user/log?' + query.toString());
@@ -975,8 +978,9 @@ async function recoverRecentSupplyLogs() {
       next.set('to',String(oldest-1));
       next = next.toString();
     }
-    await saveState('supply-recovery-v2', {cursor:next?from:to,to:next?to:null,query:next||null,lastSuccess:new Date().toISOString(),fetched:entries.length,inserted});
-    console.info('[supply-recovery] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next)+' from='+new Date(from*1000).toISOString()+' to='+new Date(to*1000).toISOString());
+    await saveState(stateKey, {cursor:next?from:to,to:next?to:null,query:next||null,lastSuccess:new Date().toISOString(),fetched:entries.length,inserted});
+    console.info('[supply-recovery] group='+group+' fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next)+' from='+new Date(from*1000).toISOString()+' to='+new Date(to*1000).toISOString());
+    }
   } catch(error) {
     console.warn('[supply-recovery] '+String(error.message||error).slice(0,180));
   } finally { supplyRecoveryBusy = false; }
