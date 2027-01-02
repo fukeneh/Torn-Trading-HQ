@@ -5522,6 +5522,7 @@ document.addEventListener('click',function(event){
   const OPEN_LOG_IDS=[2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001];
   let supplyProcessing=false;
   let autoFetchedLogs=null;
+  let manualRestartRequested=false;
   async function processSupplyOpening(){
     const button=$("syncOpeningLogs"),status=$("openingLogStatus"),output=$("openingLogResults");
     if(supplyProcessing)return false;
@@ -5694,6 +5695,7 @@ document.addEventListener('click',function(event){
     if(Date.now()<autoRetryAfter)return;
     const status=$("openingLogStatus");
     const reportStatus=$("supplyImportStatus");
+    if(manualRestartRequested&&!manual)return;
     if(autoBusy){if(reportStatus)reportStatus.textContent="Supply history import is already running…";return;}
     if(supplyProcessing){if(reportStatus)reportStatus.textContent="Finishing the current supply-pack calculation…";return;}
     if(opening&&!String(opening.id).startsWith("auto-supply-")){
@@ -5775,6 +5777,7 @@ document.addEventListener('click',function(event){
         status.textContent="Splitting a busy history window into smaller pieces to safely import every pack opening…";
         return;
       }
+      if(manualRestartRequested&&!manual) return;
       if(!found){state.next=w.to+1;delete state.pending;saveAuto(state);status.textContent="Checked "+new Date(w.from*1000).toISOString()+" to "+new Date(w.to*1000).toISOString()+": no opening logs. Next window pending.";return;}
       // Reuse the verified log response; do not make the same Torn requests twice.
       if((opening&&opening.id!==id)||supplyProcessing)return;
@@ -5796,9 +5799,18 @@ document.addEventListener('click',function(event){
   // Initial catch-up, then low-frequency polling. Users can request an immediate check.
   $("checkSupplyActivityNow")?.addEventListener("click",async event=>{
     const button=event.currentTarget;
-    if(autoBusy){$("supplyImportStatus").textContent="A Supply Pack check is already running; it will finish before another check can start.";return;}
-    button.disabled=true;const label=button.textContent;button.textContent="Checking recent activity…";
-    try{await autoSupply(true);}finally{button.disabled=false;button.textContent=label;}
+    button.disabled=true;const label=button.textContent;button.textContent="Restarting activity search…";
+    manualRestartRequested=true;
+    try{
+      // Let any in-flight write finish before resetting the cursor. Never delete saved batches.
+      while(autoBusy||supplyProcessing) await new Promise(resolve=>setTimeout(resolve,200));
+      const historyStart=Date.parse("2026-12-29T00:00:00Z")/1000;
+      saveAuto({schemaVersion:6,next:historyStart,historyStart,backfillReplayed:true});
+      autoRetryAfter=0;
+      await refreshBankOpeningCounts();
+      manualRestartRequested=false;
+      await autoSupply(true);
+    }finally{manualRestartRequested=false;button.disabled=false;button.textContent=label;}
   });
   setTimeout(()=>{void autoSupply();},3000);
   setInterval(()=>{void autoSupply();},60*1000);
