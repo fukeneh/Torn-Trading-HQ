@@ -5599,7 +5599,16 @@ document.addEventListener('click',function(event){
       // Reconstruct observed purchases in chronological order. Unknown historical
       // stock uses Torn's catalogue value, rather than blocking the entire batch.
       const pools=new Map(),costByOpening=new Map();
-      const suggested=id=>{const item=catalogue.get(String(id));const v=Number(item?.value?.market_price??item?.market_price??item?.value?.marketPrice);return Number.isFinite(v)&&v>0?v:null;};
+      const fallbackPrices=new Map();
+      for(const id of groups.keys()){
+        const item=catalogue.get(String(id));
+        let v=Number(item?.value?.market_price??item?.market_price??item?.value?.marketPrice);
+        if(!(Number.isFinite(v)&&v>0)){
+          try{const quote=await tradeItemPrice(id);v=Number(quote.price);}catch(_){}
+        }
+        if(Number.isFinite(v)&&v>0)fallbackPrices.set(id,v);
+      }
+      const suggested=id=>fallbackPrices.get(id)??null;
       for(const e of events){
         let p=pools.get(e.id)||{qty:0,cost:0,unknown:0,free:0};
         if(e.kind==="buy"){
@@ -5636,7 +5645,7 @@ document.addEventListener('click',function(event){
         openingPreview={...openingPreview,packTypes:packRows.map(p=>({...p})),opened:packRows.reduce((n,p)=>n+p.packs,0)};
         try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(_){}
         renderBatches();
-        throw new Error("Torn suggested value is unavailable for "+packRows.filter(p=>p.unverified).map(p=>p.item).join(", ")+". Existing records preserved; retry when the catalogue is available.");
+        throw new Error("Acquisition cost unavailable: "+packRows.filter(p=>p.unverified).map(p=>p.item+" (#"+p.itemId+"): "+p.unverified+" packs").join(", ")+"; purchase records: "+buyPayload.log.length+"; catalogue items: "+catalogue.size+"; fallback prices: "+fallbackPrices.size+". Existing records preserved.");
       }
       const packsFound=packRows.reduce((n,x)=>n+x.packs,0),previewSpend=packRows.reduce((n,x)=>n+x.spend,0),previewCash=packRows.reduce((n,x)=>n+x.cash,0);
       openingPreview={...openingPreview,opened:packsFound,totalCost:previewSpend,money:previewCash,packTypes:packRows.map(x=>({...x}))};
