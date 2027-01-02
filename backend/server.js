@@ -480,7 +480,8 @@ app.get('/api/log-bank', async (req, res, next) => {
       includeStats ? getLogBankStats() : Promise.resolve(null)
     ]);
     res.set('Cache-Control','no-store');
-    res.json({logs,stats,sync:sync || null,source:'postgresql'});
+    const supplyBackfill = await readState('supply-wallet-backfill-v1');
+    res.json({logs,stats,sync:sync || null,supplyBackfill,source:'postgresql'});
   } catch(error) { next(error); }
 });
 
