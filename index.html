@@ -5674,7 +5674,7 @@ document.addEventListener('click',function(event){
       // cursor before the central log bank was populated. Replay the supported
       // history window once; already-saved batch IDs are skipped below, so no
       // batch or ledger transaction is duplicated or deleted.
-      if(!state || state.schemaVersion!==5 || state.historyStart!==historyStart){
+      if(!state || state.schemaVersion!==6 || state.historyStart!==historyStart){
         const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply history recovery");
         // Import available recent logs immediately. A completed backfill triggers
         // a separate replay so older recovered records are not missed.
@@ -5682,7 +5682,7 @@ document.addEventListener('click',function(event){
         // Force a one-time replay after the earlier importer could have advanced
         // its cursor while pack parsing was blocked. Saved batch windows are
         // detected below and skipped, so this does not duplicate completed work.
-        state={schemaVersion:5,next:historyStart,historyStart};
+        state={schemaVersion:6,next:historyStart,historyStart};
         saveAuto(state);
         if(status)status.textContent="Restarting historical pack import from 29 December UTC; saved batches will be retained.";
       }
@@ -5690,7 +5690,7 @@ document.addEventListener('click',function(event){
       if(!state.backfillReplayed){
         const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply recovery status");
         if(probe.supplyBackfill?.done){
-          state={schemaVersion:5,next:historyStart,historyStart,backfillReplayed:true};
+          state={schemaVersion:6,next:historyStart,historyStart,backfillReplayed:true};
           saveAuto(state);
         }
       }
@@ -5758,6 +5758,28 @@ document.addEventListener('click',function(event){
   });
   setTimeout(()=>{void autoSupply();},3000);
   setInterval(()=>{void autoSupply();},60*1000);
+  // Independent, read-only opening count from the central bank. This is not
+  // a financial ledger: missing rewards/costs must never be invented.
+  let bankOpeningCounts=null, bankCountBusy=false;
+  async function refreshBankOpeningCounts(){
+    if(bankCountBusy)return;
+    bankCountBusy=true;
+    try{
+      const from=Date.parse("2026-12-29T00:00:00Z")/1000,to=Math.floor(Date.now()/1000);
+      const logs=await fetchSupplyBankLogs(from,to);
+      if(logs.length>=5000)throw Error("Opening count exceeds the bank response limit");
+      const unique=new Map();
+      for(const log of logs){
+        const id=String(log.id??""),itemId=Number(log.data?.item),time=Number(log.timestamp);
+        if(id&&Number.isSafeInteger(itemId)&&itemId>0&&Number.isFinite(time))unique.set(id,{itemId,day:new Date(time*1000).toISOString().slice(0,10)});
+      }
+      bankOpeningCounts=[...unique.values()];
+      renderBatches();
+    }catch(e){console.warn("Opening count refresh deferred",e.message);}
+    finally{bankCountBusy=false;}
+  }
+  setTimeout(()=>void refreshBankOpeningCounts(),4000);
+  setInterval(()=>void refreshBankOpeningCounts(),60000);
   function renderBatches() {
     const source=Array.isArray(reconciledSupplyBatches)?reconciledSupplyBatches:batches;
     const n=v=>Number.isFinite(Number(v))?Number(v):0, rows=b=>Array.isArray(b?.packTypes)?b.packTypes:[], items=b=>Array.isArray(b?.items)?b.items:[];
@@ -5872,6 +5894,24 @@ document.addEventListener('click',function(event){
        if(listNode)listNode.innerHTML=completeness.map(x=>"<li><strong>"+esc(x.state)+" — "+esc(x.label)+":</strong> "+esc(x.detail)+"</li>").join("");
      }
 
+    // Show verified bank counts even while reward/cost imports are pending.
+    let bankNotice=$("supplyBankCountNotice");
+    if(!bankNotice){
+      const target=$("supplyDailyOpened");
+      if(target&&target.parentElement){
+        bankNotice=document.createElement("p");bankNotice.id="supplyBankCountNotice";
+        bankNotice.className="small";target.parentElement.appendChild(bankNotice);
+      }
+    }
+    if(bankNotice&&bankOpeningCounts){
+      const bankDay=bankOpeningCounts.filter(x=>x.day===selectedDay);
+      const names=new Map([[1082,"Zip Wallet"],[1083,"Clutch"]]);
+      const counts=new Map();
+      for(const x of bankDay)counts.set(x.itemId,(counts.get(x.itemId)||0)+1);
+      bankNotice.textContent="Central log bank: "+bankDay.length+" openings on "+selectedDay+" UTC ("+
+        [...counts].map(([id,q])=>(names.get(id)||"Item #"+id)+": "+q).join(", ")+
+        "). Saved financial batches may still be catching up.";
+    }
     const dailyBought=typeRows.reduce((sum,p)=>sum+p.purchased,0),dailyFound=typeRows.reduce((sum,p)=>sum+p.found,0),dailyUnclassified=Math.max(0,dailyPacks-dailyBought-dailyFound);
     txt("supplyDailyOpened",dailyPacks.toLocaleString());txt("supplyDailyBoughtFound",dailyBought.toLocaleString()+" / "+dailyFound.toLocaleString());
     txt("supplyPackSpend",dailyUnknown?"Unverified":cash(dailySpend));txt("supplyNetCost",dailyUnknown?"Unverified":cash(dailyNet));txt("supplyCashRecovered",cash(dailyCash));
