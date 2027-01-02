@@ -209,7 +209,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="grid" id="cashFlowMetrics" style="margin:12px 0"></div>
 <div class="tablewrap"><table><thead><tr><th>Source / destination</th><th>Money in</th><th>Money out</th><th>Net</th></tr></thead><tbody id="cashFlowRows"></tbody></table></div>
 <p class="small">Sale fees are shown separately. Supply-pack reward allocations are not cash purchases. Unrecorded activity is excluded.</p></div>
-<div class="section" id="dashboardTradingReport"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
+<div class="section" id="dashboardTradingReport"><h2>Trading report</h2><div class="small">TCT calendar periods · realized trading profit excludes unknown-cost sales.</div><div class="controls" style="margin:10px 0"><select id="reportRange"><option value="day">Today</option><option value="week">This week (Monday start)</option><option value="month">This month</option><option value="all">All history</option></select></div><div class="section" style="margin:10px 0"><h3>Stored Torn transaction totals</h3><p class="small">Direct from the central log bank · UTC · independent of local cost basis. Net receipts use the recorded transaction totals.</p><div class="grid" id="bankFinancialMetrics"></div><p class="small" id="bankFinancialStatus">Loading stored transactions…</p></div><div class="grid" id="reportMetrics"></div><div id="reportBreakdown"></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Realized profit</th><th>ROI</th></tr></thead><tbody id="reportItems"></tbody></table></div></div>
 <div class="section" id="dashboardLedgerAudit"><h2>Transaction accuracy check</h2><p class="small">Read-only checks; no transactions or inventory are changed.</p><button class="btn" type="button" id="runLedgerAudit">Check records</button><div id="ledgerAudit" class="small"></div></div>
 <div class="section" id="capitalOverview"><h2>Capital overview</h2><div class="grid">
 <div class="card"><div class="metric-label">Capital in inventory</div><div class="metric" id="capCost">—</div><div class="small">Recorded remaining cost; may include estimated costs</div></div>
@@ -3548,9 +3548,51 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     $("cashFlowMetrics").innerHTML=metric("Money in",incoming)+metric("Money out",outgoing)+metric("Net cash movement",incoming-outgoing);
     $("cashFlowRows").innerHTML=groups.size?[...groups.entries()].sort((a,b)=>(b[1].in+b[1].out)-(a[1].in+a[1].out)).map(([label,g])=>'<tr><td>'+escapeHtml(label)+'</td><td>'+fmt(g.in)+'</td><td>'+fmt(g.out)+'</td><td>'+fmt(g.in-g.out)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">No recorded cash movements in this period.</td></tr>';
   }
+  let bankFinancialRows = null, bankFinancialError = null, bankFinancialBusy = false;
+  async function refreshBankFinancials() {
+    if (bankFinancialBusy) return;
+    bankFinancialBusy = true;
+    try {
+      const response = await fetch(TORN_API_BASE + "/api/log-bank?log=1112,1225,4201,1113,4210,4211,1226&limit=5000&stats=0", {cache:"no-store"});
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.logs)) throw Error(data.error || "Log bank unavailable");
+      bankFinancialRows = data.logs;
+      bankFinancialError = null;
+    } catch (e) { bankFinancialError = String(e.message || e); }
+    finally { bankFinancialBusy = false; renderBankFinancials(); }
+  }
+  function renderBankFinancials() {
+    const el=$("bankFinancialMetrics"), status=$("bankFinancialStatus"), sel=$("reportRange");
+    if (!el || !status || !sel) return;
+    if (bankFinancialError) { status.textContent="Could not load stored transactions: "+bankFinancialError; return; }
+    if (!bankFinancialRows) return;
+    const now=new Date(), start=new Date(tctDay(now)+"T00:00:00Z");
+    if(sel.value==="week")start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
+    if(sel.value==="month")start.setUTCDate(1);
+    const cutoff=sel.value==="all"?0:start.getTime();
+    let spend=0,gross=0,net=0,fees=0,bought=0,sold=0,missing=0;
+    for(const row of bankFinancialRows) {
+      const time=Number(row.timestamp)*1000, type=Number(row.log?.id ?? row.log ?? row.details?.id);
+      if(!Number.isFinite(time)||time<cutoff||time>now.getTime())continue;
+      const d=row.data||{}, total=Number(d.cost_total), each=Number(d.cost_each);
+      const purchase=[1112,1225,4201].includes(type), sale=[1113,4210,4211,1226].includes(type);
+      if(!purchase&&!sale)continue;
+      const lines=Array.isArray(d.items)?d.items:[];
+      const qty=lines.length?lines.reduce((n,x)=>n+(Number(x.qty??x.quantity)||0),0):Number(d.quantity??d.amount??1);
+      if(!Number.isFinite(total)||total<0||!Number.isFinite(qty)||qty<=0){missing++;continue;}
+      if(purchase){spend+=total;bought+=qty;}
+      else {
+        const g=Number.isFinite(each)&&each>=0?each*qty:total+(Number(d.fee)||0);
+        gross+=g;net+=total;fees+=Math.max(0,g-total);sold+=qty;
+      }
+    }
+    const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+value+'</div></div>';
+    el.innerHTML=metric("Purchase spend",fmt(spend))+metric("Gross sales",fmt(gross))+metric("Recorded sale fees",fmt(fees))+metric("Net sale receipts",fmt(net))+metric("Net cash movement",fmt(net-spend))+metric("Units bought / sold",bought.toLocaleString()+" / "+sold.toLocaleString());
+    status.textContent="Stored Torn activity · "+bankFinancialRows.length+" records loaded"+(bankFinancialRows.length>=5000?" · 5,000-record limit reached; totals may be incomplete":"")+(missing?" · "+missing+" incomplete records excluded":"")+" · Profit and ROI require acquisition cost basis.";
+  }
   function renderPeriodReport(){
     const sel=$("reportRange");if(!sel)return;
-    if(!sel.dataset.bound){sel.dataset.bound="1";sel.addEventListener("change",renderPeriodReport);$("runLedgerAudit").addEventListener("click",auditLedger);}
+    if(!sel.dataset.bound){sel.dataset.bound="1";sel.addEventListener("change",renderPeriodReport);sel.addEventListener("change",renderBankFinancials);$("runLedgerAudit").addEventListener("click",auditLedger);}
     const now=new Date(), day=tctDay(now), start=new Date(day+"T00:00:00Z");
     if(sel.value==="week")start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
     if(sel.value==="month")start.setUTCDate(1);
@@ -3573,6 +3615,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const sorted=[...days.entries()].sort((a,b)=>b[1]-a[1]);
     $("reportBreakdown").textContent=sales? sales+" sales · "+units+" units sold · Best day: "+sorted[0][0]+" ("+fmt(sorted[0][1])+")":"No sales in this period.";
   }
+  setTimeout(()=>{void refreshBankFinancials();}, 1500);
+  setInterval(()=>{if(!document.hidden)void refreshBankFinancials();},60000);
   function auditLedger(){
     const seen=new Set(),duplicates=[],issues=[];
     for(const tx of ledger.transactions||[]){
