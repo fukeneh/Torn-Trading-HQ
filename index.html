@@ -200,6 +200,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Reward market value</div><div class="metric" id="dashboardSupplyTotalRewards">Loading…</div></div>
 <div class="card"><div class="metric-label">Estimated profit</div><div class="metric" id="dashboardSupplyTotalProfit">Loading…</div></div>
 </div><p class="small">Cumulative totals use reconciled saved opening batches. Today's activity is shown separately below.</p></div>
+<div class="section" id="supplyUtcDays"><h2>Supply packs — UTC daily reports</h2>
+<p class="small">One reporting period per UTC calendar day, starting December 29, 2026. Daily figures below use the existing reconciled opening records; source batches are not reporting periods. Unclassified records are shown separately. Closed days can still be corrected by late-arriving logs.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>UTC day</th><th>Status</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Spend</th><th>Cash recovered</th><th>Reward value</th><th>Est. profit</th><th>Source batches</th></tr></thead><tbody id="supplyUtcDayRows"></tbody></table></div></div>
 <div class="section" id="dashboardSupplyCompleteness"><h2>Daily Supply Pack data check</h2><p class="small" id="dashboardSupplyCompletenessStatus">Waiting for Supply Packs report…</p><ul id="dashboardSupplyCompletenessList" class="small"></ul></div>
 <div class="section" id="dashboardPackDailyDetails" hidden><div class="row"><h2>Today (UTC) — supply-pack source breakdown</h2><button type="button" class="btn" id="dashboardPackDailyClose">Close</button></div><p class="small">Each row is a saved opening batch in the current UTC day. Reward values are calculated from recorded reward quantities multiplied by the market price saved with that batch. This is an audit view of the records currently stored by the app.</p><div class="tablewrap"><table><thead><tr><th>Opening batch</th><th>Packs opened</th><th>Purchased</th><th>Found</th><th>Purchase cost</th><th>Cash found</th><th>Reward item value</th></tr></thead><tbody id="dashboardPackBatchRows"></tbody></table></div><h3>Reward item valuation</h3><div class="tablewrap"><table><thead><tr><th>Batch</th><th>Reward</th><th>Quantity</th><th>Market price / item</th><th>Calculated value</th></tr></thead><tbody id="dashboardPackRewardRows"></tbody></table></div><p class="small" id="dashboardPackAuditNote"></p></div>
 <div class="section" id="networthAudit"><h2>Daily net worth</h2><p class="small">Independent Torn net worth observations · UTC days · first and latest recorded values. Changes include non-trading activity and market valuations.</p><div id="networthStatus" class="small">Loading net worth history…</div><div class="tablewrap"><table><thead><tr><th>UTC day</th><th>First observed</th><th>Latest observed</th><th>Change</th></tr></thead><tbody id="networthRows"></tbody></table></div></div>
@@ -5926,9 +5929,22 @@ document.addEventListener('click',function(event){
       }
       return [...out.values()];
     };
+    // Calendar-day reporting is a view of the reconciled records, never a new opening batch.
+    // Do not mutate or delete the underlying history.
+    const utcToday=new Date().toISOString().slice(0,10);
+    const dayRows=[];
+    for(let ms=Date.parse("2026-12-29T00:00:00Z");ms<=Date.parse(utcToday+"T00:00:00Z");ms+=86400000){
+      const key=new Date(ms).toISOString().slice(0,10), list=data.filter(b=>day(b)===key);
+      const sum=fn=>list.reduce((v,b)=>v+fn(b),0);
+      const countType=k=>sum(b=>rows(b).reduce((v,p)=>v+n(p[k]),0));
+      const st=sum(spend), cashBack=sum(recovered), rewards=sum(value);
+      const profit=rewards-Math.max(0,st-cashBack);
+      dayRows.push("<tr><td>"+key+"</td><td>"+(key===utcToday?"Running":"Closed")+"</td><td>"+sum(packs)+"</td><td>"+countType("purchased")+"</td><td>"+countType("found")+"</td><td>"+cash(st)+"</td><td>"+cash(cashBack)+"</td><td>"+cash(rewards)+"</td><td>"+cash(profit)+"</td><td>"+list.length+"</td></tr>");
+    }
+    html("supplyUtcDayRows",dayRows.join(""));
     const today=new Date().toISOString().slice(0,10),selector=$("supplyReportDay");
     if(selector){
-      const dates=[...new Set(data.map(day).filter(d=>d!=="Unknown date"&&d<today))].sort().reverse();
+      const dates=[]; for(let ms=Date.parse(today+"T00:00:00Z")-86400000;ms>=Date.parse("2026-12-29T00:00:00Z");ms-=86400000) dates.push(new Date(ms).toISOString().slice(0,10));
       const opts=[["today","Today (UTC)"],...dates.map(d=>[d,d+" (UTC)"])];
       const sig=opts.map(x=>x[0]).join(","),selected=selector.value||"today";
       if(selector.dataset.days!==sig){selector.innerHTML=opts.map(x=>"<option value=\""+esc(x[0])+"\">"+esc(x[1])+"</option>").join("");selector.value=opts.some(x=>x[0]===selected)?selected:"today";selector.dataset.days=sig;}
