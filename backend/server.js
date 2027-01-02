@@ -853,7 +853,8 @@ function logEntriesFrom(payload) {
   const candidates = [payload?.log, payload?.logs, payload?.data?.log, payload?.user?.log];
   for (const value of candidates) {
     if (Array.isArray(value)) return value;
-    if (value && typeof value === 'object') return Object.values(value);
+    if (value && typeof value === 'object') return Object.entries(value).map(([id, entry]) =>
+      entry && typeof entry === 'object' ? {...entry, id:entry.id ?? id} : entry);
   }
   return [];
 }
