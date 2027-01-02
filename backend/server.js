@@ -959,7 +959,7 @@ async function recoverRecentSupplyLogs() {
     for (let group = 0; group < groups.length; group++) {
     const stateKey = 'supply-recovery-v3-' + group;
     const state = await readState(stateKey) || {};
-    const from = Math.max(0, Number(state.cursor) || now-7200);
+    const from = Math.max(0, state.query ? (Number(state.cursor) || now-7200) : Math.min(Number(state.cursor) || now, now-7200));
     const to = Number(state.to) || now;
     const query = state.query ? new URLSearchParams(state.query) : new URLSearchParams({
       log:groups[group],
