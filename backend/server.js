@@ -1131,14 +1131,19 @@ async function captureUtcWallet(day) {
 function scheduleUtcWallet(){
  const now=Date.now(), next=(Math.floor(now/86400000)+1)*86400000;
  setTimeout(()=>{
-  void captureUtcWallet(new Date(next).toISOString().slice(0,10));
+  const day=new Date(next).toISOString().slice(0,10);
+  void captureUtcWallet(day);
+  // Retry transient failures within the opening minute, without overwriting a snapshot.
+  for (const delay of [10000,30000,50000]) setTimeout(()=>{void captureUtcWallet(day);},delay).unref();
   scheduleUtcWallet();
  },Math.max(0,next-now)).unref();
 }
 scheduleUtcWallet();
+// A restart during the opening minute may still recover a near-boundary observation.
+if(new Date().getUTCHours()===0 && new Date().getUTCMinutes()===0) void captureUtcWallet(new Date().toISOString().slice(0,10));
 app.get('/api/wallet-opening/:day',async(req,res,next)=>{
  try{
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(req.params.day)) return res.status(400).json({error:'Invalid UTC day'});
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(req.params.day)) return res.status(400).json({error:'Invalid UTC day'});
   if(!await initStorage()) return res.status(503).json({error:'Database unavailable'});
   const snapshot=await readState('wallet-opening-v1-'+req.params.day);
   res.set('Cache-Control','no-store').json({snapshot:snapshot??null});
