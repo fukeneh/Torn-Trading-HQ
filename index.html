@@ -6815,10 +6815,10 @@ window.addEventListener("load",()=>{
   let selected=zones.includes(saved)?saved:(zones.includes(detected)?detected:"UTC");
   zoneSelect.innerHTML=zones.map(zone=>'<option value="'+zone.replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'">'+zone.replace(/_/g," ")+'</option>').join("");
   zoneSelect.value=selected;
-  const format=(date,zone)=>new Intl.DateTimeFormat(undefined,{timeZone:zone,dateStyle:"full",timeStyle:"medium"}).format(date);
+  const format=(date,zone,utc=false)=>new Intl.DateTimeFormat("en-US",{timeZone:zone,weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",...(utc?{hourCycle:"h23"}:{hour12:true})}).format(date);
   function render(){
     const now=new Date();
-    utcNode.textContent=format(now,"UTC");
+    utcNode.textContent=format(now,"UTC",true);
     localNode.textContent=format(now,selected);
   }
   zoneSelect.addEventListener("change",()=>{
