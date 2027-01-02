@@ -6911,4 +6911,15 @@ document.addEventListener("click", function(event) {
   link.relList.add("noopener", "noreferrer");
 }, true);
 </script>
+<script>
+// All expandable panels start collapsed on a fresh load or restored page.
+(function(){
+  function collapseAll(){
+    document.querySelectorAll("details[open]").forEach(panel=>{panel.open=false;});
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",collapseAll,{once:true});
+  else collapseAll();
+  window.addEventListener("pageshow",collapseAll);
+})();
+</script>
 </body></html>
