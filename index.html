@@ -5713,13 +5713,14 @@ document.addEventListener('click',function(event){
       status.textContent="Reading individual supply-pack opening records from "+new Date(w.from*1000).toISOString()+"…";
       let found=false,allLogs=[],tooMany=false;
       allLogs=await fetchSupplyBankLogs(w.from,w.to);
+      const rawLogCount=allLogs.length;
       // Only unrecorded openings may create new rewards or ledger entries.
       const uniqueLogs=new Map();
       for(const log of allLogs){const lid=String(log.id??"");if(lid&&!recordedIds.has(lid))uniqueLogs.set(lid,log);}
       allLogs=[...uniqueLogs.values()];
       if(batches.some(b=>b.openingId===id)&&allLogs.length)id=baseId+"-recovery-"+encodeURIComponent(String(allLogs[0].id));
       found=allLogs.length>0;
-      if(allLogs.length>=5000)tooMany=true;
+      if(rawLogCount>=5000)tooMany=true;
       if(tooMany){
         const span=w.to-w.from;
         if(span<60)throw new Error("A one-minute central-bank window still exceeds 5,000 records. Automatic import needs a narrower time window.");
