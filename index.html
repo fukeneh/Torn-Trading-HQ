@@ -5291,7 +5291,21 @@ document.addEventListener('click',function(event){
         }
       }
     }
-    return saved.filter(b=>!duplicateManual.has(b.id||b.openingId));
+    // Automatic sync windows can overlap as new logs arrive. Prefer the
+    // most complete batch when every opening ID in another batch is covered.
+    // Preserve stored revisions and never discard partially overlapping batches.
+    const candidates=saved.filter(b=>!duplicateManual.has(b.id||b.openingId));
+    const covered=new Set(), excluded=new Set();
+    const ranked=candidates.map((b,i)=>({b,i,ids:logIds(b)}))
+      .sort((a,b)=>b.ids.size-a.ids.size || a.i-b.i);
+    for(const {b,ids} of ranked){
+      if(!String(b.openingId||"").startsWith("auto-supply-") || !ids.size)continue;
+      if(ids.size===packCount(b) && [...ids].every(id=>covered.has(id))){
+        excluded.add(b.id||b.openingId);continue;
+      }
+      for(const id of ids)covered.add(id);
+    }
+    return candidates.filter(b=>!excluded.has(b.id||b.openingId));
   }
   window.getSupplyPackDailyTypeStats = function(dayKey) {
     let saved=reconciledSupplyBatches||batches;
