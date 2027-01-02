@@ -6017,7 +6017,7 @@ document.addEventListener('click',function(event){
       }
     }
     const typeRows=[...dailyTypes.values()].sort((a,b)=>a.item.localeCompare(b.item));
-    html("supplyCurrentPackRows",typeRows.filter(p=>!/^unclassified\b/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
+    html("supplyCurrentPackRows",typeRows.filter(p=>!/^unclassified\b/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+p.found+(p.unverified?" + "+p.unverified+" pending":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
     empty("supplyCurrentPacksEmpty",!typeRows.some(p=>!/^unclassified\b/i.test(p.item)));
     const dailyItems=aggregate(savedDaily);
     if(preview)for(const x of aggregate([{items:openingPreview.items||[],totalCost:0,cashRecovered:0}])){
@@ -6035,8 +6035,10 @@ document.addEventListener('click',function(event){
      else completeness.push({label:"Opening records",state:"Available",detail:savedDaily.length+" saved batch(es)"+(preview?" plus active session preview.":".")});
      const hasPackTypes=savedDaily.some(b=>Array.isArray(b.packTypes)&&b.packTypes.length)||(preview&&(openingPreview.packTypes||[]).length);
      completeness.push({label:"Pack type and quantity breakdown",state:hasPackTypes?"Available":"Missing",detail:hasPackTypes?"Pack types and opened counts are present.":"Opening records do not contain pack-type detail."});
+     const missingBankRows=[...bankDayCounts.entries()].map(([id,count])=>{const matched=typeRows.filter(p=>Number(p.itemId)===id).reduce((s,p)=>s+n(p.unverified),0);return {id,count,matched};}).filter(x=>x.matched>0);
+     for(const x of missingBankRows)completeness.push({label:"Pack #"+x.id+" reconciliation",state:"Needs investigation",detail:x.matched+" opening(s) have no reconciled financial record in the saved batches. The central bank contains "+x.count+" opening(s) for this UTC day. Check the opening log IDs against saved batch IDs and the purchase/reward import; a count alone does not establish acquisition cost or found status."});
      const unknownCount=savedDaily.reduce((s,b)=>s+(b.packTypes||[]).reduce((v,p)=>v+n(p.unverified),0),0)+(preview?(openingPreview.packTypes||[]).reduce((s,p)=>s+n(p.unverified),0):0);
-     completeness.push({label:"Acquisition cost",state:dailyUnknown?"Unverified":"Available",detail:dailyUnknown?(unknownCount+" pack(s) have unverified acquisition cost."):"Recorded acquisition spend is available."});
+     completeness.push({label:"Acquisition cost",state:dailyUnknown?"Unverified":"Available",detail:dailyUnknown?(unknownCount+" saved pack(s) lack verified acquisition cost; bank-only openings may also be awaiting import. See reconciliation checks above."):"Recorded acquisition spend is available."});
      const hasRewards=dailyItems.length>0;
      completeness.push({label:"Reward records",state:hasRewards?"Available":savedDaily.length?"Missing":"Pending",detail:hasRewards?dailyItems.reduce((s,x)=>s+x.quantity,0)+" reward item(s) recorded.":savedDaily.length?"Opening batches exist but contain no reward items.":"No reward records for this UTC day."});
      const unpriced=dailyItems.filter(x=>!x.priced||!Number(x.value)).length;
