@@ -3574,7 +3574,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     for(const row of bankFinancialRows) {
       const time=Number(row.timestamp)*1000, type=Number(row.log?.id ?? row.log ?? row.details?.id);
       if(!Number.isFinite(time)||time<cutoff||time>now.getTime())continue;
-      const d=row.data||{}, total=Number(d.cost_total), each=Number(d.cost_each);
+      const d=row.data||{}, total=Number(d.cost_total ?? d.total_value), each=Number(d.cost_each ?? d.value_each);
       const purchase=[1112,1225,4201].includes(type), sale=[1113,4210,4211,1226].includes(type);
       if(!purchase&&!sale)continue;
       const lines=Array.isArray(d.items)?d.items:[];
