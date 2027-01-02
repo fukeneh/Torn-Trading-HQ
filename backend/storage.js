@@ -96,6 +96,53 @@ export async function readLogs({from = null, to = null, types = [], limit = 1000
   `, [from, to, safeTypes, safeLimit]);
   return result.rows.map(row => ({...row.payload, id:row.id, log:row.log ?? row.payload?.log ?? row.payload?.details?.id, timestamp:Number(row.timestamp)}));
 }
+// Supply reporting reads from its own database. Mirror the requested source
+// window from the central bank first so older activity is recovered as well as
+// future inserts; Torn log_id is the immutable deduplication key.
+export async function readSupplyLogs({from = null, to = null, types = [], limit = 1000} = {}) {
+  if (!await initStorage()) return [];
+  const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 1000));
+  const safeTypes = (Array.isArray(types) ? types : []).map(Number).filter(x => Number.isSafeInteger(x) && x > 0);
+  const source = await readLogs({from,to,types:safeTypes,limit:safeLimit});
+  const db = supplyPool || pool;
+  if (db !== pool) {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS hq_logs (
+        log_id text PRIMARY KEY, log_type integer, occurred_at timestamptz NOT NULL,
+        payload jsonb NOT NULL, stored_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS hq_logs_time_type ON hq_logs(occurred_at, log_type);
+    `);
+  }
+  if (source.length) {
+    const rows = source.map(x => ({
+      log_id:String(x.id),
+      log_type:Number(x.log?.id ?? x.log ?? x.details?.id ?? x.type?.id ?? x.type) || null,
+      occurred_at:new Date(Number(x.timestamp) * 1000),
+      payload:x
+    }));
+    await db.query(`
+      INSERT INTO hq_logs(log_id,log_type,occurred_at,payload)
+      SELECT x.log_id,x.log_type,x.occurred_at,x.payload
+      FROM jsonb_to_recordset($1::jsonb) AS x(
+        log_id text, log_type integer, occurred_at timestamptz, payload jsonb)
+      ON CONFLICT(log_id) DO UPDATE SET
+        log_type=COALESCE(hq_logs.log_type,EXCLUDED.log_type)
+      WHERE hq_logs.log_type IS NULL AND EXCLUDED.log_type IS NOT NULL
+    `,[JSON.stringify(rows)]);
+  }
+  const result = await db.query(`
+    SELECT log_id AS id,log_type AS log,
+      floor(extract(epoch from occurred_at))::bigint AS timestamp,payload
+    FROM hq_logs
+    WHERE ($1::bigint IS NULL OR occurred_at >= to_timestamp($1))
+      AND ($2::bigint IS NULL OR occurred_at <= to_timestamp($2))
+      AND (cardinality($3::int[])=0 OR log_type=ANY($3::int[]))
+    ORDER BY occurred_at DESC,log_id DESC LIMIT $4
+  `,[from,to,safeTypes,safeLimit]);
+  return result.rows.map(row=>({...row.payload,id:row.id,log:row.log ?? row.payload?.log ?? row.payload?.details?.id,timestamp:Number(row.timestamp)}));
+}
+
 export async function getLogBankVersion() {
   if (!await initStorage()) return null;
   const result = await pool.query('SELECT max(stored_at) AS version FROM hq_logs');
