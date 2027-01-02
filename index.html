@@ -5330,6 +5330,11 @@ document.addEventListener('click',function(event){
         if(supplyUploaded.get(batch.id)===JSON.stringify(batch))continue;
         const body=JSON.stringify({batch,expected});
         const response=await fetch(API+"/api/supply-history",{method:"POST",headers:{"Content-Type":"application/json"},body});
+        if(response.status===429){
+          const seconds=Math.max(1,Number(response.headers.get("Retry-After"))||60);
+          throw Error("History sync rate limited; retry after "+seconds+" seconds. Local records retained");
+        }
+        if(!response.ok && response.status!==409)throw Error("History upload failed (HTTP "+response.status+"); local records retained");
         const result=await response.json();
         if(response.status===409){supplyConflicts.add(batch.id);continue;}
         if(!response.ok||!result.revision)throw Error("History upload failed (HTTP "+response.status+"): "+String(result.error||result.details||"No revision returned"));
