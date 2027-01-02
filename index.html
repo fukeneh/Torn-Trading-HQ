@@ -369,7 +369,6 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <button type="button" class="card session-drill" data-session-detail="profit" aria-expanded="false"><div class="metric-label">Realized profit ▾</div><div class="metric" id="sessionProfit">$0</div><div class="small">After sale fees and cost of goods sold</div></button>
     <button type="button" class="card session-drill" data-session-detail="cogs" aria-expanded="false"><div class="metric-label">Cost of goods sold ▾</div><div class="metric" id="sessionCogs">$0</div><div class="small" id="sessionCogsUnits">0 known-cost items sold</div></button>
     <button type="button" class="card session-drill" data-session-detail="roi" aria-expanded="false"><div class="metric-label">Session ROI ▾</div><div class="metric" id="sessionRoi">—</div><div class="small">Based on known cost of items sold</div></button>
-    <button type="button" class="card session-drill" data-session-detail="cash" aria-expanded="false"><div class="metric-label">Cash on hand ▾</div><div class="metric" id="sessionCash">Checking…</div><div class="small">Current Torn wallet balance</div></button>
     <button type="button" class="card session-drill" data-session-detail="position" aria-expanded="false"><div class="metric-label">Session position vs start ▾</div><div class="metric" id="sessionPosition">—</div><div class="small" id="sessionPositionNote">Cash plus remaining session stock at cost</div></button>
   </div>
   <div class="section" id="sessionDetailPanel" hidden><div class="row"><h3 id="sessionDetailTitle">Calculation breakdown</h3><button type="button" class="btn" id="closeSessionDetail">Close</button></div><div id="sessionDetailContent"></div></div>
@@ -4550,7 +4549,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     $("sessionCogsUnits").textContent = knownCostUnits.toLocaleString() + " known-cost items sold";
     $("sessionRoi").textContent = t.cost > 0 ? pct(t.roiProfit/t.cost*100) : "—";
     const shownCash = shown ? (shown.endedAt ? (shown.endingCash ?? null) : currentCash) : currentCash;
-    $("sessionCash").textContent = shownCash == null ? "Unavailable" : fmt(shownCash);
+
     const remainingSessionCost = Math.max(0, t.buy - t.cost);
     const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
