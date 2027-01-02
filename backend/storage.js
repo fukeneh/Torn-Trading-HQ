@@ -245,3 +245,17 @@ export async function writeSupplyBatch(id,revision,payload,expected){
     await c.query('COMMIT'); return {conflict:false,revision};
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
+
+ // Daily extrema are derived from stored observations; no extra Torn API calls.
+ export async function readDailyMarketPrices(itemId) {
+   const id=Number(itemId);
+   if (!Number.isSafeInteger(id)||id<1||!await initStorage()) return [];
+   const r=await priceDb.query(`
+     SELECT (observed_at AT TIME ZONE 'UTC')::date::text AS day,
+       min(price) AS low, max(price) AS high, count(*)::int AS observations,
+       min(observed_at) AS first_observed, max(observed_at) AS last_observed
+     FROM hq_price_snapshots WHERE item_id=$1 AND source='market'
+     GROUP BY (observed_at AT TIME ZONE 'UTC')::date ORDER BY day DESC
+   `,[id]);
+   return r.rows;
+ }
