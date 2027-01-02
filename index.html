@@ -4448,9 +4448,11 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     try {
       const response = await fetch("https://torn-trading-hq-api.onrender.com/api/cash", {cache:"no-store", signal:AbortSignal.timeout(12000)});
       const data = await response.json();
-      if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
+      if (!response.ok || data.cash == null || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
       currentCash = Number(data.cash);
       window.tornDashboardCash = currentCash;
+      // Publish live cash immediately, independently of the midnight snapshot request.
+      render();
       const daily = ensureDailySession();
       if (daily.walletOpeningVersion !== 1 || daily.startingCash == null) {
         const day = new Date(Number(daily.startedAt)).toISOString().slice(0,10);
@@ -4475,7 +4477,8 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       if ($("dashboardCash")) $("dashboardCash").textContent = fmt(currentCash);
       if ($("dashboardCashUpdated")) $("dashboardCashUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
       return currentCash;
-    } catch (_) {
+    } catch (error) {
+      console.warn("Wallet refresh:", error.message);
       if ($("dashboardCash") && currentCash == null) $("dashboardCash").textContent = "Unavailable";
       if ($("dashboardCashUpdated") && currentCash == null) $("dashboardCashUpdated").textContent = "Torn API money access may be required";
       return currentCash;
