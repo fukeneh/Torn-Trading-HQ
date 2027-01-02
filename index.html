@@ -6314,44 +6314,70 @@ document.addEventListener('click',function(event){
       if(!Array.isArray(payload.log)||payload.log.length>=5000)throw new Error("Torn purchase history response is incomplete.");
       const catalogue=await getTradeCatalogue(),types=new Map();
       const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
-      const allocated=new Map();
-      for(const batch of currentTornSupplyBatches(batches))for(const pack of batch.packTypes||[]){
-        const itemId=Number(pack.itemId)||0;
-        // Newer opening records store consumed Torn purchase-log IDs in openingLogIds.
-        // Older records may instead carry explicit purchaseAllocations.
-        const allocations=Array.isArray(pack.purchaseAllocations)&&pack.purchaseAllocations.length
-          ?pack.purchaseAllocations
-          :(Array.isArray(pack.openingLogIds)?pack.openingLogIds.map(logId=>({logId,allocatedQty:1})):[]);
-        for(const a of allocations){
-          const id=String(a.logId||"");if(!id||!itemId)continue;
-          const row=allocated.get(id)||new Map();
-          row.set(itemId,(row.get(itemId)||0)+Math.max(0,Number(a.allocatedQty)||0));allocated.set(id,row);
-        }
-      }
+      const eligibleBatches=currentTornSupplyBatches(batches);
+      const eligibleOpeningIds=new Set(eligibleBatches.flatMap(batch=>(batch.packTypes||[]).flatMap(pack=>(pack.openingLogIds||[]).map(String))));
+      const openingHistory=await fetchSupplyBankLogs(from,to);
+      const events=[];
+      const validAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
       for(const entry of payload.log){
         if(![1112,1225,4201].includes(Number(entry?.log??entry?.details?.id)))continue;
-        const data=entry.data||{},lines=Array.isArray(data.items)?data.items:[];
+        const data=entry.data||{},lines=Array.isArray(data.items)?data.items:(data.item!=null?[{id:data.item,qty:data.quantity??1}]:[]);
         for(const line of lines){
           const id=Number(line?.id??line?.item_id),qty=Number(line?.qty??line?.quantity??1),item=catalogue.get(String(id));
           if(!Number.isSafeInteger(id)||!Number.isSafeInteger(qty)||qty<1||!item)continue;
-          const category=packCategory(item);
-          const knownPack=batches.some(b=>(b.packTypes||[]).some(p=>Number(p.itemId)===id));
+          const category=packCategory(item),knownPack=eligibleBatches.some(batch=>(batch.packTypes||[]).some(pack=>Number(pack.itemId)===id));
           if(!knownPack&&!category.includes("supply pack"))continue;
-          const validAmount=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>=0;const each=Number(data.cost_each),total=Number(data.cost_total),unit=validAmount(data.cost_each)?each:(lines.length===1&&validAmount(data.cost_total)?total/qty:NaN);
-          if(!Number.isFinite(unit)||unit<0)continue;
+          const each=Number(data.cost_each),total=Number(data.cost_total);
+          const unit=validAmount(data.cost_each)?each:(lines.length===1&&validAmount(data.cost_total)?total/qty:null);
           const key=String(id),row=types.get(key)||{itemId:id,item:item.name||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
-          row.logs++;row.purchased+=qty;row.spend+=qty*unit;
-          const used=Math.min(qty,allocated.get(String(entry.id))?.get(id)||0);
-          row.opened+=used;row.remaining+=qty-used;row.remainingCost+=(qty-used)*unit;
+          row.logs++;row.purchased+=qty;if(unit!==null)row.spend+=qty*unit;
           types.set(key,row);
+          events.push({kind:"purchase",id,qty,unit,time:Number(entry.timestamp)||0,logId:String(entry.id||"")});
         }
       }
-      for(const batch of batches)for(const pack of batch.packTypes||[]){
+      // Match actual opening events to earlier purchase stock by pack type and
+      // timestamp (FIFO). Opening IDs are never mistaken for purchase-log IDs.
+      const openingSeen=new Set();
+      for(const entry of openingHistory){
+        const logId=String(entry?.id||""),id=Number(entry?.data?.item);
+        if(!logId||openingSeen.has(logId)||!eligibleOpeningIds.has(logId)||!Number.isSafeInteger(id)||id<=0)continue;
+        openingSeen.add(logId);
+        events.push({kind:"opening",id,qty:1,time:Number(entry.timestamp)||0,logId});
+      }
+      events.sort((a,b)=>a.time-b.time||(a.kind===b.kind?a.logId.localeCompare(b.logId):(a.kind==="purchase"?-1:1)));
+      const stockLots=new Map();
+      for(const event of events){
+        const key=String(event.id),row=types.get(key);
+        if(!row)continue;
+        const lots=stockLots.get(key)||[];
+        if(event.kind==="purchase"){
+          lots.push({remaining:event.qty,unit:event.unit});
+        }else{
+          // Consume the oldest verified purchase lot first. Unknown-cost lots
+          // still count as purchased stock, but their remaining cost is not fabricated.
+          while(lots.length&&lots[0].remaining<=0)lots.shift();
+          if(lots.length){
+            lots[0].remaining--;row.opened++;
+          }
+        }
+        stockLots.set(key,lots);
+      }
+      for(const [key,row] of types){
+        const lots=stockLots.get(key)||[];
+        row.remaining=lots.reduce((n,lot)=>n+lot.remaining,0);
+        row.remainingCost=lots.reduce((n,lot)=>n+(lot.unit===null?0:lot.remaining*lot.unit),0);
+        row.unknownRemaining=lots.reduce((n,lot)=>n+(lot.unit===null?lot.remaining:0),0);
+      }
+      for(const batch of eligibleBatches)for(const pack of batch.packTypes||[]){
         const id=Number(pack.itemId);if(!id)continue;
-        const row=types.get(String(id))||{itemId:id,item:pack.item||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0};
+        const row=types.get(String(id))||{itemId:id,item:pack.item||("Supply Pack #"+id),logs:0,purchased:0,spend:0,opened:0,remaining:0,remainingCost:0,found:0,unknownRemaining:0};
         row.found+=Number(pack.found)||0;types.set(String(id),row);
       }
-      const inventoryView=window.getSupplyInventorySnapshot?.() || null;
+      let inventoryView=window.getSupplyInventorySnapshot?.() || null;
+      if(!inventoryView?.refreshedAt && typeof window.refreshTornInventoryNow==="function"){
+        await window.refreshTornInventoryNow();
+        inventoryView=window.getSupplyInventorySnapshot?.() || null;
+      }
       const snapshot=inventoryView?.quantities || null;
       const liveStock=id=>{
         if(!snapshot||typeof snapshot!=="object")return null;
