@@ -6818,8 +6818,8 @@ window.addEventListener("load",()=>{
   const format=(date,zone)=>new Intl.DateTimeFormat(undefined,{timeZone:zone,dateStyle:"full",timeStyle:"medium"}).format(date);
   function render(){
     const now=new Date();
-    utcNode.textContent=format(now,"UTC")+" UTC";
-    localNode.textContent=format(now,selected)+" ("+selected+")";
+    utcNode.textContent=format(now,"UTC");
+    localNode.textContent=format(now,selected);
   }
   zoneSelect.addEventListener("change",()=>{
     selected=zones.includes(zoneSelect.value)?zoneSelect.value:"UTC";
