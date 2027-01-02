@@ -5937,7 +5937,7 @@ document.addEventListener('click',function(event){
     if(bankOpeningCounts){
       for(const x of bankOpeningCounts)if(x.day===selectedDay)bankDayCounts.set(x.itemId,(bankDayCounts.get(x.itemId)||0)+1);
       for(const [id,count] of bankDayCounts){
-        const name=String([...inventoryCatalogue,...scannerCatalogue].find(i=>Number(i.id)===id)?.name||({1082:"Zip Wallet",1083:"Clutch"}[id])||("Supply Pack #"+id));
+        const name=String((typeof window.supplyInventoryCatalogue==="function"?window.supplyInventoryCatalogue():[]).find(i=>Number(i.id)===id)?.name||({1082:"Zip Wallet",1083:"Clutch"}[id])||("Supply Pack #"+id));
         const key="name:"+name.trim().toLowerCase().replace(/\\s+/g," ");
         const row=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
         if(count>row.packs){row.unverified+=count-row.packs;row.packs=count;}
