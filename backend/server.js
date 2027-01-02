@@ -902,7 +902,7 @@ async function syncCentralLogBank() {
     const entries = logEntriesFrom(payload);
     const inserted = await saveLogs(entries);
     const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
-    let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
+    let next = entries.length >= 100 ? nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next) : null;
     if (!next && entries.length >= 100) {
       const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
       const lower = Math.max(activation,forwardCursor-1);
@@ -966,7 +966,7 @@ async function recoverRecentSupplyLogs() {
       throw Error('Unrecognized supply log response');
     const entries = logEntriesFrom(payload);
     const inserted = await saveLogs(entries);
-    let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
+    let next = entries.length >= 100 ? nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next) : null;
     if (!next && entries.length >= 100) {
       const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
       if (!Number.isFinite(oldest) || oldest <= from-1) throw Error('Supply recovery pagination requires a cursor');
