@@ -327,8 +327,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <div class="small">Selected categories are scanned first and shown in results. Remaining categories are scanned afterward.</div>
   </div>
   <p class="small" id="gapScanStatus" aria-live="polite">Opening this tab starts a paced full-catalogue scan. You can pause and resume at any time.</p>
-  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="11" class="empty">No scan completed yet.</td></tr></tbody></table></div>
-  <div class="card" style="margin-top:16px"><h3>Low-cost opportunities — $200 and under</h3><div class="small">Additional results from the same scan, using the same profit rules.</div>  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>Listings</th></tr></thead><tbody id="gapCheapRows"><tr><td colspan="11" class="empty">No qualifying low-cost opportunities yet.</td></tr></tbody></table></div></div>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>City sell</th><th>Listings</th></tr></thead><tbody id="gapOpportunityRows"><tr><td colspan="12" class="empty">No scan completed yet.</td></tr></tbody></table></div>
+  <div class="card" style="margin-top:16px"><h3>Low-cost opportunities — $200 and under</h3><div class="small">Additional results from the same scan, using the same profit rules.</div>  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Gap</th><th>Buy range</th><th>Affordable units</th><th>Bulk cost</th><th>Target resale</th><th>Avg. cost</th><th>Max safe buy</th><th>Est. total profit</th><th>ROI</th><th>City sell</th><th>Listings</th></tr></thead><tbody id="gapCheapRows"><tr><td colspan="12" class="empty">No qualifying low-cost opportunities yet.</td></tr></tbody></table></div></div>
   <div class="small">Each deal is sized independently to wallet cash, not combined across deals. Calculations use only listing quantities explicitly returned by Torn; listings without a reported quantity are excluded from unit and profit estimates. Only the cheapest 15 listings are examined for gaps, regardless of quantity. The additional low-cost list shows buy-side prices of $200 or less. Estimated ROI above 300% is excluded. Listings indicate asking prices, not guaranteed sales. Other sellers may undercut you; verify the market before buying. This scanner does not place orders or change inventory.</div>
 </div>
 </section>
@@ -1510,11 +1510,29 @@ function renderGapOpportunities() {
   renderGapTable("gapOpportunityRows",gapOpportunityResults);
   renderGapTable("gapCheapRows",gapCheapResults);
 }
+// City buy-back values are per unit, with no Item Market sale fee.
+function gapCitySellCell(itemId, marketResale) {
+  const item=scannerCatalogue.find(x=>Number(x.id)===Number(itemId));
+  if(!item)return "—";
+  const value=item.value&&typeof item.value==="object"?item.value:{};
+  const raw=value.shops??item.shops??[];
+  const shops=(Array.isArray(raw)?raw:Object.values(raw||{})).filter(x=>x&&typeof x==="object").map(shop=>({
+    price:Number(shop.sell_price??shop.sellPrice??shop.player_sell_price??shop.playerSellPrice??shop.price?.sell_price??shop.price?.sellPrice??shop.price),
+    sid:Number(shop.id??shop.shop_id??shop.shopId),
+    name:String(shop.name??shop.shop_name??shop.shopName??"City Store")
+  })).filter(x=>Number.isFinite(x.price)&&x.price>0).sort((a,b)=>b.price-a.price);
+  const best=shops[0], price=best?.price||cityShopSellPrice(item);
+  if(!(price>0))return "—";
+  const links={100:"bigalgunshop.php",101:"shops.php?step=candy",102:"shops.php?step=clothes",103:"shops.php?step=bitsnbobs",104:"shops.php?step=jewelry",105:"shops.php?step=super",106:"shops.php?step=cyberforce",107:"shops.php?step=docks",108:"shops.php?step=postoffice",109:"shops.php?step=pawnshop",110:"shops.php?step=pharmacy",111:"shops.php?step=nikeh",112:"shops.php?step=recyclingcenter",113:"shops.php?step=printstore"};
+  const path=best&&links[best.sid], url="https://www.torn.com/"+(path||"city.php");
+  const better=price>Number(marketResale)*0.95;
+  return '<a class="inventory-price-link'+(better?' green':'')+'" target="_blank" rel="noopener noreferrer" href="'+url+'" title="Open '+scannerEscapeHtml(best?.name||"Torn City")+' to sell">'+money(price)+' / unit</a>'+(better?'<div class="small green">Better than market after fee</div>':'')+(best?'<div class="small">'+scannerEscapeHtml(best.name)+'</div>':'');
+}
 function renderGapTable(id,results) {
   const body=document.getElementById(id);
   if(!body)return;
   const rows=[...results].filter(d=>gapSelectedCategories===null || gapSelectedCategories.has(d.category || "Other / Uncategorised")).sort((a,b)=>Number(a.roi>1000)-Number(b.roi>1000)||b.profit-a.profit);
-  body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="11" class="empty">No qualifying opportunities in the selected categories yet.</td></tr>';
+  body.innerHTML=rows.length?rows.map(d=>'<tr><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">'+scannerEscapeHtml(d.item)+'</a></td><td class="green">'+pct(d.jump)+'</td><td>'+money(d.lowPrice)+'–'+money(d.maxBuy)+'</td><td>'+d.units.toLocaleString("en-CA")+'</td><td>'+money(d.total)+'</td><td>'+money(d.highPrice)+'</td><td>'+money(d.average)+'</td><td>'+money(d.maxBuy)+'</td><td class="'+(d.profit>0?'green':'red')+'">'+money(d.profit)+'</td><td class="green">'+pct(d.roi)+(d.roi>1000?' <span class="pill yellow" title="Extreme ROI: verify live listings and resale price before buying">VERIFY</span>':'')+'</td><td>'+gapCitySellCell(d.itemId,d.highPrice)+'</td><td><a class="inventory-price-link market" href="'+d.marketUrl+'" target="_blank" rel="noopener noreferrer">Open Market</a></td></tr>').join(""):'<tr><td colspan="12" class="empty">No qualifying opportunities in the selected categories yet.</td></tr>';
 }
 // Revalidate previously found deals before advancing the catalogue scan.
 let gapRecheckCursor=0;
