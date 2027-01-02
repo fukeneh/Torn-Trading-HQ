@@ -35,6 +35,13 @@
    </div>
    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Automatic Torn crime import</strong><div class="small" id="crimeAutoStatus">Connecting to Torn activity logs…</div></div><button class="btn" type="button" id="crimeSyncNow">Sync now</button></div><div class="small">Displays previously collected Torn crime logs and keeps collecting new logs from activation onward. It does not backfill older Torn history. Manually entered and previously saved crime records are preserved.</div></div>
    <div class="controls" style="margin-bottom:14px"><button class="btn primary" data-crime-view="individual">Individual Crimes</button><button class="btn" data-crime-view="organized">Organized Crimes</button><button class="btn" data-crime-view="stats">Crime Statistics</button><button class="btn" id="crimeExport">Export Excel-compatible CSV</button></div>
+   <details class="dashboard-accordion" style="margin:12px 0"><summary>Found supply packs — used</summary>
+    <p class="small">Uses the existing Supply Packs found-and-opened counts. Values below are current market estimates, not reward values or historical sale proceeds.</p>
+    <button class="btn" type="button" id="crimePackRefresh">Refresh market values</button>
+    <div id="crimePackStatus" class="small"></div>
+    <div class="tablewrap"><table><thead><tr><th>Pack</th><th>Found and opened</th><th>Current market / pack</th><th>Estimated value used</th></tr></thead><tbody id="crimePackRows"></tbody></table></div>
+    <div class="metric-label">Total estimated value used</div><div class="metric" id="crimePackTotal">—</div>
+   </details>
    <div id="crimeIndividualPanel">
     <h2>Individual Crime History</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Crime</th><th>Outcome</th><th>Injury / hospital</th><th>Jail</th><th>Cash</th><th>Item rewards</th><th>Expenses</th><th>Net result</th><th></th></tr></thead><tbody id="crimeRows"></tbody></table></div>
@@ -61,6 +68,40 @@
    <div id="crimeStatsPanel" hidden><h2>Crime Statistics</h2><div id="crimeStats"></div><p class="small">Item reward market value is reported separately from cash earned. Only individual crime cash, item values and expenses are included in this crime report; Organized Crime remains faction-only.</p></div>
   </div>`;
   main.appendChild(section);
+  let crimePackBusy=false;
+  async function refreshCrimePackValues(){
+    if(crimePackBusy)return;
+    const rows=window.getSupplyFoundOpenedByType?.();
+    const body=document.getElementById("crimePackRows"),status=document.getElementById("crimePackStatus"),total=document.getElementById("crimePackTotal");
+    if(!body||!status||!total)return;
+    if(!rows){status.textContent="Supply Packs data is not ready yet.";return;}
+    crimePackBusy=true;status.textContent="Loading current pack market prices…";
+    let sum=0,missing=0;
+    try{
+      const priced=await Promise.all(rows.map(async row=>{
+        let price=null;
+        try{
+          const response=await fetch(API+"/api/market/"+encodeURIComponent(row.itemId),{cache:"no-store"});
+          if(response.ok){
+            const data=await response.json(),market=data?.itemmarket??data?.market?.itemmarket??data;
+            const prices=(Array.isArray(market?.listings)?market.listings:[]).map(x=>Number(x?.price)).filter(x=>Number.isFinite(x)&&x>0);
+            if(prices.length)price=Math.min(...prices);
+          }
+        }catch(_){}
+        return {...row,price};
+      }));
+      const escText=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+      const dollars=n=>"$"+Math.round(n).toLocaleString("en-CA");
+      body.innerHTML=priced.map(row=>{
+        if(row.price===null)missing++;else sum+=row.price*row.foundOpened;
+        return "<tr><td>"+escText(row.item)+"</td><td>"+row.foundOpened+"</td><td>"+(row.price===null?"Unavailable":dollars(row.price))+"</td><td>"+(row.price===null?"—":dollars(row.price*row.foundOpened))+"</td></tr>";
+      }).join("");
+      total.textContent=missing?"Partial: "+dollars(sum):dollars(sum);
+      status.textContent=missing?"Some market prices are unavailable.":"Current market estimate · "+new Date().toISOString().slice(0,19).replace("T"," ")+" UTC";
+    }finally{crimePackBusy=false;}
+  }
+  document.getElementById("crimePackRefresh").addEventListener("click",()=>void refreshCrimePackValues());
+  section.querySelector("details").addEventListener("toggle",e=>{if(e.target.open)void refreshCrimePackValues();});
   let individual=[],organized=[],activeView="individual",crimeSyncBusy=false,crimeSyncRetryAfter=0;
   const CRIME_START_KEY="tornTradingHQ.crimeTrackingStartedAt.v1";
   let crimeTrackingStartedAt=0;
