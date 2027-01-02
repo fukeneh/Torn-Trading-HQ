@@ -211,13 +211,14 @@ details > summary::after, #dashboard .dashboard-drill::after,
 </nav>
 <style>
 .dashboard-accordion{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
-.dashboard-accordion>summary{padding:14px 16px;cursor:pointer;font-weight:750;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dashboard-accordion>summary,.dashboard-accordion>.dashboard-group-toggle{padding:14px 16px;cursor:pointer;font-weight:750;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .dashboard-accordion>summary::-webkit-details-marker{display:none}
-.dashboard-accordion>summary:after{content:"＋";color:var(--green);font-size:18px}
-.dashboard-accordion[open]>summary:after{content:"−"}
+.dashboard-accordion>summary:after,.dashboard-accordion>.dashboard-group-toggle:after{content:"＋";color:var(--green);font-size:18px}
+.dashboard-accordion[open]>summary:after,.dashboard-accordion>.dashboard-group-toggle[aria-expanded="true"]:after{content:"−"}
 .dashboard-accordion-content{padding:0 12px 12px}
 .dashboard-accordion-content>.section{margin:0 0 12px}
 @media(max-width:520px){nav{align-items:stretch;flex-direction:column;gap:6px}nav select{width:100%}}
+ .dashboard-group-toggle{width:100%;background:transparent;color:inherit;border:0;text-align:left;font:inherit;cursor:pointer} .dashboard-accordion-content[hidden]{display:none!important}
 </style>
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
@@ -687,12 +688,21 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     {title:"Market intelligence & deal lists",ids:["priceTrackerPanel","dashboardLiveOpportunities","top10DealSection","bigMoneyDealSection"]}
   ];
   for(const group of groups){
-    const details=document.createElement("details");
+    const details=document.createElement("div");
     details.className="dashboard-accordion";
-    const summary=document.createElement("summary");
+    const summary=document.createElement("button");
+    summary.type="button";
+    summary.className="dashboard-group-toggle";
+    summary.setAttribute("aria-expanded","false");
     summary.textContent=group.title;
     const content=document.createElement("div");
     content.className="dashboard-accordion-content";
+    content.hidden=true;
+    summary.addEventListener("click",()=>{
+      const opening=content.hidden;
+      content.hidden=!opening;
+      summary.setAttribute("aria-expanded",String(opening));
+    });
     details.append(summary,content);
     const nodes=group.ids.map(id=>document.getElementById(id)).filter(node=>node&&node.parentElement===dashboard);
     if(!nodes.length)continue;
