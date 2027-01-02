@@ -5674,11 +5674,16 @@ document.addEventListener('click',function(event){
       // cursor before the central log bank was populated. Replay the supported
       // history window once; already-saved batch IDs are skipped below, so no
       // batch or ledger transaction is duplicated or deleted.
-      if(!state || state.schemaVersion!==3 || state.historyStart!==historyStart){
+      if(!state || state.schemaVersion!==4 || state.historyStart!==historyStart){
+        const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply history recovery");
+        if(!probe.supplyBackfill?.done){
+          if(status)status.textContent="Recovering historical wallet logs on the server; saved history is preserved.";
+          return;
+        }
         // Force a one-time replay after the earlier importer could have advanced
         // its cursor while pack parsing was blocked. Saved batch windows are
         // detected below and skipped, so this does not duplicate completed work.
-        state={schemaVersion:3,next:historyStart,historyStart};
+        state={schemaVersion:4,next:historyStart,historyStart};
         saveAuto(state);
         if(status)status.textContent="Restarting historical pack import from 29 December UTC; saved batches will be retained.";
       }
