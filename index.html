@@ -5597,6 +5597,16 @@ document.addEventListener('click',function(event){
       else{
         all=await fetchSupplyBankLogs(from,opening.autoTo||Math.floor(Date.now()/1000));
       }
+      // A Torn opening log ID is the identity of an opening, regardless of
+      // which import window or manual session contained it.
+      const savedOpeningIds=new Set(batches.flatMap(b=>(b.packTypes||[]).flatMap(p=>(p.openingLogIds||[]).map(String))));
+      const uniqueOpeningLogs=new Map();
+      for(const log of all){
+        const id=String(log.id??"");
+        if(id&&!savedOpeningIds.has(id)&&!uniqueOpeningLogs.has(id))uniqueOpeningLogs.set(id,log);
+      }
+      all=[...uniqueOpeningLogs.values()];
+      if(!all.length)throw new Error("No new unique opening log IDs. Existing batches are unchanged.");
       let catalogue=new Map();try{catalogue=await getTradeCatalogue();}catch(catalogueError){status.textContent="Torn catalogue is unavailable. Continuing with pack IDs from the opening logs; names will use item IDs until the catalogue returns.";}const groups=new Map(),seen=new Set();
       for(const log of all){const lid=String(log.id??"");if(!lid||seen.has(lid))continue;seen.add(lid);const d=log.data||{},pid=Number(d.item);if(!Number.isSafeInteger(pid)||pid<=0)continue;const pack=catalogue.get(String(pid));let g=groups.get(pid);if(!g){g={itemId:pid,item:pack?.name||("Supply Pack #"+pid),logs:[],items:new Map(),cash:0};groups.set(pid,g);}g.logs.push({id:lid,time:Number(log.timestamp)||from});g.cash+=Number(d.money)||0;const add=(id,q)=>{const itemId=Number(id),qty=Number(q)||1;if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(qty)||qty<=0)return;const item=catalogue.get(String(itemId));const old=g.items.get(itemId)||{itemId,name:item?.name||("Item #"+itemId),quantity:0};old.quantity+=qty;g.items.set(itemId,old);};const addValue=(v,q)=>{if(Array.isArray(v)){for(const x of v)addValue(x);return;}if(v&&typeof v==="object"){if(v.id!=null)add(v.id,v.qty??v.quantity??q);return;}const id=Number(v);if(Number.isSafeInteger(id)&&id>0)add(id,q);};if(Array.isArray(d.items))for(const x of d.items)addValue(x);for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(!m)continue;addValue(d[k],d["qty"+m[1]]??d.quantity??1);}}
       if(!groups.size)throw new Error(opening.resumeBatchId?"No new pack openings found since you continued. Your saved session totals are unchanged.":"No supply-pack opening logs found since Start. Nothing was saved.");
