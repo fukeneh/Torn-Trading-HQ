@@ -4451,16 +4451,22 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
       currentCash = Number(data.cash);
       window.tornDashboardCash = currentCash;
-      // Capture the first observed wallet balance once per UTC day. This is
-      // not a midnight balance if the app was offline at the day boundary.
       const daily = ensureDailySession();
-      if (daily.startingCash == null) {
-        daily.startingCash = currentCash;
-        daily.walletCapturedAt = Date.now();
-        if (!save()) {
-          daily.startingCash = null;
-          delete daily.walletCapturedAt;
-          throw new Error("Could not save the starting wallet balance.");
+      if (daily.walletOpeningVersion !== 1 || daily.startingCash == null) {
+        const day = new Date(Number(daily.startedAt)).toISOString().slice(0,10);
+        const opening = await fetch("https://torn-trading-hq-api.onrender.com/api/wallet-opening/" + day, {cache:"no-store",signal:AbortSignal.timeout(12000)});
+        if (opening.ok) {
+          const snap = (await opening.json()).snapshot;
+          if (snap && snap.day === day && typeof snap.cash === "number" && Number.isFinite(snap.cash)) {
+            daily.startingCash = snap.cash;
+            daily.walletCapturedAt = Date.parse(snap.capturedAt);
+            daily.walletOpeningVersion = 1;
+            save();
+          } else if (daily.walletOpeningVersion !== 1) {
+            daily.startingCash = null;
+            delete daily.walletCapturedAt;
+            save();
+          }
         }
       }
       render();
@@ -4554,9 +4560,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
     $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition > 0 ? "green" : sessionPosition < 0 ? "red" : "");
-    $("sessionPositionNote").textContent = sessionPosition == null ? "Waiting for a saved wallet balance" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
+    $("sessionPositionNote").textContent = sessionPosition == null ? "UTC midnight wallet snapshot unavailable" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
     $("sessionHeaderStarting").textContent = shown && shown.startingCash != null ? fmt(shown.startingCash) : "—";
-    $("sessionHeaderStarting").title = shown && shown.walletCapturedAt ? "First wallet balance captured at " + new Date(shown.walletCapturedAt).toISOString() + " (UTC)" : "No wallet snapshot available for this day";
+    $("sessionHeaderStarting").title = shown && shown.walletCapturedAt ? "UTC opening wallet snapshot captured at " + new Date(shown.walletCapturedAt).toISOString() + " (UTC)" : "No wallet snapshot available for this day";
     $("sessionHeaderSpent").textContent = fmt(t.buy);
     $("sessionHeaderSold").textContent = fmt(t.netSales);
     $("sessionHeaderLeft").textContent = currentCash == null ? "Unavailable" : fmt(currentCash);
