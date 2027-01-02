@@ -4452,6 +4452,19 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
       if (!response.ok || !Number.isFinite(Number(data.cash))) throw new Error(data.error || "Wallet balance unavailable");
       currentCash = Number(data.cash);
       window.tornDashboardCash = currentCash;
+      // Capture the first observed wallet balance once per UTC day. This is
+      // not a midnight balance if the app was offline at the day boundary.
+      const daily = ensureDailySession();
+      if (daily.startingCash == null) {
+        daily.startingCash = currentCash;
+        daily.walletCapturedAt = Date.now();
+        if (!save()) {
+          daily.startingCash = null;
+          delete daily.walletCapturedAt;
+          throw new Error("Could not save the starting wallet balance.");
+        }
+      }
+      render();
       if(document.getElementById("market-opportunities")?.classList.contains("active")) recalculateGapResults();
       if (typeof window.renderTradingDashboard === "function") window.renderTradingDashboard();
       if ($("dashboardCash")) $("dashboardCash").textContent = fmt(currentCash);
@@ -4542,8 +4555,9 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const sessionPosition = shown && shown.startingCash != null && Number.isFinite(Number(shown.startingCash)) && shownCash != null ? shownCash + remainingSessionCost - Number(shown.startingCash) : null;
     $("sessionPosition").textContent = sessionPosition == null ? "—" : (sessionPosition > 0 ? "+" : "") + fmt(sessionPosition);
     $("sessionPosition").className = "metric " + (sessionPosition == null ? "" : sessionPosition > 0 ? "green" : sessionPosition < 0 ? "red" : "");
-    $("sessionPositionNote").textContent = sessionPosition == null ? "Start a session with wallet data available" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
+    $("sessionPositionNote").textContent = sessionPosition == null ? "Waiting for a saved wallet balance" : "Cash + remaining session stock at cost · start cash " + fmt(shown.startingCash);
     $("sessionHeaderStarting").textContent = shown && shown.startingCash != null ? fmt(shown.startingCash) : "—";
+    $("sessionHeaderStarting").title = shown && shown.walletCapturedAt ? "First wallet balance captured at " + new Date(shown.walletCapturedAt).toISOString() + " (UTC)" : "No wallet snapshot available for this day";
     $("sessionHeaderSpent").textContent = fmt(t.buy);
     $("sessionHeaderSold").textContent = fmt(t.netSales);
     $("sessionHeaderLeft").textContent = currentCash == null ? "Unavailable" : fmt(currentCash);
