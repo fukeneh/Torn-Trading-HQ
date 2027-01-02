@@ -5468,6 +5468,18 @@ document.addEventListener('click',function(event){
     }
     return [...totals.values()];
   };
+  // Read-only bridge: reuse the Supply Packs page's reconciled found/opened counts.
+  window.getSupplyFoundOpenedByType = function() {
+    const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
+    const rows=new Map();
+    for(const b of currentTornSupplyBatches(saved))for(const p of b.packTypes||[]){
+      const id=Number(p.itemId),found=Number(p.found);
+      if(!(id>0)||!(found>0))continue;
+      const row=rows.get(id)||{itemId:id,item:String(p.item||("Supply Pack #"+id)),foundOpened:0};
+      row.foundOpened+=found;rows.set(id,row);
+    }
+    return [...rows.values()];
+  };
   window.getSupplyPackCumulativeSummary = function() {
     const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
     const out={packs:0,spend:0,cash:0,net:0,rewardValue:0,profit:0};
