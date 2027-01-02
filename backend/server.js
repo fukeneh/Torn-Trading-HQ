@@ -182,7 +182,7 @@ async function tornGet(path) {
       throw error;
     }
     return data;
-  }, path.startsWith('user/log'));
+  }, path.startsWith('user/log') || path.startsWith('user/inventory'));
 }
 
 // Shared price coordinator: all callers, including the sampler, use the same
