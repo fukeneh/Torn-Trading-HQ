@@ -5808,7 +5808,7 @@ document.addEventListener('click',function(event){
       const historyStart=Date.parse("2026-12-29T00:00:00Z")/1000;
       saveAuto({schemaVersion:6,next:historyStart,historyStart,backfillReplayed:true});
       autoRetryAfter=0;
-      await refreshBankOpeningCounts();
+      await refreshBankOpeningCounts(true);
       manualRestartRequested=false;
       await autoSupply(true);
     }finally{manualRestartRequested=false;button.disabled=false;button.textContent=label;}
@@ -5818,12 +5818,12 @@ document.addEventListener('click',function(event){
   // Independent, read-only opening count from the central bank. This is not
   // a financial ledger: missing rewards/costs must never be invented.
   let bankOpeningCounts=null, bankCountBusy=false;
-  async function refreshBankOpeningCounts(){
+  async function refreshBankOpeningCounts(manual=false){
     if(bankCountBusy)return;
     bankCountBusy=true;
     try{
       const from=Date.parse("2026-12-29T00:00:00Z")/1000,to=Math.floor(Date.now()/1000);
-      const logs=await fetchSupplyBankLogs(from,to);
+      const logs=await fetchSupplyBankLogs(from,to,manual?"manual":"automatic");
       if(logs.length>=5000)throw Error("Opening count exceeds the bank response limit");
       const unique=new Map();
       for(const log of logs){
