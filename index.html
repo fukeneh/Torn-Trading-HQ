@@ -55,7 +55,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .deal-item-name.green,.pill.green{color:var(--green)}.deal-item-name.yellow,.pill.yellow{color:var(--yellow)}.deal-item-name.red,.pill.red{color:var(--red)}
 .deal-item-link{text-decoration:none}.deal-item-link:hover,.deal-item-link:focus-visible{text-decoration:underline}
 .hq-clock{display:grid;gap:5px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.hq-clock-utc,.hq-clock-local{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.hq-clock-label{font-size:10px;font-weight:850;letter-spacing:.08em;color:var(--green);min-width:48px}.hq-clock strong{font-size:13px;font-weight:750;color:var(--text)}.hq-clock-local strong{color:#c9d9ed}.hq-clock-local label{font-size:11px;color:var(--muted);margin-left:4px}.hq-clock select{font-size:11px;padding:5px 26px 5px 8px;max-width:min(100%,290px)}@media(max-width:520px){.hq-clock-utc,.hq-clock-local{align-items:flex-start}.hq-clock strong{font-size:12px}.hq-clock-local label{margin-left:0}}
-</style>
+.supply-daily-bar[aria-pressed="true"]{outline:2px solid var(--green);outline-offset:2px}.supply-daily-bar:hover{filter:brightness(1.18)}</style>
 </head>
 <body>
 <header><div class="hq-brand-block"><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div><div class="hq-clock" aria-label="Current UTC and selected local time"><div class="hq-clock-utc"><span class="hq-clock-label">UTC</span><strong id="hqUtcClock">Loading UTC time…</strong></div><div class="hq-clock-local"><span class="hq-clock-label">LOCAL</span><strong id="hqLocalClock">Loading local time…</strong><label for="hqTimeZoneSelect">Time zone</label><select id="hqTimeZoneSelect" aria-label="Choose local display time zone"></select></div></div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
@@ -456,6 +456,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   <div class="section">
     <div class="row"><div class="section">
     <h2>Daily opening history (UTC)</h2><div class="small">Automatic sessions are combined by opening day.</div>
+    <div class="card" style="margin:12px 0"><div class="row"><div><strong>Daily openings · UTC</strong><p class="small" style="margin:3px 0 0">Press any day bar to load that day’s full report above. Bar height represents packs opened.</p></div><span class="small" id="supplyDailyGraphStatus">Select a day</span></div><div id="supplyDailyGraph" role="group" aria-label="Supply packs opened per UTC day" style="display:flex;align-items:flex-end;gap:8px;overflow-x:auto;min-height:190px;padding:14px 4px 4px"></div></div>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Packs</th><th>Pack spend</th><th>Cash recovered</th><th>Net cost</th><th>Items received</th><th>Market value</th><th>Potential profit</th><th>ROI</th><th>Allocated sales</th><th>Realized ROI</th></tr></thead><tbody id="supplyBatchRows"></tbody></table></div>
     <div class="empty" id="supplyBatchEmpty">No supply pack opening batches recorded yet.</div>
   </div>
@@ -6022,6 +6023,36 @@ document.addEventListener('click',function(event){
       dayRows.push("<tr><td>"+key+"</td><td>"+(key===utcToday?"Running":"Closed")+"</td><td>"+sum(packs)+"</td><td>"+countType("purchased")+"</td><td>"+countType("found")+"</td><td>"+cash(st)+"</td><td>"+cash(cashBack)+"</td><td>"+cash(rewards)+"</td><td>"+cash(profit)+"</td><td>"+list.length+"</td><td>"+raw+"</td><td>"+(raw-included)+"</td></tr>");
     }
     html("supplyUtcDayRows",dayRows.join(""));
+    const graphNode=$("supplyDailyGraph"),graphStatus=$("supplyDailyGraphStatus");
+    if(graphNode){
+      const graphRows=[];
+      for(let ms=Date.parse("2026-12-29T00:00:00Z");ms<=Date.parse(utcToday+"T00:00:00Z");ms+=86400000){
+        const key=new Date(ms).toISOString().slice(0,10),list=data.filter(b=>day(b)===key);
+        graphRows.push({day:key,count:list.reduce((sum,b)=>sum+packs(b),0)});
+      }
+      const maxCount=Math.max(1,...graphRows.map(x=>x.count));
+      const selector=$("supplyReportDay");
+      const selectedGraphDay=selector&&selector.value!=="today"?selector.value:utcToday;
+      graphNode.innerHTML=graphRows.map(x=>{
+        const height=x.count?Math.max(5,Math.round(x.count/maxCount*132)):3;
+        const selected=x.day===selectedGraphDay;
+        return '<button type="button" class="supply-daily-bar" data-supply-day="'+x.day+'" aria-pressed="'+selected+'" aria-label="'+x.day+' UTC: '+x.count+' packs opened" title="'+x.day+' UTC · '+x.count+' packs" style="flex:0 0 54px;min-width:54px;height:166px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;padding:4px;border:1px solid '+(selected?'var(--green)':'var(--line)')+';border-radius:8px;background:'+(selected?'#123d2d':'#0c1625')+';color:var(--text);cursor:pointer"><strong style="font-size:11px">'+x.count+'</strong><span style="display:block;width:25px;height:'+height+'px;max-height:132px;border-radius:4px 4px 0 0;background:var(--green)"></span><span style="font-size:10px;white-space:nowrap;color:var(--muted)">'+x.day.slice(5)+'</span></button>';
+      }).join("");
+      if(graphStatus)graphStatus.textContent="Selected: "+selectedGraphDay+" UTC";
+      if(!graphNode.dataset.bound){
+        graphNode.dataset.bound="1";
+        graphNode.addEventListener("click",event=>{
+          const bar=event.target.closest("button[data-supply-day]");
+          if(!bar)return;
+          const daySelector=$("supplyReportDay");
+          if(!daySelector)return;
+          daySelector.value=bar.dataset.supplyDay;
+          renderBatches();
+          const selectedBar=$("supplyDailyGraph")?.querySelector('[data-supply-day="'+bar.dataset.supplyDay+'"]');
+          if(selectedBar)selectedBar.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});
+        });
+      }
+    }
     const today=new Date().toISOString().slice(0,10),selector=$("supplyReportDay");
     if(selector){
       const dates=[]; for(let ms=Date.parse(today+"T00:00:00Z")-86400000;ms>=Date.parse("2026-12-29T00:00:00Z");ms-=86400000) dates.push(new Date(ms).toISOString().slice(0,10));
