@@ -945,6 +945,45 @@ async function syncCentralLogBank() {
   } finally { centralLogSyncBusy = false; }
 }
 
+// Recover recent supply activity even when the unfiltered log feed is empty.
+// Reuse the central bank and its unique log IDs; never modify saved batches.
+let supplyRecoveryBusy = false;
+async function recoverRecentSupplyLogs() {
+  if (supplyRecoveryBusy || !TORN_API_KEY || Date.now() < databaseQuotaBackoffUntil) return;
+  supplyRecoveryBusy = true;
+  try {
+    if (!await initStorage()) return;
+    const now = Math.floor(Date.now()/1000);
+    const state = await readState('supply-recovery-v1') || {};
+    const from = Math.max(0, Number(state.cursor) || now-7200);
+    const to = Number(state.to) || now;
+    const query = state.query ? new URLSearchParams(state.query) : new URLSearchParams({
+      log:'2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001,9020,1112,1225,4201',
+      limit:'100',from:String(Math.max(0,from-1)),to:String(to)
+    });
+    const payload = await tornGet('user/log?' + query.toString());
+    if (!Array.isArray(payload?.log) && !(payload?.log && typeof payload.log === 'object'))
+      throw Error('Unrecognized supply log response');
+    const entries = logEntriesFrom(payload);
+    const inserted = await saveLogs(entries);
+    let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
+    if (!next && entries.length >= 100) {
+      const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
+      if (!Number.isFinite(oldest) || oldest <= from-1) throw Error('Supply recovery pagination requires a cursor');
+      next = new URLSearchParams(query);
+      next.set('from',String(Math.max(0,from-1)));
+      next.set('to',String(oldest-1));
+      next = next.toString();
+    }
+    await saveState('supply-recovery-v1', {cursor:next?from:to,to:next?to:null,query:next||null,lastSuccess:new Date().toISOString(),fetched:entries.length,inserted});
+    console.info('[supply-recovery] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next));
+  } catch(error) {
+    console.warn('[supply-recovery] '+String(error.message||error).slice(0,180));
+  } finally { supplyRecoveryBusy = false; }
+}
+setTimeout(() => { void recoverRecentSupplyLogs(); }, 5000).unref();
+setInterval(() => { void recoverRecentSupplyLogs(); }, 60_000).unref();
+
 setTimeout(() => { void syncCentralLogBank(); }, 3000).unref();
 setInterval(() => { void syncCentralLogBank(); }, 30_000).unref();
 
