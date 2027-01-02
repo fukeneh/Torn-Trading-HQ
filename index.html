@@ -5493,7 +5493,7 @@ document.addEventListener('click',function(event){
       for(const log of all){const lid=String(log.id??"");if(!lid||seen.has(lid))continue;seen.add(lid);const d=log.data||{},pid=Number(d.item);if(!Number.isSafeInteger(pid)||pid<=0)continue;const pack=catalogue.get(String(pid));let g=groups.get(pid);if(!g){g={itemId:pid,item:pack?.name||("Supply Pack #"+pid),logs:[],items:new Map(),cash:0};groups.set(pid,g);}g.logs.push({id:lid,time:Number(log.timestamp)||from});g.cash+=Number(d.money)||0;const add=(id,q)=>{const itemId=Number(id),qty=Number(q)||1;if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(qty)||qty<=0)return;const item=catalogue.get(String(itemId));const old=g.items.get(itemId)||{itemId,name:item?.name||("Item #"+itemId),quantity:0};old.quantity+=qty;g.items.set(itemId,old);};const addValue=(v,q)=>{if(Array.isArray(v)){for(const x of v)addValue(x);return;}if(v&&typeof v==="object"){if(v.id!=null)add(v.id,v.qty??v.quantity??q);return;}const id=Number(v);if(Number.isSafeInteger(id)&&id>0)add(id,q);};if(Array.isArray(d.items))for(const x of d.items)addValue(x);for(const k of Object.keys(d)){const m=k.match(/^item(\d+)$/);if(!m)continue;addValue(d[k],d["qty"+m[1]]??d.quantity??1);}}
       if(!groups.size)throw new Error(opening.resumeBatchId?"No new pack openings found since you continued. Your saved session totals are unchanged.":"No supply-pack opening logs found since Start. Nothing was saved.");
       const rewardPreview=new Map();for(const g of groups.values())for(const x of g.items.values()){const v=rewardPreview.get(x.itemId)||{...x};if(rewardPreview.has(x.itemId))v.quantity+=x.quantity;rewardPreview.set(x.itemId,v);}
-      openingPreview={...(openingPreview||{}),openingId:opening.id,items:[...rewardPreview.values()],packTypes:[...groups.values()].map(g=>({itemId:g.itemId,item:g.item,packs:g.logs.length,purchased:0,found:0})),opened:[...groups.values()].reduce((n,g)=>n+g.logs.length,0),money:[...groups.values()].reduce((n,g)=>n+g.cash,0),savedAt:new Date().toISOString()};
+      openingPreview={...(openingPreview||{}),openingId:opening.id,openingLogIds:[...seen],items:[...rewardPreview.values()],packTypes:[...groups.values()].map(g=>({itemId:g.itemId,item:g.item,packs:g.logs.length,purchased:0,found:0})),opened:[...groups.values()].reduce((n,g)=>n+g.logs.length,0),money:[...groups.values()].reduce((n,g)=>n+g.cash,0),savedAt:new Date().toISOString()};
       try{localStorage.setItem(PREVIEW_KEY,JSON.stringify(openingPreview));}catch(e){throw new Error("Rewards were identified but the browser could not save the recovery preview: "+e.message);}
       const previewRows=[...rewardPreview.values()].sort((a,b)=>(Number(b.quantity)||0)-(Number(a.quantity)||0)).map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+Number(x.quantity||0).toLocaleString()+"</td><td>Looking up…</td><td>Pending</td></tr>").join("");output.innerHTML="<h3>Rewards found so far</h3><div class=\"tablewrap\"><table><thead><tr><th>Reward</th><th>Quantity</th><th>Market value / item</th><th>Accumulated value</th></tr></thead><tbody>"+previewRows+"</tbody></table></div><p>Reward quantities are saved on this device. Market values will fill in after price lookups finish.</p>";renderBatches();
       const purchaseFrom=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000);
@@ -5805,7 +5805,14 @@ document.addEventListener('click',function(event){
       selector.onchange=()=>renderBatches();
     }
     const selectedDay=selector&&selector.value!=="today"?selector.value:today;
-    const daily=data.filter(b=>day(b)===selectedDay),preview=!!(opening&&openingPreview&&day({date:opening.date})===selectedDay);
+    const daily=data.filter(b=>day(b)===selectedDay);
+    // A recovery preview may describe openings already imported by the automatic sync.
+    // Never add an overlapping or unidentifiable preview to saved daily totals.
+    const savedIds=new Set(data.flatMap(b=>rows(b).flatMap(p=>Array.isArray(p.openingLogIds)?p.openingLogIds.map(String):[])));
+    const previewIds=Array.isArray(openingPreview?.openingLogIds)?openingPreview.openingLogIds.map(String):[];
+    const preview=!!(opening&&openingPreview&&day({date:opening.date})===selectedDay
+      && !data.some(b=>b.openingId===opening.id)
+      && (previewIds.length ? !previewIds.some(id=>savedIds.has(id)) : !daily.length));
     const savedDaily=daily.filter(b=>!preview||b.openingId!==opening.id),dailyTypes=new Map();
     for(const b of savedDaily){
       if(!rows(b).length){const r=dailyTypes.get("legacy")||{item:"Unclassified (older batch)",packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};r.packs+=packs(b);r.spend+=spend(b);r.cash+=recovered(b);r.rewardValue+=value(b);dailyTypes.set("legacy",r);continue;}
