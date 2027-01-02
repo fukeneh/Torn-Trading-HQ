@@ -5404,6 +5404,17 @@ document.addEventListener('click',function(event){
   }
   setTimeout(()=>void refreshTornRawSupply(),1000);
   setInterval(()=>void refreshTornRawSupply(),300000);
+  // Financial reporting is sourced only from automatic batches created from
+  // individual Torn opening-log records. Legacy/manual saved batches remain
+  // untouched in storage for recovery, but are never included in reports.
+  function currentTornSupplyBatches(saved){
+    const rows=(Array.isArray(saved)?saved:[]).filter(b=>
+      String(b?.openingId||"").startsWith("auto-supply-") &&
+      Array.isArray(b?.packTypes) && b.packTypes.length>0 &&
+      b.packTypes.every(p=>Array.isArray(p.openingLogIds) && p.openingLogIds.length===Number(p.packs))
+    );
+    return deduplicateSupplyBatches(rows);
+  }
   function deduplicateSupplyBatches(saved){
     const trackingStart=Date.parse("2026-12-29T00:00:00Z");
     saved=saved.filter(b=>{const d=new Date(b.date||b.startedAt||0);return Number.isFinite(d.getTime())&&d.getTime()>=trackingStart;});
@@ -5443,7 +5454,7 @@ document.addEventListener('click',function(event){
     let saved=reconciledSupplyBatches||batches;
     try{const parsed=JSON.parse(localStorage.getItem(BATCH_KEY)||"[]");if(Array.isArray(parsed))saved=parsed;}catch(_){}
     const totals=new Map();
-    for(const b of deduplicateSupplyBatches(saved)){
+    for(const b of currentTornSupplyBatches(saved)){
       const date=new Date(b.date||b.startedAt||0);if(!Number.isFinite(date.getTime())||tctDayForSupply(date)!==dayKey)continue;
       for(const p of b.packTypes||[]){
         const key=String(p.item||("Supply Pack #"+(p.itemId||"")));
@@ -5944,7 +5955,7 @@ document.addEventListener('click',function(event){
   setTimeout(()=>void refreshBankOpeningCounts(),4000);
   setInterval(()=>void refreshBankOpeningCounts(),60000);
   function renderBatches() {
-    const source=Array.isArray(reconciledSupplyBatches)?reconciledSupplyBatches:batches;
+    const source=currentTornSupplyBatches(Array.isArray(reconciledSupplyBatches)?reconciledSupplyBatches:batches);
     const n=v=>Number.isFinite(Number(v))?Number(v):0, rows=b=>Array.isArray(b?.packTypes)?b.packTypes:[], items=b=>Array.isArray(b?.items)?b.items:[];
     const date=b=>{const d=new Date(b?.date||b?.startedAt||0);return Number.isFinite(d.getTime())?d:null;};
     const day=b=>date(b)?.toISOString().slice(0,10)||"Unknown date";
@@ -6302,7 +6313,7 @@ document.addEventListener('click',function(event){
       const catalogue=await getTradeCatalogue(),types=new Map();
       const packCategory=item=>String(item?.type??item?.category??item?.item_type??"").toLowerCase();
       const allocated=new Map();
-      for(const batch of batches)for(const pack of batch.packTypes||[]){
+      for(const batch of currentTornSupplyBatches(batches))for(const pack of batch.packTypes||[]){
         const itemId=Number(pack.itemId)||0;
         // Newer opening records store consumed Torn purchase-log IDs in openingLogIds.
         // Older records may instead carry explicit purchaseAllocations.
@@ -6360,7 +6371,7 @@ document.addEventListener('click',function(event){
       }).join("");
       empty.style.display=types.size?"none":"block";
       const totalLogs=[...types.values()].reduce((n,x)=>n+x.logs,0),totalUnits=[...types.values()].reduce((n,x)=>n+x.purchased,0),totalSpend=[...types.values()].reduce((n,x)=>n+x.spend,0);
-      status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Stock quantities come from the Inventory snapshot, not purchase-log subtraction. Cost is shown only when the inventory ledger has a verified basis. Purchase allocations remain historical.";
+      status.textContent="Torn purchase history: "+totalLogs+" purchase logs · "+totalUnits+" packs · "+cash(totalSpend)+" total spend across "+types.size+" pack types. Opening allocations use only current Torn-log batches; legacy/manual saved batches are excluded. Stock quantities come from the Inventory snapshot."
     }catch(error){status.textContent="Could not load supply-pack purchases: "+error.message+" Existing opening history and inventory were not changed.";}
   }
   const resetSupplyReportButton=$("resetSupplyReport");
