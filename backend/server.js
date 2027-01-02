@@ -897,76 +897,29 @@ async function syncCentralLogBank() {
   centralLogSyncBusy = true;
   try {
     if (!await initStorage()) return;
-    const now = Math.floor(Date.now()/1000);
     const state = await readState('central-log-bank-v1') || {};
-    if (!Number.isSafeInteger(Number(state.forwardOnlyActivatedAt))) {
-      state.forwardOnly = true;
-      state.forwardOnlyActivatedAt = now;
-      state.forwardCursor = now;
-      state.forwardTo = null;
-      state.forwardQuery = null;
-      state.lastSuccess = new Date().toISOString();
-      state.lastError = null;
-      await saveState('central-log-bank-v1',state);
-      console.info('[central-log-bank] Forward-only tracking activated at ' + new Date(now*1000).toISOString() + '; existing stored logs preserved.');
-      return;
-    }
-    state.forwardOnly = true;
-    const activation = Number(state.forwardOnlyActivatedAt);
-    let forwardCursor = Math.max(activation, Number(state.forwardCursor) || activation);
-    if (!state.forwardTo) state.forwardTo = now;
-    const upper = Number(state.forwardTo);
-    const query = state.forwardQuery
-      ? new URLSearchParams(state.forwardQuery)
-      : new URLSearchParams({limit:'100',from:String(Math.max(activation,forwardCursor-1)),to:String(upper)});
-    const payload = await tornGet('user/log?' + query.toString());
-    const responseShape = {
-      keys:Object.keys(payload || {}).slice(0,20),
-      logKind:Array.isArray(payload?.log)?'array':payload?.log===null?'null':typeof payload?.log,
-      alternateLogKind:Array.isArray(payload?.logs)?'array':payload?.logs===null?'null':typeof payload?.logs,
-      hasMetadata:Boolean(payload?._metadata),
-      hasRecognizedLogField:Array.isArray(payload?.log) || Array.isArray(payload?.logs) ||
-        (payload?.log && typeof payload.log === 'object') || (payload?.logs && typeof payload.logs === 'object'),
-      error:payload?.error?.error || payload?.error || null
-    };
-    if (!responseShape.keys.length || !responseShape.hasRecognizedLogField) {
-      throw new Error('Torn log endpoint returned an unrecognised response shape: ' + JSON.stringify(responseShape));
-    }
+    const payload = await tornGet('user/log?limit=100');
+    if (!payload || !('log' in payload || 'logs' in payload)) throw Error('Unrecognized Torn log response');
     const entries = logEntriesFrom(payload);
     const inserted = await saveLogs(entries);
-    const eventTypes = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
-    let next = entries.length >= 100 ? nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next) : null;
-    if (!next && entries.length >= 100) {
-      const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
-      const lower = Math.max(activation,forwardCursor-1);
-      if (!Number.isFinite(oldest) || oldest > upper) throw Error('Forward log pagination did not advance.');
-      if (oldest > lower) next = new URLSearchParams({limit:'100',from:String(lower),to:String(oldest-1)}).toString();
-    }
-    state.forwardQuery = next;
+    const newest = Math.max(0,...entries.map(e=>Number(e.timestamp)||0));
+    const types = [...new Set(entries.map(x=>Number(x?.log?.id ?? x?.log ?? x?.details?.id ?? x?.type?.id ?? x?.type)).filter(Number.isFinite))];
     state.liveFetched = entries.length;
     state.liveInserted = inserted;
-    state.liveTypes = eventTypes;
-    state.lastResponseShape = responseShape;
+    state.liveTypes = types;
     state.lastPageFetched = entries.length;
     state.lastPageInserted = inserted;
-    state.lastPageTypes = eventTypes;
-    if (!next) {
-      const newest = entries.reduce((max,e)=>Math.max(max,Number(e.timestamp)||0),forwardCursor);
-      state.forwardCursor = Math.max(upper,newest);
-      state.forwardTo = null;
-      state.forwardQuery = null;
-    }
+    state.lastPageTypes = types;
     state.lastSuccess = new Date().toISOString();
     state.lastError = null;
-    state.priority = {forwardOnly:true,activation:new Date(activation*1000).toISOString(),cursor:Number(state.forwardCursor)};
+    state.latestObserved = newest;
+    state.ingestionMode = 'latest-unfiltered';
+    state.priority = {forwardOnly:false, latestObserved:newest};
     await saveState('central-log-bank-v1',state);
-    console.info('[central-log-bank] Forward page fetched=' + entries.length + ' inserted=' + inserted +
-      ' types=' + eventTypes.join(',') + ' activation=' + new Date(activation*1000).toISOString() +
-      ' cursor=' + state.forwardCursor + ' more=' + Boolean(next));
+    console.info('[central-log-bank] latest fetched='+entries.length+' inserted='+inserted+' newest='+newest+' types='+types.join(','));
   } catch(error) {
-    if (isDatabaseQuotaError(error)) {
-      databaseQuotaBackoffUntil = Date.now() + 5 * 60_000;
-    } else {
+    if (isDatabaseQuotaError(error)) databaseQuotaBackoffUntil = Date.now()+5*60_000;
+    else {
       try {
         const state = await readState('central-log-bank-v1') || {};
         state.lastError = String(error.message || error).slice(0,240);
@@ -977,7 +930,6 @@ async function syncCentralLogBank() {
     console.warn('[central-log-bank] Sync failed: '+String(error.message || error).slice(0,180));
   } finally { centralLogSyncBusy = false; }
 }
-
 // Recover recent supply activity even when the unfiltered log feed is empty.
 // Reuse the central bank and its unique log IDs; never modify saved batches.
 let supplyRecoveryBusy = false;
