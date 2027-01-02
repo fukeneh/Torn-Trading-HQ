@@ -3887,7 +3887,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     const groups = new Map();
     const getGroup = name => {
       const key = String(name || "").trim().toLowerCase();
-      if (!groups.has(key)) groups.set(key,{item:name || "Unknown item",sold:0,gross:0,fees:0,cost:0,profit:0,foundProfit:0});
+      if (!groups.has(key)) groups.set(key,{item:name || "Unknown item",sold:0,gross:0,fees:0,cost:0,profit:0,foundProfit:0,net:0,unknownUnits:0,unknownProceeds:0,estimatedCost:0,foundUnits:0,fees:0});
       return groups.get(key);
     };
     for (const tx of ledger.transactions || []) {
@@ -3903,6 +3903,10 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         g.cost += accounting.cost;
         g.profit += accounting.profit;
         g.foundProfit += accounting.foundProfit;
+        g.net += q * price - (Number(tx.fees) || 0);
+        g.unknownUnits += accounting.unknownUnits; g.unknownProceeds += accounting.unknownProceeds;
+        g.foundUnits += accounting.foundUnits; g.fees += Number(tx.fees) || 0;
+        g.estimatedCost += (Number(tx.estimatedCostSold)||0) * (Number(tx.estimatedUnitCost)||0);
       }
     }
     for (const entry of Object.values(inventory)) if (Number(entry.quantity) > 0) getGroup(entry.item);
@@ -3924,9 +3928,10 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         const stock = entry ? Number(entry.quantity) || 0 : 0;
         const costed = entry ? (Number.isFinite(Number(entry.costedQuantity)) ? Number(entry.costedQuantity) : stock) : 0;
         t.sold += g.sold; t.gross += g.gross; t.profit += g.profit; t.foundProfit += g.foundProfit;
+        t.net += g.net; t.fees += g.fees; t.cost += g.cost; t.estimatedCost += g.estimatedCost; t.unknownUnits += g.unknownUnits; t.unknownProceeds += g.unknownProceeds; t.foundUnits += g.foundUnits;
         t.stock += stock; t.heldCost += entry ? costed * (Number(entry.averageCost) || 0) : 0;
         return t;
-      },{sold:0,gross:0,profit:0,foundProfit:0,stock:0,heldCost:0});
+      },{sold:0,gross:0,profit:0,foundProfit:0,stock:0,heldCost:0,net:0,fees:0,cost:0,estimatedCost:0,unknownUnits:0,unknownProceeds:0,foundUnits:0});
       const itemRows = items.map(g => {
         const entry = Object.values(inventory).find(e => String(e.item || "").trim().toLowerCase() === String(g.item).trim().toLowerCase());
         const stock = entry ? Number(entry.quantity) || 0 : 0;
@@ -3937,7 +3942,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
         const url = linkItem ? "https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=" + encodeURIComponent(linkItem.id) : "https://www.torn.com/page.php?sid=ItemMarket";
         return '<tr><td><a class="performance-market-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(g.item) + '</a></td><td>' + g.sold.toLocaleString() + '</td><td>' + fmt(g.gross) + '</td><td class="' + (g.profit+g.foundProfit >= 0 ? "green" : "red") + '">' + fmt(g.profit+g.foundProfit) + '</td><td class="green">' + fmt(g.foundProfit) + '</td><td>' + itemRoi + '</td><td>' + stock.toLocaleString() + '</td><td>' + fmt(heldCost) + '</td></tr>';
       }).join("");
-      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>' + escapeHtml(category) + '</b><span class="small">' + items.length + ' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units sold</small><b>' + totals.sold.toLocaleString() + '</b></span><span><small>Gross sales</small><b>' + fmt(totals.gross) + '</b></span><span><small>Total realised profit</small><b class="' + (totals.profit+totals.foundProfit >= 0 ? "green" : "red") + '">' + fmt(totals.profit+totals.foundProfit) + '</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Total realised profit</th><th>Found-item profit</th><th>ROI on known cost</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody>' + itemRows + '</tbody><tfoot><tr><th>Category total</th><th>' + totals.sold.toLocaleString() + '</th><th>' + fmt(totals.gross) + '</th><th class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</th><th class="green">' + fmt(totals.foundProfit) + '</th><th>—</th><th>' + totals.stock.toLocaleString() + '</th><th>' + fmt(totals.heldCost) + '</th></tr></tfoot></table></div></details>';
+      return '<details class="inventory-category"><summary><span class="inventory-category-summary"><span class="inventory-category-heading"><b>' + escapeHtml(category) + '</b><span class="small">' + items.length + ' item(s)</span></span><span class="inventory-category-metrics"><span><small>Units sold</small><b>' + totals.sold.toLocaleString() + '</b></span><span><small>Gross sales</small><b>' + fmt(totals.gross) + '</b></span><span><small>Total realised profit</small><b class="' + (totals.profit+totals.foundProfit >= 0 ? "green" : "red") + '">' + fmt(totals.profit+totals.foundProfit) + '</b></span></span></span></summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Units sold</th><th>Sales gross</th><th>Total realised profit</th><th>Found-item profit</th><th>ROI on known cost</th><th>In stock</th><th>Cash tied up</th></tr></thead><tbody>' + itemRows + '</tbody><tfoot><tr><th>Category total</th><th>' + totals.sold.toLocaleString() + '</th><th>' + fmt(totals.gross) + '</th><th class="' + (totals.profit >= 0 ? "green" : "red") + '">' + fmt(totals.profit) + '</th><th class="green">' + fmt(totals.foundProfit) + '</th><th>—</th><th>' + totals.stock.toLocaleString() + '</th><th>' + fmt(totals.heldCost) + '</th></tr></tfoot></table></div><div class="small" style="padding:12px">Accounting breakdown: net proceeds ' + fmt(totals.net) + ' · sale fees ' + fmt(totals.fees) + ' · allocated cost ' + fmt(totals.cost) + ' (estimated: ' + fmt(totals.estimatedCost) + ') · verified found units ' + totals.foundUnits.toLocaleString() + ' · unresolved units ' + totals.unknownUnits.toLocaleString() + ' · unresolved proceeds ' + fmt(totals.unknownProceeds) + '. Estimated costs are not verified purchases.</div></details>';
     }).join("") : '<div class="empty">No completed sales recorded yet.</div>';
     $("itemLeaderboardEmpty").style.display = rows.length ? "none" : "block";
 
