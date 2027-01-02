@@ -3055,21 +3055,17 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
           window.inventoryRefreshDiagnostic.completed++;
           lastFetchedAt = fetchedAt;
           const progressiveItems = mergeCategorySnapshots();
-          // Keep the saved view interactive during the category refresh.
-          // The complete refreshed view is rendered once after the loop.
+          // Show each successfully refreshed category immediately, retaining
+          // the last saved snapshots for categories not yet refreshed.
+          renderTornInventory(progressiveItems);
           status.textContent = progressiveItems.length + " item type(s) saved so far · " + category + " complete (" + (index + 1) + "/" + categories.length + ").";
         } catch (requestError) {
-          // Strict category gate: do not start the next category unless every
-          // page for this category was fetched and its complete snapshot saved.
-          // Keep the last durable snapshot and stop here for a safe retry.
+          // Preserve the last complete snapshot for this category, but continue
+          // refreshing all other categories so one failure cannot hide items.
           failed.push(category + ": " + (requestError?.message || "request failed"));
-          const remaining = categories.length - index - 1;
-          if (remaining > 0) {
-            failed.push(remaining + " later categories held back until " + category + " completes");
-          }
           window.inventoryRefreshDiagnostic.blockedAt = category;
-          window.inventoryRefreshDiagnostic.state = "blocked";
-          break;
+          window.inventoryRefreshDiagnostic.state = "incomplete";
+          console.warn("Inventory category refresh failed:", category, requestError);
         }
       }
 
