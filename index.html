@@ -669,6 +669,8 @@ document.addEventListener("DOMContentLoaded", refreshTornAccountIdentity);
     dashboard.insertBefore(details,first);
     nodes.forEach(node=>content.appendChild(node));
   }
+  // Start the dashboard with every expandable card closed; users can open them normally.
+  dashboard.querySelectorAll("details[open]").forEach(panel=>{panel.open=false;});
 })();
 const emptyDeals=[]; // No placeholder market records.
 let trades=[];
