@@ -1,4 +1,4 @@
-import { initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats, getLogBankVersion } from './storage.js';
+import { readDailyMarketPrices, initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats, getLogBankVersion } from './storage.js';
 import express from 'express';
 import {createHash} from 'node:crypto';
 import {readSupplyHistory,writeSupplyBatch} from './storage.js';
@@ -644,6 +644,17 @@ app.get('/api/price-history/:itemId', async (req, res, next) => {
     if (!await initStorage()) return res.status(503).json({error:'Database not configured.'});
     res.json({observations: await readSnapshots(id, minutes)});
   } catch (error) { next(error); }
+});
+
+// UTC daily extrema of actual stored player-market observations only.
+app.get('/api/price-daily/:itemId', async (req,res,next) => {
+  try {
+    const id=Number(req.params.itemId);
+    if (!Number.isSafeInteger(id)||id<1) return res.status(400).json({error:'Invalid item.'});
+    if (!await initStorage()) return res.status(503).json({error:'Database not configured.'});
+    res.set('Cache-Control','no-store');
+    res.json({days:await readDailyMarketPrices(id)});
+  } catch(error) { next(error); }
 });
 
 // Scanner selections are shared by this single-user dashboard. Only the configured
