@@ -20,7 +20,10 @@ app.use(express.json({ limit: '2mb' }));
 // Keep their request budget separate so a price sweep cannot starve inventory.
 const apiLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false });
 const priceReadLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false });
+const supplyHistoryLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false });
 app.use('/api', (req, res, next) => {
+  // History imports must not exhaust the general inventory and log budget.
+  if (req.path === '/supply-history') return supplyHistoryLimiter(req, res, next);
   const priceRead = req.method === 'GET' && /^\/(market|bazaar|prices)\/\d+\/?$/.test(req.path);
   const bulkRead = req.method === 'POST' && req.path === '/prices/bulk';
   return (priceRead || bulkRead ? priceReadLimiter : apiLimiter)(req, res, next);
