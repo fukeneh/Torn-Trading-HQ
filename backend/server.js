@@ -1107,6 +1107,44 @@ app.get('/api/networth-history',async(req,res,next)=>{
 setTimeout(()=>{void sampleNetworth();},5000).unref();
 setInterval(()=>{void sampleNetworth();},15*60_000).unref();
 
+// Wallet snapshots: only a boundary observation can be called the UTC opening balance.
+// Persist in the database, independently of browser sessions.
+let walletSnapshotBusy=false;
+async function captureUtcWallet(day) {
+ if(walletSnapshotBusy || !TORN_API_KEY || !process.env.DATABASE_URL) return;
+ walletSnapshotBusy=true;
+ try {
+  if(!await initStorage()) return;
+  const key='wallet-opening-v1-'+day;
+  if(await readState(key)) return;
+  const data=await tornGet('user/money');
+  const m=data.money??data;
+  const cash=m.wallet??m.money_onhand??m.cash_onhand??m.onhand;
+  const at=new Date();
+  if(typeof cash!=='number'||!Number.isFinite(cash)||cash<0) throw Error('Invalid wallet');
+  // Do not substitute a later balance if the boundary was missed.
+  if(at.toISOString().slice(0,10)!==day || at.getUTCHours()!==0 || at.getUTCMinutes()!==0) return;
+  await saveState(key,{day,cash,capturedAt:at.toISOString()});
+ } catch(e){console.warn('[wallet-opening] '+String(e.message||e).slice(0,160));}
+ finally{walletSnapshotBusy=false;}
+}
+function scheduleUtcWallet(){
+ const now=Date.now(), next=(Math.floor(now/86400000)+1)*86400000;
+ setTimeout(()=>{
+  void captureUtcWallet(new Date(next).toISOString().slice(0,10));
+  scheduleUtcWallet();
+ },Math.max(0,next-now)).unref();
+}
+scheduleUtcWallet();
+app.get('/api/wallet-opening/:day',async(req,res,next)=>{
+ try{
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(req.params.day)) return res.status(400).json({error:'Invalid UTC day'});
+  if(!await initStorage()) return res.status(503).json({error:'Database unavailable'});
+  const snapshot=await readState('wallet-opening-v1-'+req.params.day);
+  res.set('Cache-Control','no-store').json({snapshot:snapshot??null});
+ }catch(e){next(e);}
+});
+
 // Bind the HTTP server independently of background log synchronization.
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Torn Trading HQ API listening on port ${PORT}`);
