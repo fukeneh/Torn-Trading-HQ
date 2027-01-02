@@ -981,6 +981,18 @@ async function recoverRecentSupplyLogs() {
     console.warn('[supply-recovery] '+String(error.message||error).slice(0,180));
   } finally { supplyRecoveryBusy = false; }
 }
+// Read-only diagnostic: compare latest activity with the bounded recovery window.
+setTimeout(async () => {
+  try {
+    const p = await tornGet('user/log?limit=100');
+    const rows = logEntriesFrom(p);
+    console.info('[log-diagnostic] latest='+rows.length+' newest='+Math.max(0,...rows.map(x=>Number(x.timestamp)||0))+
+      ' server='+Math.floor(Date.now()/1000)+' keys='+Object.keys(p||{}).join(','));
+    const q = await tornGet('user/log?limit=100&log=2330,2350,2360,2370,2390,2400,2405,2406,2407,2480,2500,2510,2520,2525,2605,2615,4001');
+    const matches = logEntriesFrom(q);
+    console.info('[log-diagnostic] latest-openings='+matches.length+' newest='+Math.max(0,...matches.map(x=>Number(x.timestamp)||0)));
+  } catch(e) { console.warn('[log-diagnostic] '+String(e.message||e).slice(0,150)); }
+}, 15000).unref();
 setTimeout(() => { void recoverRecentSupplyLogs(); }, 5000).unref();
 setInterval(() => { void recoverRecentSupplyLogs(); }, 60_000).unref();
 
