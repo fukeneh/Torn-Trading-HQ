@@ -5861,6 +5861,19 @@ document.addEventListener('click',function(event){
       const id=n(p.itemId),name=String(p.item||("Supply Pack #"+id)),key="name:"+name.trim().toLowerCase().replace(/\s+/g," "),r=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
       for(const k of ["packs","purchased","found","unverified","spend","cash","rewardValue"])r[k]+=n(p[k]);dailyTypes.set(key,r);
     }
+    // Bank counts are authoritative for openings; financial values remain
+    // based on saved batches until their corresponding rewards are imported.
+    const bankDayCounts=new Map();
+    if(bankOpeningCounts){
+      for(const x of bankOpeningCounts)if(x.day===selectedDay)bankDayCounts.set(x.itemId,(bankDayCounts.get(x.itemId)||0)+1);
+      for(const [id,count] of bankDayCounts){
+        const name=String([...inventoryCatalogue,...scannerCatalogue].find(i=>Number(i.id)===id)?.name||({1082:"Zip Wallet",1083:"Clutch"}[id])||("Supply Pack #"+id));
+        const key="name:"+name.trim().toLowerCase().replace(/\\s+/g," ");
+        const row=dailyTypes.get(key)||{item:name,packs:0,purchased:0,found:0,unverified:0,spend:0,cash:0,rewardValue:0};
+        if(count>row.packs){row.unverified+=count-row.packs;row.packs=count;}
+        dailyTypes.set(key,row);
+      }
+    }
     const typeRows=[...dailyTypes.values()].sort((a,b)=>a.item.localeCompare(b.item));
     html("supplyCurrentPackRows",typeRows.filter(p=>!/^unclassified\b/i.test(p.item)).map(p=>{const nc=Math.max(0,p.spend-p.cash),profit=p.rewardValue-nc,roi=nc>0?profit/nc*100:null;return "<tr><td>"+esc(p.item)+"</td><td>"+p.packs+"</td><td>"+p.purchased+"</td><td>"+(p.found+p.unverified)+(p.unverified?" (unverified)":"")+"</td><td>"+(p.unverified?"Unverified":cash(nc))+"</td><td>"+cash(p.rewardValue)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(p.unverified?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";}).join(""));
     empty("supplyCurrentPacksEmpty",!typeRows.some(p=>!/^unclassified\b/i.test(p.item)));
@@ -5869,11 +5882,11 @@ document.addEventListener('click',function(event){
       const key=x.itemId>0?"id:"+x.itemId:"name:"+x.name.toLowerCase(),prior=dailyItems.find(y=>(y.itemId>0?"id:"+y.itemId:"name:"+y.name.toLowerCase())===key);
       if(prior){prior.quantity+=x.quantity;prior.value+=x.value;prior.cost+=x.cost;prior.priced+=x.priced;}else dailyItems.push(x);
     }
-    const dailyPacks=savedDaily.reduce((s,b)=>s+packs(b),0)+(preview?n(openingPreview.opened):0);
+    const dailyPacks=bankOpeningCounts?typeRows.reduce((s,p)=>s+p.packs,0):savedDaily.reduce((s,b)=>s+packs(b),0)+(preview?n(openingPreview.opened):0);
     const dailySpend=savedDaily.reduce((s,b)=>s+spend(b),0)+(preview?n(openingPreview.totalCost):0);
     const dailyCash=savedDaily.reduce((s,b)=>s+recovered(b),0)+(preview?n(openingPreview.money):0);
     const dailyNet=Math.max(0,dailySpend-dailyCash),dailyValue=dailyItems.reduce((s,x)=>s+x.value,0);
-    const dailyUnknown=savedDaily.some(unknown)||(preview&&(openingPreview.packTypes||[]).some(p=>n(p.unverified)>0)),waiting=preview&&dailyItems.some(x=>x.priced===0);
+    const dailyUnknown=typeRows.some(p=>p.unverified>0)||savedDaily.some(unknown)||(preview&&(openingPreview.packTypes||[]).some(p=>n(p.unverified)>0)),waiting=preview&&dailyItems.some(x=>x.priced===0);
      // Shared daily completeness diagnostic: both screens report against this same UTC-day dataset.
      const completeness=[];
      if(!savedDaily.length&&!preview)completeness.push({label:"Opening records",state:"Missing",detail:"No saved openings for "+selectedDay+" UTC."});
