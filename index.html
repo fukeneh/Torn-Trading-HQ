@@ -5482,7 +5482,9 @@ document.addEventListener('click',function(event){
   window.getSupplyPackDailySummary = function(dayKey) {
     const saved=Array.isArray(reconciledSupplyBatches)&&reconciledSupplyBatches.length?reconciledSupplyBatches:batches;
     const unique=new Map();
-    for(const b of deduplicateSupplyBatches(saved)){
+    // Keep the dashboard summary on the exact same Torn-log-only source
+    // as the detailed report. Never mix legacy/manual batches into daily totals.
+    for(const b of currentTornSupplyBatches(saved)){
       const date=new Date(b.date||b.startedAt||0);
       if(!Number.isFinite(date.getTime())||!supplyInReportWindow(date,dayKey))continue;
       const key=String(b.id||b.openingId||((b.date||"")+"|"+(b.packs||0)));
@@ -6120,7 +6122,7 @@ document.addEventListener('click',function(event){
     txt("supplyPackSpend",dailyUnknown?"Unverified":cash(dailySpend));txt("supplyNetCost",dailyUnknown?"Unverified":cash(dailyNet));txt("supplyCashRecovered",cash(dailyCash));
     txt("supplyAverageUnitCost",dailyUnknown?"Unverified":cash(dailyPacks?dailySpend/dailyPacks:0));txt("supplyItemsValue",waiting?"Pricing…":cash(dailyValue));
     txt("supplyPotentialRoi",dailyUnknown?"Unverified":waiting?"Calculating…":dailyNet>0?((dailyValue-dailyNet)/dailyNet*100).toFixed(1)+"%":"N/A");
-    const currentRewards=dailyItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+cash(x.cost)+"</td><td>"+cash(x.quantity?x.cost/x.quantity:0)+"</td><td>"+(x.priced?cash(x.value/x.priced):"Pricing…")+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
+    const currentRewards=dailyItems.sort((a,b)=>b.value-a.value).map(x=>{const profit=x.value-x.cost,roi=x.cost>0?profit/x.cost*100:null;return "<tr><td>"+esc(x.name)+"</td><td>"+x.quantity+"</td><td>"+(dailyUnknown?"Unverified":cash(x.cost))+"</td><td>"+(dailyUnknown?"Unverified":cash(x.quantity?x.cost/x.quantity:0))+"</td><td>"+(x.priced?cash(x.value/x.priced):"Pricing…")+"</td><td>"+cash(x.value)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+(dailyUnknown?"Unverified":cash(profit))+"</td><td>"+(dailyUnknown?"—":roi===null?"—":roi.toFixed(1)+"%")+"</td></tr>";});
     html("supplyCurrentRewardRows",currentRewards.join(""));empty("supplyCurrentRewardsEmpty",!currentRewards.length);
 
     const trackingStart=Date.parse("2026-12-29T00:00:00Z");
