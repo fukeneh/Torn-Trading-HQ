@@ -200,6 +200,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Reward market value</div><div class="metric" id="dashboardSupplyTotalRewards">Loading…</div></div>
 <div class="card"><div class="metric-label">Estimated profit</div><div class="metric" id="dashboardSupplyTotalProfit">Loading…</div></div>
 </div><p class="small">Cumulative totals use reconciled saved opening batches. Today's activity is shown separately below.</p></div>
+<div class="section" id="tornRawSupply"><h2>Torn source records — supply packs</h2><p class="small">Raw Torn opening logs only. Unique log IDs, UTC days. No generated financial batches included. Acquisition costs and sales are not included in this source audit.</p><p class="small" id="tornRawSupplyStatus">Loading Torn records…</p><div class="tablewrap"><table><thead><tr><th>UTC day</th><th>Unique openings</th><th>Cash in logs</th><th>Reward items</th></tr></thead><tbody id="tornRawSupplyRows"></tbody></table></div></div>
 <div class="section" id="supplyUtcDays"><h2>Supply packs — UTC daily reports</h2>
 <p class="small">One reporting period per UTC calendar day, starting December 29, 2026. Daily figures below use the existing reconciled opening records; source batches are not reporting periods. Unclassified records are shown separately. Closed days can still be corrected by late-arriving logs.</p>
 <div style="overflow-x:auto"><table><thead><tr><th>UTC day</th><th>Status</th><th>Opened</th><th>Purchased</th><th>Found</th><th>Spend</th><th>Cash recovered</th><th>Reward value</th><th>Est. profit</th><th>Included batches</th><th>Raw saved packs</th><th>Difference</th></tr></thead><tbody id="supplyUtcDayRows"></tbody></table></div></div>
@@ -5379,6 +5380,30 @@ document.addEventListener('click',function(event){
   let reconciledSupplyBatches=null;
   // Expose only the daily valuation adjustment needed by the dashboard cash-movement metric.
   // The source batch date is used so a later refresh cannot shift old openings into today.
+  async function refreshTornRawSupply(){
+    const status=$("tornRawSupplyStatus"), body=$("tornRawSupplyRows");
+    if(!status||!body)return;
+    try{
+      const from=Math.floor(Date.parse("2026-12-29T00:00:00Z")/1000),to=Math.floor(Date.now()/1000);
+      const logs=await fetchSupplyBankLogs(from,to);
+      if(logs.length>=5000)throw Error("Log response may be truncated; source totals withheld.");
+      const seen=new Set(),days=new Map();let invalid=0;
+      for(const log of logs){
+        const id=String(log.id??""),ts=Number(log.timestamp),d=log.data||{};
+        if(!id||!Number.isFinite(ts)||ts<from||ts>to||!Number.isSafeInteger(Number(d.item))||Number(d.item)<=0){invalid++;continue;}
+        if(seen.has(id))continue;seen.add(id);
+        const day=new Date(ts*1000).toISOString().slice(0,10),row=days.get(day)||{count:0,cash:0,items:0};
+        row.count++;row.cash+=Number(d.money)||0;
+        const add=v=>{if(Array.isArray(v)){v.forEach(add);return;}if(v&&typeof v==="object"&&Number(v.id)>0){const q=Number(v.qty??v.quantity??1);if(Number.isSafeInteger(q)&&q>0)row.items+=q;}};
+        if(Array.isArray(d.items))d.items.forEach(add);
+        days.set(day,row);
+      }
+      body.innerHTML=[...days.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,r])=>"<tr><td>"+day+"</td><td>"+r.count+"</td><td>"+cash(r.cash)+"</td><td>"+r.items+"</td></tr>").join("");
+      status.textContent=seen.size+" unique Torn opening logs. "+invalid+" invalid records excluded. Source audit only; no financial batches used.";
+    }catch(e){body.innerHTML="";status.textContent="Source audit unavailable: "+e.message;}
+  }
+  setTimeout(()=>void refreshTornRawSupply(),1000);
+  setInterval(()=>void refreshTornRawSupply(),300000);
   function deduplicateSupplyBatches(saved){
     const trackingStart=Date.parse("2026-12-29T00:00:00Z");
     saved=saved.filter(b=>{const d=new Date(b.date||b.startedAt||0);return Number.isFinite(d.getTime())&&d.getTime()>=trackingStart;});
