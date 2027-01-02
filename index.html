@@ -87,7 +87,7 @@ details > summary::after, #dashboard .dashboard-drill::after,
 }
 .section-fold-control button.btn:focus-visible {outline:2px solid var(--green);outline-offset:2px}
 </style>
-</head>
+<style>#cashFlowRows td.net-positive{color:#35d49a}#cashFlowRows td.net-negative{color:#f16b72}</style></head>
 <body>
 <header><div class="hq-brand-block"><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div><div class="hq-clock" aria-label="Current UTC and selected local time"><div class="hq-clock-utc"><span class="hq-clock-label">UTC</span><strong id="hqUtcClock">Loading UTC time…</strong></div><div class="hq-clock-local"><span class="hq-clock-label">LOCAL</span><strong id="hqLocalClock">Loading local time…</strong><select id="hqTimeZoneSelect" aria-label="Choose local display time zone"></select></div></div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
 <script>
@@ -3603,7 +3603,7 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     }
     const metric=(label,value)=>'<div class="card"><div class="metric-label">'+label+'</div><div class="metric">'+fmt(value)+'</div></div>';
     $("cashFlowMetrics").innerHTML=metric("Money in",incoming)+metric("Money out",outgoing)+metric("Net cash movement",incoming-outgoing);
-    $("cashFlowRows").innerHTML=groups.size?[...groups.entries()].sort((a,b)=>(b[1].in+b[1].out)-(a[1].in+a[1].out)).map(([label,g])=>'<tr><td>'+escapeHtml(label)+'</td><td>'+fmt(g.in)+'</td><td>'+fmt(g.out)+'</td><td>'+fmt(g.in-g.out)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">No recorded cash movements in this period.</td></tr>';
+    $("cashFlowRows").innerHTML=groups.size?[...groups.entries()].sort((a,b)=>(b[1].in+b[1].out)-(a[1].in+a[1].out)).map(([label,g])=>'<tr><td>'+escapeHtml(label)+'</td><td>'+fmt(g.in)+'</td><td>'+fmt(g.out)+'</td><td class="'+(g.in-g.out>0?'net-positive':g.in-g.out<0?'net-negative':'')+'">'+fmt(g.in-g.out)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">No recorded cash movements in this period.</td></tr>';
   }
   let bankFinancialRows = null, bankFinancialError = null, bankFinancialBusy = false;
   async function refreshBankFinancials() {
