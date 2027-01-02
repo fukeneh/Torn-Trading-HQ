@@ -1,7 +1,7 @@
 import { readDailyMarketPrices, initStorage, saveSnapshot, readSnapshots, saveState, readState, saveCurrentPrice, readCurrentPrices, readCurrentPricesBulk, saveCataloguePrices, saveLogs, readLogs, getLogBankStats, getLogBankVersion } from './storage.js';
 import express from 'express';
 import {createHash} from 'node:crypto';
-import {readSupplyHistory,writeSupplyBatch} from './storage.js';
+import {readSupplyHistory,writeSupplyBatch,readSupplyLogs} from './storage.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -464,6 +464,26 @@ app.get('/api/log-bank/status', async (_req, res, next) => {
     res.set('Cache-Control','no-store');
     res.json({version, sync:sync || null, source:'postgresql'});
   } catch(error) { next(error); }
+});
+
+app.get('/api/supply-log-bank', async (req,res,next) => {
+  try {
+    const from=req.query.from===undefined?null:Number(req.query.from);
+    const to=req.query.to===undefined?null:Number(req.query.to);
+    const limit=req.query.limit===undefined?1000:Number(req.query.limit);
+    if(from!==null&&(!Number.isSafeInteger(from)||from<0))return res.status(400).json({error:'Invalid supply bank start timestamp.'});
+    if(to!==null&&(!Number.isSafeInteger(to)||to<0))return res.status(400).json({error:'Invalid supply bank end timestamp.'});
+    if(!Number.isSafeInteger(limit)||limit<1||limit>5000)return res.status(400).json({error:'Supply bank limit must be between 1 and 5000.'});
+    const types=req.query.log===undefined?[]:String(req.query.log).split(',').map(Number);
+    if(types.length>20||types.some(x=>!Number.isSafeInteger(x)||x<1))return res.status(400).json({error:'Invalid supply bank log type selection.'});
+    const [logs,sync,supplyBackfill]=await Promise.all([
+      readSupplyLogs({from,to,types,limit}),
+      readState('central-log-bank-v1'),
+      readState('supply-wallet-backfill-v1')
+    ]);
+    res.set('Cache-Control','no-store');
+    res.json({logs,sync:sync||null,supplyBackfill,source:'supply-postgresql'});
+  } catch(error){next(error);}
 });
 
 app.get('/api/log-bank', async (req, res, next) => {
