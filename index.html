@@ -5676,16 +5676,23 @@ document.addEventListener('click',function(event){
       // batch or ledger transaction is duplicated or deleted.
       if(!state || state.schemaVersion!==4 || state.historyStart!==historyStart){
         const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply history recovery");
-        if(!probe.supplyBackfill?.done){
-          if(status)status.textContent="Recovering historical wallet logs on the server; saved history is preserved.";
-          return;
-        }
+        // Import available recent logs immediately. A completed backfill triggers
+        // a separate replay so older recovered records are not missed.
+        if(!probe.supplyBackfill?.done && status)status.textContent="Importing available wallet logs while historical recovery continues.";
         // Force a one-time replay after the earlier importer could have advanced
         // its cursor while pack parsing was blocked. Saved batch windows are
         // detected below and skipped, so this does not duplicate completed work.
         state={schemaVersion:4,next:historyStart,historyStart};
         saveAuto(state);
         if(status)status.textContent="Restarting historical pack import from 29 December UTC; saved batches will be retained.";
+      }
+      // Once server backfill completes, replay previously empty windows once.
+      if(!state.backfillReplayed){
+        const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply recovery status");
+        if(probe.supplyBackfill?.done){
+          state={schemaVersion:4,next:historyStart,historyStart,backfillReplayed:true};
+          saveAuto(state);
+        }
       }
       // Skip already recorded automatic windows, and never overlap the next one.
       const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
