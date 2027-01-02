@@ -2932,10 +2932,10 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
     if (button) button.disabled = true;
     status.textContent = "Loading saved inventory…";
     const categories = [
-      "Alcohol", "Artifact", "Booster", "Candy", "Car", "Clothing",
+      "Supply Pack", "Alcohol", "Artifact", "Booster", "Candy", "Car", "Clothing",
       "Collectible", "Defensive", "Drug", "Energy Drink", "Enhancer",
       "Flower", "Jewelry", "Material", "Medical", "Melee", "Other",
-      "Plushie", "Primary", "Secondary", "Special", "Supply Pack",
+      "Plushie", "Primary", "Secondary", "Special",
       "Temporary", "Tool"
     ];
     const savedCategories = {};
@@ -3017,11 +3017,13 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
             const payload = await response.json();
             if (!response.ok) throw new Error(payload?.details || payload?.error || ("HTTP " + response.status));
             consecutiveFailures = 0;
+            if (payload?.error) throw new Error(payload.error.error || "Torn inventory error");
             const pageItems = Array.isArray(payload?.inventory?.items) ? payload.inventory.items
               : Array.isArray(payload?.inventory) ? payload.inventory
               : Array.isArray(payload?.items) ? payload.items
               : Array.isArray(payload?.data?.inventory?.items) ? payload.data.inventory.items
-              : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : [];
+              : Array.isArray(payload?.data?.inventory) ? payload.data.inventory : null;
+            if (!pageItems) throw new Error("Unexpected inventory response; saved category retained.");
             fetchedAt = payload?.fetchedAt || fetchedAt;
             for (const item of pageItems) {
               if (item?.equipped === true || item?.is_equipped === true) continue;
@@ -3034,9 +3036,13 @@ document.getElementById("refreshScanner")?.addEventListener("click", async funct
               else categoryItems.set(key, { ...item, amount });
             }
             pageCount++;
-            if (pageItems.length < 250) break;
+            const total = Number(payload?._metadata?.total);
+            if (Number.isFinite(total) && total >= 0) {
+              if (offset + pageItems.length >= total) break;
+              if (!pageItems.length) throw new Error("Incomplete inventory page; saved category retained.");
+            } else if (pageItems.length < 250) break;
             if (pageCount >= 20) throw new Error("Category exceeded the 5,000-item safety limit; saved category was left unchanged.");
-            offset += pageItems.length;
+            offset += 250;
           }
           const items = [...categoryItems.values()];
           const cleanItems = items;
