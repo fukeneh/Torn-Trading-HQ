@@ -1030,6 +1030,44 @@ setTimeout(async () => {
     console.info('[log-diagnostic] latest-openings='+matches.length+' newest='+Math.max(0,...matches.map(x=>Number(x.timestamp)||0)));
   } catch(e) { console.warn('[log-diagnostic] '+String(e.message||e).slice(0,150)); }
 }, 15000).unref();
+// Replay the full supported supply window, independently of the forward-only
+// central cursor. Existing log IDs are deduplicated; never delete history.
+let supplyBackfillBusy = false;
+async function backfillSupplyHistory() {
+  if (supplyBackfillBusy || !TORN_API_KEY || Date.now() < databaseQuotaBackoffUntil) return;
+  supplyBackfillBusy = true;
+  try {
+    if (!await initStorage()) return;
+    const key = 'supply-wallet-backfill-v1';
+    const start = Math.floor(Date.parse('2026-12-29T00:00:00Z')/1000);
+    const now = Math.floor(Date.now()/1000)-60;
+    const state = await readState(key) || {};
+    if (state.done && Number(state.through) >= now-60) return;
+    const from = Number(state.from) || start;
+    const to = Number(state.to) || now;
+    const query = state.query ? new URLSearchParams(state.query) : new URLSearchParams({
+      log:'2405,1112,1225,4201',limit:'100',from:String(from),to:String(to)
+    });
+    const payload = await tornGet('user/log?' + query.toString());
+    if (!Array.isArray(payload?.log) && !(payload?.log && typeof payload.log === 'object'))
+      throw Error('Unrecognized supply backfill response');
+    const entries = logEntriesFrom(payload);
+    const inserted = await saveLogs(entries);
+    let next = nextLogQuery(payload?._metadata?.links?.prev || payload?._metadata?.links?.next);
+    if (!next && entries.length >= 100) {
+      const oldest = Math.min(...entries.map(e=>Number(e.timestamp)).filter(Number.isFinite));
+      if (!Number.isFinite(oldest) || oldest <= from) throw Error('Supply backfill needs a pagination cursor');
+      const q = new URLSearchParams(query); q.set('to',String(oldest-1)); next=q.toString();
+    }
+    if (next && next === query.toString()) throw Error('Supply backfill cursor did not advance');
+    await saveState(key,next ? {from,to,query:next,done:false} : {from:to+1,through:to,done:true});
+    console.info('[supply-backfill] fetched='+entries.length+' inserted='+inserted+' more='+Boolean(next));
+  } catch (e) { console.warn('[supply-backfill] '+String(e.message||e).slice(0,160)); }
+  finally { supplyBackfillBusy=false; }
+}
+setTimeout(()=>{void backfillSupplyHistory();},12000).unref();
+setInterval(()=>{void backfillSupplyHistory();},60000).unref();
+
 setTimeout(() => { void recoverRecentSupplyLogs(); }, 5000).unref();
 setInterval(() => { void recoverRecentSupplyLogs(); }, 60_000).unref();
 
