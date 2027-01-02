@@ -405,8 +405,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
     <p class="small" id="supplyLastRefresh" aria-live="polite">Last successful refresh: not yet this session (UTC).</p><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
-      <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Only current UTC day sales matched to pack rewards opened today; net of recorded fees. Item matches may include other stock.</div></div>
-      <div class="card"><div class="metric-label">Actual ROI · today (UTC)</div><div class="metric" id="supplyTodayActualRoi">—</div><div class="small">Only current UTC day sales matched to today's pack rewards, plus cash found. Unsold rewards excluded; item matches may include other stock. Based on today's pack spend.</div></div>
+      <div class="card"><div class="metric-label">Reward sales · today (UTC)</div><div class="metric" id="supplyTodayRewardSales">—</div><div class="small">Sales allocated to rewards opened today, including later sales, net of fees. FIFO estimate.</div></div>
+      <div class="card"><div class="metric-label">Actual ROI · today (UTC)</div><div class="metric" id="supplyTodayActualRoi">—</div><div class="small">Sales allocated to today's opening cohort plus cash found, less pack spend. Unsold rewards excluded; FIFO estimate.</div></div>
       <div class="card"><div class="metric-label">Packs opened</div><div class="metric" id="supplyDailyOpened">0</div></div>
       <div class="card"><div class="metric-label">Packs bought / found</div><div class="metric" id="supplyDailyBoughtFound">0 / 0</div></div>
       <div class="card"><div class="metric-label">Total spent</div><div class="metric" id="supplyPackSpend">$0</div></div>
@@ -463,7 +463,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
   </div>
   <div class="section">
     <h2>Daily opening history (UTC)</h2><div class="small">Automatic sessions are combined by opening day.</div>
-    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Packs</th><th>Pack spend</th><th>Cash recovered</th><th>Net cost</th><th>Items received</th><th>Market value</th><th>Potential profit</th><th>ROI</th></tr></thead><tbody id="supplyBatchRows"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Packs</th><th>Pack spend</th><th>Cash recovered</th><th>Net cost</th><th>Items received</th><th>Market value</th><th>Potential profit</th><th>ROI</th><th>Allocated sales</th><th>Realized ROI</th></tr></thead><tbody id="supplyBatchRows"></tbody></table></div>
     <div class="empty" id="supplyBatchEmpty">No supply pack opening batches recorded yet.</div>
   </div>
   <div class="section">
@@ -6197,64 +6197,53 @@ document.addEventListener('click',function(event){
     const cumulativeRewardMetric=$("supplyAllItemsValue");
     if(cumulativeRewardMetric){cumulativeRewardMetric.style.cursor="pointer";cumulativeRewardMetric.title="Click to view the cumulative reward breakdown chart";cumulativeRewardMetric.onclick=()=>openRewardChart("cumulative",periodItems,periodSpend,periodCash,period);}
 
-    // Current UTC day only. Match recorded sales to available reward quantities,
-    // after opening, without treating all sales of the same item as pack proceeds.
-    // Item-level attribution is an estimate when other stock of that item exists.
-    {
-      const start=Date.parse(today+"T00:00:00Z"), end=start+86400000;
-      const rewardLots=[];
-      for(const b of savedDaily){
-        const opened=Date.parse(b.date||b.startedAt||"");
-        if(!Number.isFinite(opened))continue;
-        for(const x of b.items||[]){
-          const id=Number(x.itemId),qty=Math.max(0,Number(x.quantity)||0);
-          if(id>0&&qty>0)rewardLots.push({id,qty,opened});
-        }
+    // Allocate recorded sales once, across all opening days. FIFO is an estimate:
+    // identical items have no individual provenance in Torn's sale log.
+    const ledgerRows=typeof window.getTradingLedgerTransactions==="function"?window.getTradingLedgerTransactions():null;
+    const allocated=new Map(), lots=[], events=[];
+    for(const batch of period){
+      const opened=Date.parse(batch.date||batch.startedAt||"");
+      if(!Number.isFinite(opened))continue;
+      for(const reward of items(batch)){
+        const id=Number(reward.itemId),qty=Number(reward.quantity);
+        if(id>0&&qty>0)events.push({time:opened,kind:"reward",id,qty,day:day(batch)});
       }
-      rewardLots.sort((a,b)=>a.opened-b.opened);
-      const ledgerRows=typeof window.getTradingLedgerTransactions==="function"?window.getTradingLedgerTransactions():null;
-      let proceeds=0, matched=0;
-      if(Array.isArray(ledgerRows)){
-        const sales=ledgerRows.filter(t=>t.type==="sale"&&t.source==="Torn activity log"&&t.sourceLogId)
-          .map(t=>({t,time:Date.parse(t.date)})).filter(x=>x.time>=start&&x.time<end)
-          .sort((a,b)=>a.time-b.time);
-        for(const {t,time} of sales){
-          const qty=Number(t.quantity),price=Number(t.price),fees=Number(t.fees)||0,id=Number(t.itemId);
-          if(!(qty>0)||!Number.isFinite(price)||price<0||!(id>0))continue;
-          let remaining=qty;
-          for(const lot of rewardLots){
-            if(lot.id!==id||lot.opened>time||lot.qty<=0)continue;
-            const take=Math.min(remaining,lot.qty);
-            proceeds+=take*(price-fees/qty);matched+=take;lot.qty-=take;remaining-=take;
-            if(remaining<=0)break;
-          }
-        }
-      }
-      const current=selectedDay===today;
-      const salesNode=$("supplyTodayRewardSales"),roiNode=$("supplyTodayActualRoi");
-      if(!current){
-        // These cards always describe today, even when browsing a historical day.
-        const todayBatches=data.filter(b=>day(b)===today);
-        const lots=[];
-        for(const b of todayBatches){
-          const opened=Date.parse(b.date||b.startedAt||"");
-          for(const x of b.items||[])if(Number(x.itemId)>0&&Number(x.quantity)>0)lots.push({id:Number(x.itemId),qty:Number(x.quantity),opened});
-        }
-        lots.sort((a,b)=>a.opened-b.opened);
-        proceeds=0;matched=0;
-        if(Array.isArray(ledgerRows))for(const t of ledgerRows.filter(t=>t.type==="sale"&&t.source==="Torn activity log"&&t.sourceLogId&&Date.parse(t.date)>=start&&Date.parse(t.date)<end).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))){
-          const q=Number(t.quantity),p=Number(t.price),time=Date.parse(t.date),id=Number(t.itemId);
-          if(!(q>0)||!Number.isFinite(p)||p<0||!(id>0))continue;
-          let left=q;for(const lot of lots){if(lot.id!==id||lot.opened>time||lot.qty<=0)continue;const take=Math.min(left,lot.qty);proceeds+=take*(p-(Number(t.fees)||0)/q);matched+=take;lot.qty-=take;left-=take;if(left<=0)break;}
-        }
-      }
-      const todayBatches=data.filter(b=>day(b)===today);
-      const spendToday=todayBatches.reduce((v,b)=>v+spend(b),0),cashToday=todayBatches.reduce((v,b)=>v+recovered(b),0);
-      const unknownToday=todayBatches.some(unknown);
-      const roi=spendToday>0?(proceeds+cashToday-spendToday)/spendToday*100:null;
-      if(salesNode){salesNode.textContent=Array.isArray(ledgerRows)?cash(proceeds):"Unavailable";salesNode.title=matched+" matched reward units; import Torn sales to update.";}
-      if(roiNode){roiNode.textContent=!Array.isArray(ledgerRows)||unknownToday||roi===null?"—":roi.toFixed(1)+"%";roiNode.title="Realized return on today's total pack spend; unsold rewards excluded. Import Torn sales to update.";}
     }
+    if(Array.isArray(ledgerRows)){
+      const seen=new Set();
+      for(const t of ledgerRows){
+        if(t.source!=="Torn activity log"||!t.sourceLogId)continue;
+        const key=String(t.sourceLogId);if(seen.has(key))continue;seen.add(key);
+        const time=Date.parse(t.date),id=Number(t.itemId),qty=Number(t.quantity),price=Number(t.price);
+        if(!Number.isFinite(time)||!(id>0)||!(qty>0))continue;
+        if(t.type==="purchase")events.push({time,kind:"purchase",id,qty});
+        if(t.type==="sale"&&Number.isFinite(price)&&price>=0)
+          events.push({time,kind:"sale",id,qty,net:qty*price-(Number(t.fees)||0)});
+      }
+      const order={purchase:0,reward:1,sale:2};
+      events.sort((a,b)=>a.time-b.time||order[a.kind]-order[b.kind]);
+      for(const e of events){
+        if(e.kind!=="sale"){lots.push({...e});continue;}
+        let left=e.qty;
+        for(const lot of lots){
+          if(lot.id!==e.id||lot.qty<=0)continue;
+          const take=Math.min(left,lot.qty);lot.qty-=take;left-=take;
+          if(lot.kind==="reward"){
+            const v=allocated.get(lot.day)||{qty:0,proceeds:0};
+            v.qty+=take;v.proceeds+=e.net*take/e.qty;allocated.set(lot.day,v);
+          }
+          if(left<=0)break;
+        }
+      }
+    }
+    const todayAllocation=allocated.get(today)||{qty:0,proceeds:0};
+    const todayBatches=data.filter(b=>day(b)===today);
+    const spendToday=todayBatches.reduce((v,b)=>v+spend(b),0),cashToday=todayBatches.reduce((v,b)=>v+recovered(b),0);
+    const unknownToday=todayBatches.some(unknown);
+    const roi=spendToday>0?(todayAllocation.proceeds+cashToday-spendToday)/spendToday*100:null;
+    const salesNode=$("supplyTodayRewardSales"),roiNode=$("supplyTodayActualRoi");
+    if(salesNode){salesNode.textContent=Array.isArray(ledgerRows)?cash(todayAllocation.proceeds):"Unavailable";salesNode.title="Sales allocated to today's opening cohort, including later sales; FIFO estimate.";}
+    if(roiNode){roiNode.textContent=!Array.isArray(ledgerRows)||unknownToday||roi===null?"—":roi.toFixed(1)+"%";roiNode.title="Realized proceeds plus cash recovered less pack spend; unsold rewards excluded. FIFO estimate.";}
     txt("supplyReportPeriod","Ongoing app tracking · started 2026-12-29 00:00 UTC · cumulative results never reset. Only openings recorded by Torn Trading HQ from this date are included.");
     txt("supplyAllPacks",periodPacks.toLocaleString());txt("supplyAllSpend",periodUnknown?"Unverified":cash(periodSpend));txt("supplyAllNetCost",periodUnknown?"Unverified":cash(periodNet));
     txt("supplyAllCashRecovered",cash(periodCash));txt("supplyAllAverageUnitCost",periodUnknown?"Unverified":cash(periodPacks?periodSpend/periodPacks:0));
@@ -6269,7 +6258,7 @@ document.addEventListener('click',function(event){
     const groups=new Map();for(const b of data){const key=day(b);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(b);}
     const history=[...groups.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([d,g])=>{
       const pc=g.reduce((s,b)=>s+packs(b),0),sp=g.reduce((s,b)=>s+spend(b),0),ca=g.reduce((s,b)=>s+recovered(b),0),nc=Math.max(0,sp-ca),its=aggregate(g),qty=its.reduce((s,x)=>s+x.quantity,0),val=its.reduce((s,x)=>s+x.value,0),profit=val-nc;
-      return "<tr><td><details><summary>"+esc(d)+" UTC</summary><span class=\"small\">"+g.length+" saved batch(es)</span></details></td><td>"+pc+"</td><td>"+cash(sp)+"</td><td>"+cash(ca)+"</td><td>"+cash(nc)+"</td><td>"+qty+"</td><td>"+cash(val)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(nc>0?(profit/nc*100).toFixed(1)+"%":"—")+"</td></tr>";
+      return "<tr><td><details><summary>"+esc(d)+" UTC</summary><span class=\"small\">"+g.length+" saved batch(es)</span></details></td><td>"+pc+"</td><td>"+cash(sp)+"</td><td>"+cash(ca)+"</td><td>"+cash(nc)+"</td><td>"+qty+"</td><td>"+cash(val)+"</td><td class=\""+(profit>=0?"green":"red")+"\">"+cash(profit)+"</td><td>"+(nc>0?(profit/nc*100).toFixed(1)+"%":"—")+"</td><td>"+(Array.isArray(ledgerRows)?cash((allocated.get(d)||{}).proceeds||0):"—")+"</td><td>"+(Array.isArray(ledgerRows)&&!g.some(unknown)&&sp>0?((((allocated.get(d)||{}).proceeds||0)+ca-sp)/sp*100).toFixed(1)+"%":"—")+"</td></tr>";
     });
     html("supplyBatchRows",history.join(""));empty("supplyBatchEmpty",!history.length);
   }
