@@ -5674,7 +5674,7 @@ document.addEventListener('click',function(event){
       // cursor before the central log bank was populated. Replay the supported
       // history window once; already-saved batch IDs are skipped below, so no
       // batch or ledger transaction is duplicated or deleted.
-      if(!state || state.schemaVersion!==4 || state.historyStart!==historyStart){
+      if(!state || state.schemaVersion!==5 || state.historyStart!==historyStart){
         const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply history recovery");
         // Import available recent logs immediately. A completed backfill triggers
         // a separate replay so older recovered records are not missed.
@@ -5682,7 +5682,7 @@ document.addEventListener('click',function(event){
         // Force a one-time replay after the earlier importer could have advanced
         // its cursor while pack parsing was blocked. Saved batch windows are
         // detected below and skipped, so this does not duplicate completed work.
-        state={schemaVersion:4,next:historyStart,historyStart};
+        state={schemaVersion:5,next:historyStart,historyStart};
         saveAuto(state);
         if(status)status.textContent="Restarting historical pack import from 29 December UTC; saved batches will be retained.";
       }
@@ -5690,14 +5690,12 @@ document.addEventListener('click',function(event){
       if(!state.backfillReplayed){
         const probe=await fetchSupplyJsonShared(API+"/api/log-bank?limit=1&stats=0","Supply recovery status");
         if(probe.supplyBackfill?.done){
-          state={schemaVersion:4,next:historyStart,historyStart,backfillReplayed:true};
+          state={schemaVersion:5,next:historyStart,historyStart,backfillReplayed:true};
           saveAuto(state);
         }
       }
-      // Skip already recorded automatic windows, and never overlap the next one.
-      const savedWindows=batches.map(b=>String(b.openingId||"").match(/^auto-supply-(\d+)-(\d+)$/)).filter(Boolean).map(m=>({from:Number(m[1]),to:Number(m[2])})).sort((a,b)=>a.from-b.from);
-      for(const w of savedWindows){if(state.next>=w.from&&state.next<=w.to){state.next=w.to+1;delete state.pending;saveAuto(state);}}
-
+      // Reconcile by individual Torn log ID, including late arrivals in saved windows.
+      const recordedIds=new Set(batches.flatMap(b=>(b.packTypes||[]).flatMap(p=>(p.openingLogIds||[]).map(String))));
       // Allow Torn logs to settle before reading a closed time window.
       const end=now-60;
       if(end<state.next)return;
@@ -5705,20 +5703,21 @@ document.addEventListener('click',function(event){
         state.pending=state.queue.shift();saveAuto(state);
       }
       if(!state.pending){
-        const nextSaved=savedWindows.find(w=>w.from>state.next);
+        
         const dayEnd=(Math.floor(state.next/86400)+1)*86400-1;
-        state.pending={from:state.next,to:Math.min(end,dayEnd,nextSaved?nextSaved.from-1:Infinity)};
+        state.pending={from:state.next,to:Math.min(end,dayEnd)};
         saveAuto(state);
       }
-      const w=state.pending, id="auto-supply-"+w.from+"-"+w.to;
+      const w=state.pending, baseId="auto-supply-"+w.from+"-"+w.to;
+      let id=baseId;
       status.textContent="Reading individual supply-pack opening records from "+new Date(w.from*1000).toISOString()+"…";
-      if(batches.some(b=>b.openingId===id)){
-        state.next=w.to+1;delete state.pending;saveAuto(state);
-        if(opening?.id===id){localStorage.removeItem(OPEN_KEY);localStorage.removeItem(PREVIEW_KEY);opening=null;openingPreview=null;showOpening();}
-        return;
-      }
       let found=false,allLogs=[],tooMany=false;
       allLogs=await fetchSupplyBankLogs(w.from,w.to);
+      // Only unrecorded openings may create new rewards or ledger entries.
+      const uniqueLogs=new Map();
+      for(const log of allLogs){const lid=String(log.id??"");if(lid&&!recordedIds.has(lid))uniqueLogs.set(lid,log);}
+      allLogs=[...uniqueLogs.values()];
+      if(batches.some(b=>b.openingId===id)&&allLogs.length)id=baseId+"-recovery-"+encodeURIComponent(String(allLogs[0].id));
       found=allLogs.length>0;
       if(allLogs.length>=5000)tooMany=true;
       if(tooMany){
