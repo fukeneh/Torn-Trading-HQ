@@ -398,7 +398,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="supply-packs" class="tab">
   <div class="section">
     <div class="row"><h2>Supply Pack Report</h2><select id="supplyReportDay" aria-label="Supply report day"><option value="today">Today (UTC)</option><option value="2026-12-29">December 29, 2026 (UTC)</option></select><button class="btn" type="button" id="refreshSupplyBatches">Refresh summary</button><button class="btn" type="button" id="supplySummaryButton">View saved data summary</button></div><div class="card" id="supplySummaryPanel" hidden><div class="row"><strong>Saved Supply Pack Data Summary</strong><button class="btn" type="button" id="closeSupplySummary">Close</button></div><p class="small" id="supplySummaryStatus" aria-live="polite">Read-only inspection of locally saved Supply Pack records.</p><pre id="supplySummaryReport" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre></div>
-    <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><span class="small">Automatic checks run every minute; use this after opening packs to check immediately.</span></div><div id="supplyRefreshFailure" hidden role="alert" style="border:1px solid #b45309;padding:12px;border-radius:8px;margin:8px 0"><strong>Refresh failed — existing data retained.</strong><p class="small">Copy this diagnostic report and send it to support.</p><textarea id="supplyRefreshReport" readonly rows="8" style="width:100%;box-sizing:border-box"></textarea><button class="btn" type="button" id="copySupplyRefreshReport">Copy diagnostic report</button><span id="copySupplyRefreshStatus" aria-live="polite"></span></div>
+    <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="checkSupplyActivityNow">Check recent activity now</button><button class="btn primary" type="button" id="copySupplyDataSummary">Copy data report</button><span class="small" id="copySupplyDataStatus" aria-live="polite"></span><span class="small">Automatic checks run every minute; use this after opening packs to check immediately.</span></div><div id="supplyRefreshFailure" hidden role="alert" style="border:1px solid #b45309;padding:12px;border-radius:8px;margin:8px 0"><strong>Refresh failed — existing data retained.</strong><p class="small">Copy this diagnostic report and send it to support.</p><textarea id="supplyRefreshReport" readonly rows="8" style="width:100%;box-sizing:border-box"></textarea><button class="btn" type="button" id="copySupplyRefreshReport">Copy diagnostic report</button><span id="copySupplyRefreshStatus" aria-live="polite"></span></div>
     <p class="small" id="supplyLastRefresh" aria-live="polite">Last successful refresh: not yet this session (UTC).</p><p class="small" id="supplyHistorySyncStatus" aria-live="polite">Supply history database sync pending.</p><p class="small" id="supplyImportStatus" aria-live="polite">Checking historical supply logs…</p>
     <p class="small">Automatic reporting uses 24-hour UTC days, from 00:00 to 23:59:59, starting December 29, 2026. Select a day to view its report. Cash recovered reduces the batch cost before allocation across rewards by relative market value.</p>
     <div class="grid">
@@ -5243,6 +5243,19 @@ document.addEventListener('click',function(event){
     try{if(report)report.textContent=runSupplyDiagnostics();if(status)status.textContent="Summary complete. Read-only; no records were changed.";}
     catch(error){if(status)status.textContent="Could not read saved records: "+error.message;}
   }
+  $("copySupplyDataSummary")?.addEventListener("click",async()=>{
+    const status=$("copySupplyDataStatus");
+    try{
+      const report=runSupplyDiagnostics();
+      const field=$("supplyDiagnosticsReport");if(field)field.textContent=report;
+      if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(report);status.textContent="Report copied — paste it into chat.";}
+      else throw new Error("Clipboard unavailable");
+    }catch(error){
+      const report=$("supplyDiagnosticsReport");
+      if(report){$("supplyDiagnosticsSection")?.scrollIntoView({block:"start"});const range=document.createRange();range.selectNodeContents(report);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);status.textContent="Report selected. Use Copy on your device.";}
+      else status.textContent="Could not generate report: "+error.message;
+    }
+  });
   $("runSupplyDiagnostics")?.addEventListener("click",()=>{
     const status=$("supplyDiagnosticsStatus"),report=$("supplyDiagnosticsReport");
     if(status)status.textContent="Reading saved Supply Pack records without changing them…";
