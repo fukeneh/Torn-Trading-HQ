@@ -6683,6 +6683,17 @@ document.addEventListener('click',function(event){
 </script>
 
 <script>
+/* Organize reporting panels before the shared folding controls initialize. */
+(() => {
+ const move=(id,tab)=>{const el=document.getElementById(id),dest=document.getElementById(tab);if(el&&dest)dest.appendChild(el);};
+ ["tornRawSupply","dashboardSupplyCompleteness","dashboardLedgerAudit"].forEach(id=>move(id,"settings"));
+ ["supplyUtcDays","dashboardSupplyCumulative"].forEach(id=>move(id,"supply-packs"));
+ ["networthAudit","dashboardTradingReport","spendingBreakdown","dailyAccountingGuide"].forEach(id=>move(id,"trades"));
+ move("dashboardSessionPanel","session");
+ ["priceTrackerPanel","dashboardLiveOpportunities","top10DealSection","bigMoneyDealSection"].forEach(id=>move(id,"scanner"));
+})();
+</script>
+<script>
 /* Section navigation: collapse reporting panels without changing their data. */
 (() => {
   const style=document.createElement("style");
