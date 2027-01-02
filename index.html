@@ -6676,6 +6676,8 @@ document.addEventListener('click',function(event){
     .section.section-foldable {position:relative}
     .section-foldable > .section-fold-control {display:flex;justify-content:flex-end;margin:0 0 8px}
     .section-fold-control button {font-size:12px;min-height:30px}
+    .section-fold-control button {color:var(--green);border:1px solid var(--green);background:transparent;border-radius:7px;width:32px;height:32px;min-height:32px;padding:0;font-size:23px;line-height:1;font-weight:500;display:inline-flex;align-items:center;justify-content:center}
+
     .section-foldable.is-folded > :not(.section-fold-control) {display:none !important}
     .section-foldable.is-folded > .section-fold-control {justify-content:space-between;align-items:center;margin:0}
     .section-fold-title {display:none;font-weight:600}
@@ -6691,9 +6693,9 @@ document.addEventListener('click',function(event){
     const title=document.createElement("span");title.className="section-fold-title";title.textContent=name;
     const button=document.createElement("button");button.type="button";button.className="btn";button.textContent="Collapse";button.setAttribute("aria-expanded","true");button.setAttribute("aria-label","Collapse "+name);
     const key="tornTradingHQ.sectionFold.v1."+(section.id||section.closest("section.tab").id+"-"+i);
-    const set=folded=>{section.classList.toggle("is-folded",folded);button.textContent=folded?"Expand":"Collapse";button.setAttribute("aria-expanded",String(!folded));button.setAttribute("aria-label",(folded?"Expand ":"Collapse ")+name);};
+    const set=folded=>{section.classList.toggle("is-folded",folded);button.textContent=folded?"+":"−";button.setAttribute("aria-expanded",String(!folded));button.setAttribute("aria-label",(folded?"Expand ":"Collapse ")+name);};
     section.classList.add("section-foldable");bar.append(title,button);section.prepend(bar);
-    try{set(localStorage.getItem(key)==="1");}catch(_){}
+    set(true); // Always start folded; do not restore an expanded state.
     button.addEventListener("click",()=>{const folded=!section.classList.contains("is-folded");set(folded);try{localStorage.setItem(key,folded?"1":"0");}catch(_){}});
   });
 })();
