@@ -264,7 +264,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <div class="card"><div class="metric-label">Session position</div><div class="metric" id="dashSessionPosition">—</div><div class="small">Compared with starting cash</div></div>
 </div><p class="small" id="dashSessionBest">Best completed session: none yet.</p>
 </div>
-<div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
+<div class="section" id="priceTrackerPanel"><div class="row"><div><h2>Item price history</h2><div class="small" id="priceTrackerStatus">Select a scanner item to view its automatically tracked price history.</div></div><div class="controls"><button class="btn price-range active" type="button" data-range="60" onclick="setPriceRange(60)">1 hour</button><button class="btn price-range" type="button" data-range="120" onclick="setPriceRange(120)">2 hours</button><button class="btn price-range" type="button" data-range="1440" onclick="setPriceRange(1440)">24 hours</button></div></div><div id="trackedPriceItems" class="price-history-list"></div><div id="priceTrackerGraph" class="empty">No price observations yet.</div><div id="priceDailySummary" class="small" style="margin-top:14px"></div><div class="small">Shows the lowest active listing price observed by this app, not completed-sale prices. Selected scanner items are tracked automatically by the server while the backend is running. Free hosting may pause when idle.</div></div>
 <div class="section" id="dashboardLiveOpportunities"><div class="row"><h2>Live opportunities</h2><button class="btn" onclick="showTab('scanner')">Open scanner →</button></div><div class="tablewrap"><table><thead><tr><th>Item</th><th>Market reference</th><th>Current offer</th><th>Potential profit*</th><th>Signal</th></tr></thead><tbody id="topDeals"></tbody></table></div><div class="small">Only verified live Torn market results appear here. No placeholder opportunities are used.</div></div>
 <div class="section" id="top10DealSection">
   <div class="row"><div><h2>Top 10 Best Deals</h2><div class="small">Scanning Torn Market listings, with optional Bazaar checks. Only estimated net ROI of 25% or higher is shown.</div></div><div class="controls"><label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="bazaarScanEnabled" checked style="width:auto"> Include Bazaar</label><button class="btn" type="button" id="refreshTop10Deals">Refresh deals</button><span class="pill green" id="top10ScanBadge">READY</span></div></div><p class="small" id="bazaarScanStatus">Bazaar checks run in small batches and pause between batches.</p>
@@ -4906,6 +4906,28 @@ function setPriceRange(minutes) {
   document.querySelectorAll(".price-range").forEach(button => button.classList.toggle("active", Number(button.dataset.range) === priceRangeMinutes));
   renderPriceTracker();
 }
+const dailyPriceCache = new Map();
+function renderDailyPriceSummary(id) {
+  const host=document.getElementById("priceDailySummary");
+  if (!host) return;
+  if (!id) { host.textContent=""; return; }
+  const cached=dailyPriceCache.get(id);
+  const paint=days=>{
+    if (Number(selectedPriceItemId)!==Number(id)) return;
+    if (!days.length) { host.textContent="No saved daily market observations yet."; return; }
+    host.innerHTML='<h3>Daily market highs and lows (UTC)</h3><div class="tablewrap"><table><thead><tr><th>UTC day</th><th>Low</th><th>High</th><th>Observations</th></tr></thead><tbody>'+
+      days.slice(0,30).map(d=>'<tr><td>'+scannerEscapeHtml(d.day)+'</td><td>'+money(Number(d.low))+'</td><td>'+money(Number(d.high))+'</td><td>'+Number(d.observations)+'</td></tr>').join('')+
+      '</tbody></table></div><div class="small">Observed lowest-listing prices, not completed sales. Today is provisional; gaps are not estimated.</div>';
+  };
+  if (cached?.days) paint(cached.days);
+  else host.textContent="Loading daily market ranges…";
+  if (cached && (cached.pending || Date.now()-cached.at<60000)) return;
+  dailyPriceCache.set(id,{pending:true,at:Date.now(),days:cached?.days});
+  fetch(TORN_API_BASE+"/api/price-daily/"+encodeURIComponent(id),{cache:"no-store"})
+    .then(r=>{if(!r.ok) throw Error("HTTP "+r.status); return r.json();})
+    .then(data=>{const days=Array.isArray(data.days)?data.days:[]; dailyPriceCache.set(id,{days,at:Date.now()}); paint(days);})
+    .catch(()=>{dailyPriceCache.set(id,{at:Date.now(),days:cached?.days}); if(Number(selectedPriceItemId)===Number(id)&&!cached?.days)host.textContent="Daily market ranges unavailable; will retry.";});
+}
 function renderPriceTracker() {
   const host = document.getElementById("trackedPriceItems"), graph = document.getElementById("priceTrackerGraph");
   if (!host || !graph) return;
@@ -4914,15 +4936,17 @@ function renderPriceTracker() {
   ).join("");
   const item = trackedPriceItems.find(x => Number(x.id) === Number(selectedPriceItemId));
   if (!item) {
+    renderDailyPriceSummary(null);
     graph.className = "empty";
     graph.textContent = "No items selected. Add items in the Deal Scanner to track their prices.";
     setPriceTrackerStatus("Add items in the Deal Scanner to begin automatic price tracking.");
     return;
   }
+  renderDailyPriceSummary(item.id);
   const all = Array.isArray(priceHistory[item.id]) ? priceHistory[item.id] : [];
   const cutoff = Date.now() - priceRangeMinutes * 60000;
   const points = all.filter(point => Number(point.time) >= cutoff && Number(point.price) > 0).sort((a,b) => a.time-b.time);
-  const started = all.length ? new Date(all[0].time).toLocaleString() : "just now";
+  const started = all.length ? new Date(all[0].time).toISOString().replace("T"," ").slice(0,19)+" UTC" : "just now";
   setPriceTrackerStatus(item.name + " · tracking since " + started + " · " + points.length + " real observation(s) in this view.");
   if (!points.length) {
     graph.className = "empty";
@@ -4936,8 +4960,8 @@ function renderPriceTracker() {
   const y = value => top + (high-value)*(h-top-bottom)/(high-low);
   const polyline = points.map((point,i) => x(i).toFixed(1)+","+y(Number(point.price)).toFixed(1)).join(" ");
   const yLabels = [max,(max+min)/2,min].map((value,i) => '<text x="5" y="'+(top+5+i*(h-top-bottom)/2)+'">'+money(value)+'</text>').join("");
-  const firstTime = new Date(points[0].time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
-  const lastTime = new Date(points[points.length-1].time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  const firstTime = new Date(points[0].time).toISOString().slice(11,16)+" UTC";
+  const lastTime = new Date(points[points.length-1].time).toISOString().slice(11,16)+" UTC";
   graph.className = "";
   graph.innerHTML = '<svg class="price-chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Observed lowest listing prices for '+scannerEscapeHtml(item.name)+'"><line x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+(h-bottom)+'" stroke="#40536c"/><line x1="'+left+'" y1="'+(h-bottom)+'" x2="'+(w-right)+'" y2="'+(h-bottom)+'" stroke="#40536c"/>'+yLabels+'<polyline points="'+polyline+'" fill="none" stroke="#39d98a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="'+left+'" y="'+(h-10)+'">'+firstTime+'</text><text x="'+(w-right-55)+'" y="'+(h-10)+'">'+lastTime+'</text></svg><div class="row" style="margin-top:10px"><span>Latest: <b>'+money(values[values.length-1])+'</b></span><span>Low: <b>'+money(min)+'</b></span><span>High: <b>'+money(max)+'</b></span></div>';
 }
@@ -4994,7 +5018,9 @@ async function collectTrackedPrices() {
         const listings = Array.isArray(market?.listings) ? market.listings : [];
         const prices = listings.map(listing => Number(listing?.price)).filter(price => Number.isFinite(price) && price > 0);
         if (!prices.length) continue;
-        const observation = {time:Date.now(),price:Math.min(...prices)};
+        const observedAt=Date.parse(payload.fetchedAt);
+        if (!Number.isFinite(observedAt)) continue;
+        const observation = {time:observedAt,price:Math.min(...prices)};
         if (!Array.isArray(priceHistory[item.id])) priceHistory[item.id] = [];
         const history = priceHistory[item.id];
         if (!history.length || observation.time-history[history.length-1].time >= 45000) {
