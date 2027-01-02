@@ -56,6 +56,23 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 .deal-item-link{text-decoration:none}.deal-item-link:hover,.deal-item-link:focus-visible{text-decoration:underline}
 .hq-clock{display:grid;gap:5px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.hq-clock-utc,.hq-clock-local{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.hq-clock-label{font-size:10px;font-weight:850;letter-spacing:.08em;color:var(--green);min-width:48px}.hq-clock strong{font-size:13px;font-weight:750;color:var(--text)}.hq-clock-local strong{color:#c9d9ed}.hq-clock-local label{font-size:11px;color:var(--muted);margin-left:4px}.hq-clock select{font-size:11px;padding:5px 26px 5px 8px;max-width:min(100%,290px)}@media(max-width:520px){.hq-clock-utc,.hq-clock-local{align-items:flex-start}.hq-clock strong{font-size:12px}.hq-clock-local label{margin-left:0}}
 .supply-daily-bar[aria-pressed="true"]{outline:2px solid var(--green);outline-offset:2px}.supply-daily-bar:hover{filter:brightness(1.18)}</style>
+<style>
+/* Uniform expand/collapse controls. */
+details > summary::after,
+#dashboard .dashboard-drill::after,
+#dashboard #dashboardPackDailySummary::after {
+  content: "+"; display:inline-flex; align-items:center; justify-content:center;
+  flex:0 0 24px; width:24px; height:24px; box-sizing:border-box;
+  border:1px solid var(--green); border-radius:5px; color:var(--green);
+  font-size:18px; font-weight:700; line-height:1; margin-left:auto;
+}
+details[open] > summary::after,
+#dashboard .dashboard-drill[aria-expanded="true"]::after,
+#dashboard #dashboardPackDailySummary[aria-expanded="true"]::after { content: "−"; }
+#dashboard .dashboard-drill {position:relative;padding-right:38px;}
+#dashboard .dashboard-drill::after {position:absolute;right:10px;top:10px;}
+#dashboard #dashboardPackDailySummary::after {vertical-align:middle;margin-left:8px;}
+</style>
 </head>
 <body>
 <header><div class="hq-brand-block"><div class="brand">TORN <span>TRADING HQ</span></div><div class="sub">Market intelligence • Deal tracking • Profit analysis</div><div class="sub" id="tornAccountIdentity" style="margin-top:5px">Torn account: checking connection…</div><div class="hq-clock" aria-label="Current UTC and selected local time"><div class="hq-clock-utc"><span class="hq-clock-label">UTC</span><strong id="hqUtcClock">Loading UTC time…</strong></div><div class="hq-clock-local"><span class="hq-clock-label">LOCAL</span><strong id="hqLocalClock">Loading local time…</strong><select id="hqTimeZoneSelect" aria-label="Choose local display time zone"></select></div></div></div><div class="pill yellow">LIVE DATA ONLY</div></header>
@@ -191,15 +208,15 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin-top:24px}
 <section id="dashboard" class="tab active">
 <div hidden><span id="metricTrades"></span><span id="metricProfit"></span><span id="metricDeals"></span><span id="metricRoi"></span></div>
 <div class="card" style="margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="metric-label">Current cash (wallet)</div><div class="small" id="dashboardCashUpdated">Live from Torn · refreshes every 30 seconds</div></div><div style="text-align:right"><div class="metric" id="dashboardCash" style="font-size:clamp(22px,4vw,30px)">Checking Torn…</div><div class="small">Today’s net cash movement: <strong id="dashboardCashDailyProfit">—</strong></div><div class="small" id="dashboardPackRewardValue">Estimated supply-pack reward value (non-cash): —</div>
-<button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading… · View breakdown</button></div></div>
+<button type="button" class="small" id="dashboardPackDailySummary" aria-expanded="false" aria-controls="dashboardPackDailyDetails" style="display:block;margin-top:8px;line-height:1.6;text-align:right;background:transparent;border:0;color:var(--blue);padding:0;cursor:pointer">Supply packs (last 24 hours): loading…</button></div></div>
 <p class="small" id="activityDiagnostics" aria-live="polite">Torn log sync: waiting</p>
 <div class="row"><h2>Today's trading summary (TCT)</h2><div class="controls"><span class="small" id="dashboardDay"></span><button class="btn" type="button" id="refreshDashboard">Refresh dashboard</button></div></div>
 <div class="grid">
-<button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases ▾</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales ▾</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit ▾</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold ▾</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
-<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit ▾</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="purchase" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's purchases</div><div class="metric" id="dailyPurchases">$0</div><div class="small" id="dailyBoughtUnits">0 units</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="sale" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's gross sales</div><div class="metric" id="dailySales">$0</div><div class="small" id="dailySoldUnits">0 units</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="profit" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's realized trading profit</div><div class="metric green" id="dailyProfit">$0</div><div class="small" id="dailyFees">After sale fees · excludes found items</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="cost" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Cost of items sold</div><div class="metric" id="dailyCostSold">$0</div><div class="small">Tap to see items, sale prices and ROI</div></button>
+<button type="button" class="card dashboard-drill" data-daily-detail="found" aria-expanded="false" aria-controls="dashboardDetails"><div class="metric-label">Today's found item profit</div><div class="metric green" id="dailyFoundProfit">$0</div><div class="small">Tap to see found-item sales and fees</div></button>
 <div class="card"><div class="metric-label">Today's found-item sales</div><div class="metric" id="dailyUncostedUnits">0</div><div class="small" id="dailyUncostedProceeds">Net proceeds: $0</div></div>
 <div class="card"><div class="metric-label">Estimated cost of found-item sales</div><div class="metric" id="dailyEstimatedCost">—</div><div class="small" id="dailyEstimatedProfit">Estimate only · not verified purchase cost</div></div>
 <div class="card"><div class="metric-label">Today's ROI</div><div class="metric" id="dailyRoi">—</div><div class="small">Based on cost of items sold</div></div>
